@@ -19,6 +19,13 @@
 > iniziale e prima di ogni task/tool; `POST /runs/{id}/plan/approve` e
 > `PATCH /runs/{id}/plan` (If-Match su `plan_version`) gestiscono revisione e
 > approvazione. I replan dei round successivi restano automatici.
+> **Checkpoint del workspace e rewind (CKPT-01..03) fatti**: store ombra
+> content-addressed (sha256, 0700/0600, fuori dal repo, mai commit Git), snapshot
+> iniziale + dopo tool modificanti (`fs.write`/`fs.patch`/`shell.exec`),
+> `GET /runs/{id}/checkpoints`, `GET /checkpoints/{id}`,
+> `POST /runs/{id}/rewind` (esplicito, `confirm`, conflitto con modifiche
+> esterne e `force`). Distinto dal checkpoint di run. Non è un backup e non
+> annulla shell/rete/processi/DB/Git esterni. Nuovo tool `fs.patch` (R1).
 > **Mancano**: streaming token-per-token
 > del modello (oggi `message.delta` porta il testo finale completo), verifica
 > automatica (`verification` resta `unverified`), memoria/RAG completa, team,
@@ -91,6 +98,7 @@ Vedi [`myagentd/core/settings.py`](myagentd/core/settings.py) per l'elenco compl
 | Auto Prompting v2: loop annidati round → task → tool, piano JSON strutturato, verifier `model_self_review`, replan, `max_loop_rounds`, eventi plan/loop/verification, checkpoint per round/task | fatto | `runtime/autoprompt.py`, `runtime/engine.py` |
 | B-06: pool multi-chiave (strategie, lease, cooldown/circuit breaker, failover pre-stream), quota group CRUD+reset, budget ledger | fatto | `pool/manager.py`, `runtime/engine.py`, `providers/admin_service.py`, `api/routers/providers.py` |
 | Plan Review: `input.plan_review`/`MessageCreateRequest.plan_review`, pausa `pause_reason=plan_review` prima dei task, `POST /runs/{id}/plan/approve`, `PATCH /runs/{id}/plan` (If-Match), eventi `plan.review.requested`/`plan.approved`, `plan.updated.reason=manual` | fatto | `runtime/engine.py`, `runtime/service.py`, `runtime/autoprompt.py`, `api/routers/runs.py` |
+| Checkpoint del workspace e rewind (CKPT-01..03): modelo `WorkspaceCheckpoint` (migrazione `2c7664d42b7d`), store ombra sha256 0700/0600, cattura initial/after_tool, API lista/dettaglio/rewind con conferma+conflitto+force, retention+GC; tool `fs.patch` R1 | fatto | `checkpoints/`, `runtime/engine.py`, `api/routers/runs.py`, `tools/registry.py` |
 | B-05: adapter canonici (`openai_chat`, `openai_responses`, `openai_compatible`, `anthropic_messages`, `gemini`, `ollama`, `lmstudio`, `fake`), error mapping, SSRF base; CRUD provider/credenziali (secret write-only nel vault, masked/fingerprint, ETag/If-Match, rotazione, kill switch); test/probe con consenso; catalogo modelli | fatto | `myagentd/providers/`, `api/routers/providers.py`, `core/netguard.py` |
 | B-13 audience: route admin solo sul listener admin (404 sull'operatore); `/status`, `/openapi.json` autenticati | fatto | `api/app.py`, `api/deps.py`, `api/routers/system.py` |
 | Rate limit auth/pairing in memoria + `Retry-After`/`X-RateLimit-*` | fatto (per-processo) | `auth/rate_limit.py` |
@@ -229,6 +237,92 @@ solo NON rinnova la freschezza. Sul listener operatore la rotta non esiste (404)
 - **Setting** `MYAGENTD_POOL_*`: `pool_lease_ttl_seconds`, `pool_max_attempts`,
   `pool_circuit_failures`, `pool_circuit_cooldown_seconds`,
   `pool_rate_limit_cooldown_seconds`, `pool_default_cooldown_seconds`.
+
+## Checkpoint del workspace e rewind (CKPT-01..03)
+
+Distinto dal **checkpoint di run** (resume/approvazioni/eventi): qui si salvano i
+**file** del progetto per ripristinare lo stato di lavoro senza toccare la Git
+history dell'utente. Non è un backup e non annulla effetti di shell, rete,
+processi, database o Git esterni.
+
+- **Modello**: `workspace_checkpoints` (`WorkspaceCheckpoint`: id `ckpt_…`,
+  workspace/project/run, `step_id?`, `tool_call_id?`, `kind` `initial`|`after_tool`,
+  `ordinal` per run, `status` `complete`|`partial`|`failed`, `manifest` JSON,
+  `file_count`, `bytes`, `label?` (non esposto dalla API), `reason?`,
+  `previous_checkpoint_id?`, `created_at`). Migrazione `2c7664d42b7d`.
+- **Store ombra**: `data_dir/workspace_checkpoints/` (0700) con
+  `objects/<2 hex>/<sha256>` (0600, dedup content-addressed) e
+  `manifests/<checkpoint_id>.json` (0600, copia di riferimento; il manifest
+  autorevole è in DB). Mai dentro la root del progetto, mai commit/stash git.
+- **Cattura**: `initial` all'avvio del primo run `agent` con progetto (dopo
+  `run.status` running, prima di LLM/tool; emette `checkpoint.created`); poi
+  `after_tool` dopo ogni tool con `risk_class` diversa da `R0_read` (oggi
+  `fs.write`, `fs.patch`, `shell.exec`) **anche se il tool fallisce**; i tool R0
+  (`fs.read`, `fs.list`, `git.status`, `git.diff`) non generano snapshot. Se la
+  cattura fallisce il run continua, ma viene registrato un checkpoint `failed`
+  (`reason` `root_missing`/`snapshot_error`) + audit/evento: niente falso
+  "rewind disponibile". I checkpoint parziali/falliti non sono ripristinabili.
+- **Scope ed esclusioni**: root del progetto, path relativi. Sempre esclusi:
+  `.git`, `.hg`, `.svn`, `node_modules`, `.venv`, `venv`, `__pycache__`,
+  `.mypy_cache`, `.pytest_cache`, `.ruff_cache`, `dist`, `build`, `.env`,
+  `.env.*`, `*.pem`, `*.key`, symlink, file speciali. Limiti:
+  `workspace_checkpoints_max_file_bytes` (2 MiB; un file oltre soglia →
+  checkpoint `partial` con `file_oversize_excluded`), `..._max_files` (5000 →
+  `partial` `max_files_exceeded`), `..._max_total_bytes` (128 MiB → `partial`
+  `max_total_bytes_exceeded`), file illeggibili → `partial` `unreadable_*`. Il
+  dettaglio espone `files` (path, sha256, size, mode), `excluded_count`,
+  `excluded_paths` (path esclusi con motivo), `omitted`, `reasons`.
+- **API** (auth operatore, non admin-only; workspace-scoped):
+  - `GET /api/v1/runs/{run_id}/checkpoints` → `{run_id, project_id, items:
+    [meta…]}` ordinati per `ordinal`; meta: `id, run_id, project_id, kind,
+    ordinal, step_id, tool_call_id, status, file_count, bytes, label, reason,
+    previous_checkpoint_id, created_at`; 404 se run inesistente.
+  - `GET /api/v1/checkpoints/{checkpoint_id}` → meta + `files`, `excluded_count`,
+    `excluded_paths`, `omitted`, `reasons`; 404 se inesistente (nessun contenuto
+    file restituito: solo metadati).
+  - `POST /api/v1/runs/{run_id}/rewind` body `{checkpoint_id, confirm: true,
+    force?: false}` (`StrictBool`: `confirm` mancante → 400 schema; `false` →
+    400 `validation_error`; `force` non booleano → 400). Consentito solo su run
+    **terminali** (`completed|failed|cancelled|budget_exhausted|interrupted`) →
+    altrimenti 409 `invalid_state`; checkpoint di altro run/progetto → 404;
+    checkpoint `partial`/`failed` → 409 `checkpoint_unavailable`.
+    **Conflitto**: se lo stato attuale dei file differisce dall'ultimo
+    checkpoint completo del run per file che il ripristino cambierebbe o
+    eliminerebbe (modifiche esterne/non attribuibili) e `force` non è true →
+    409 `checkpoint_conflict` con `conflicting_files` nella risposta (campo
+    extra del Problem Details). Le modifiche *successive tracciate dai tool*
+    sono annullate senza `force` (è lo scopo del rewind); un rewind no-op non dà
+    conflitto. Con `force=true` procede e riporta i file in conflitto toccati in
+    `overwritten_files`. Risposta 200: `{checkpoint_id, run_id, restored_files,
+    deleted_files, skipped_files, overwritten_files, completed_at}`. Ripristino:
+    scrittura atomica (tmp+replace), `mode` originale dove salvato, path safety
+    (niente assoluti/`..`/escape, niente symlink o directory come target →
+    `skipped_files`), elimina i file in scope non presenti nel target (creati
+    dopo), ignora i file esclusi. Non cambia stato del run né conversazione e
+    non crea nuovi checkpoint. Audit `checkpoint.restored` (anche `force` e
+    liste path troncate a 100) / `checkpoint.restore_denied` (conflitto, con
+    `conflicting_files`).
+- **Eventi**: `checkpoint.created {checkpoint_id, run_id, kind, status,
+  file_count, bytes}`; `checkpoint.restored {checkpoint_id, run_id,
+  restored_count, deleted_count, skipped_count, overwritten_count}`. Nessun
+  percorso/contenuto negli eventi; il logger `myagentd.checkpoints` emette solo
+  id/conteggi/motivi (mai path o contenuti).
+- **Retention**: `workspace_checkpoints_keep_per_run` (50): dopo ogni cattura i
+  checkpoint più vecchi oltre il limite vengono rimossi (riga DB + manifest file)
+  e i blob non più referenziati da nessun manifest vengono eliminati (GC). Lo
+  snapshot `initial` non è protetto dalla retention.
+- **Setting**: `MYAGENTD_WORKSPACE_CHECKPOINTS_ENABLED` (default true),
+  `MYAGENTD_WORKSPACE_CHECKPOINTS_MAX_FILE_BYTES`, `..._MAX_FILES`,
+  `..._MAX_TOTAL_BYTES`, `..._KEEP_PER_RUN`. Con `enabled=false` nessun
+  checkpoint né store viene creato; lista vuota; rewind → 404.
+- **Tool nuovo `fs.patch`** (R1): `{path, old, new, replace_all?}` sostituzione
+  esatta su file esistente (errore se testo non trovato, più occorrenze senza
+  `replace_all`, file non UTF-8); genera snapshot `after_tool` come `fs.write`.
+- **Limiti**: nessun diff calcolato lato server (il client confronta `files`/
+  sha); restore non ricrea directory vuote né file esclusi; symlink ignorati;
+  non annulla effetti shell/rete/DB/Git; non è un backup; `label` non
+  impostabile via API; il rewind non richiede Idempotency-Key (ripetuto su
+  target già uguale allo stato attuale → 200 no-op).
 
 ## Plan Review (pianifica prima, esegui dopo approvazione)
 

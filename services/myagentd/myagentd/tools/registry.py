@@ -226,6 +226,40 @@ def _run_argv(argv: list[str], ctx: ToolContext, *, timeout: int | None = None) 
     return completed.returncode, completed.stdout, completed.stderr, False
 
 
+def _tool_fs_patch(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
+    target = safe_path(ctx.root, args.get("path"), must_exist=True)
+    if not target.is_file():
+        raise ToolError("`fs.patch` richiede un file esistente")
+    old = args.get("old")
+    new = args.get("new")
+    replace_all = bool(args.get("replace_all", False))
+    if not isinstance(old, str) or not old:
+        raise ToolError("`old` deve essere una stringa non vuota")
+    if not isinstance(new, str):
+        raise ToolError("`new` deve essere una stringa")
+    try:
+        text = target.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ToolError("file non leggibile come UTF-8") from exc
+    occurrences = text.count(old)
+    if occurrences == 0:
+        raise ToolError("testo da sostituire non trovato nel file")
+    if occurrences > 1 and not replace_all:
+        raise ToolError("più occorrenze di `old`: imposta replace_all=true")
+    updated = text.replace(old, new) if replace_all else text.replace(old, new, 1)
+    try:
+        target.write_text(updated, encoding="utf-8")
+    except OSError as exc:
+        raise ToolError(f"scrittura non riuscita: {type(exc).__name__}") from exc
+    replaced = occurrences if replace_all else 1
+    rel = _rel(ctx.root, target)
+    return ToolResult(
+        ok=True,
+        output=f"Patch applicata a {rel} ({replaced} sostituzioni).",
+        metadata={"path": rel, "replacements": replaced},
+    )
+
+
 def _tool_shell_exec(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
     argv = args.get("argv")
     if not isinstance(argv, list) or not argv or not all(isinstance(item, str) and item for item in argv):
@@ -349,6 +383,32 @@ def builtin_tools() -> list[tuple[ToolSpec, ToolHandler]]:
                 risk_class=RiskClass.R1_LOCAL_WRITE,
             ),
             _tool_fs_write,
+        ),
+        (
+            ToolSpec(
+                name="fs.patch",
+                title="Applica una patch",
+                description=(
+                    "Sostituisce un frammento di testo in un file esistente dentro la root del progetto "
+                    "(sostituzione esatta; con replace_all sostituisce tutte le occorrenze)."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "description": "Percorso relativo alla root"},
+                        "old": {"type": "string", "description": "Testo esatto da sostituire"},
+                        "new": {"type": "string", "description": "Testo sostitutivo"},
+                        "replace_all": {
+                            "type": "boolean",
+                            "description": "Sostituisce tutte le occorrenze (default false)",
+                        },
+                    },
+                    "required": ["path", "old", "new"],
+                    "additionalProperties": False,
+                },
+                risk_class=RiskClass.R1_LOCAL_WRITE,
+            ),
+            _tool_fs_patch,
         ),
         (
             ToolSpec(

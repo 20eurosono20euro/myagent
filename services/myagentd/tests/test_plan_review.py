@@ -177,6 +177,7 @@ def test_plan_review_pauses_before_any_task_then_approve_completes(tmp_path: Pat
         assert types == [
             "run.status",
             "run.status",
+            "checkpoint.created",
             "usage.updated",
             "plan.updated",
             "loop.round.started",

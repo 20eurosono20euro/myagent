@@ -520,3 +520,37 @@ __all__ = [
     "UsageEvent",
     "Workspace",
 ]
+
+
+class WorkspaceCheckpoint(Base):
+    """Checkpoint dei file del workspace (CKPT-01..03).
+
+    Distinto dal checkpoint di run: salva il manifest dei file (path, sha256,
+    size, mode) i cui contenuti vivono nello store ombra content-addressed sotto
+    `data_dir/workspace_checkpoints/`. `ordinal` è la sequenza per run
+    (1 = snapshot iniziale); `previous_checkpoint_id` concatena la catena.
+    """
+
+    __tablename__ = "workspace_checkpoints"
+    __table_args__ = (
+        Index("ix_workspace_checkpoints_run", "run_id", "ordinal"),
+        Index("ix_workspace_checkpoints_project", "project_id"),
+        Index("ix_workspace_checkpoints_workspace", "workspace_id"),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), nullable=False)
+    step_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tool_call_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="complete")
+    manifest: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    file_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    label: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    previous_checkpoint_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)

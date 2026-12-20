@@ -123,6 +123,15 @@ class Settings(BaseSettings):
     # Usage (B-07)
     usage_default_window_hours: int = Field(default=24, ge=1, le=24 * 90)
 
+    # Checkpoint del workspace e rewind (CKPT-01..03)
+    workspace_checkpoints_enabled: bool = True
+    workspace_checkpoints_max_file_bytes: int = Field(default=2 * 1024 * 1024, ge=1, le=1024 * 1024 * 1024)
+    workspace_checkpoints_max_files: int = Field(default=5000, ge=1, le=1_000_000)
+    workspace_checkpoints_max_total_bytes: int = Field(
+        default=128 * 1024 * 1024, ge=1, le=10 * 1024 * 1024 * 1024
+    )
+    workspace_checkpoints_keep_per_run: int = Field(default=50, ge=1, le=10_000)
+
     # Pool multi-chiave / quota / lease (B-06)
     pool_lease_ttl_seconds: float = Field(default=60.0, gt=0.1, le=3600.0)
     pool_max_attempts: int = Field(default=3, ge=1, le=10)

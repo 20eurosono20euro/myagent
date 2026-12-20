@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from myagentd.auth.service import AuthService
+from myagentd.checkpoints.service import WorkspaceCheckpointService
 from myagentd.core.logging import configure_logging, get_logger
 from myagentd.core.paths import AppPaths, ensure_directories
 from myagentd.core.redaction import Redactor, default_redactor
@@ -40,6 +41,7 @@ class AppContainer:
     runtime: RuntimeService
     chats: ConversationService
     pool: CredentialPool
+    checkpoints: WorkspaceCheckpointService
     started_at: float = field(default_factory=time.monotonic)
 
     @property
@@ -110,6 +112,7 @@ def build_container(
 
     adapter_registry = build_registry(enable_fake=settings.enable_fake_provider)
     credential_pool = CredentialPool(settings=settings, vault=active_vault, redactor=active_redactor)
+    checkpoint_service = WorkspaceCheckpointService(settings=settings, paths=paths, redactor=active_redactor)
     providers_service = ProviderAdminService(
         settings=settings,
         vault=active_vault,
@@ -128,6 +131,7 @@ def build_container(
         redactor=active_redactor,
         http_transport=http_transport,
         pool=credential_pool,
+        checkpoints=checkpoint_service,
     )
     runtime_service = RuntimeService(
         settings=settings, db=db, engine=runtime_engine, redactor=active_redactor
@@ -154,6 +158,7 @@ def build_container(
         runtime=runtime_service,
         chats=chats_service,
         pool=credential_pool,
+        checkpoints=checkpoint_service,
     )
 
 

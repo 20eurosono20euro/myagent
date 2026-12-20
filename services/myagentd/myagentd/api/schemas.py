@@ -6,7 +6,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 ProviderStrategy = Literal["priority", "round_robin", "weighted_round_robin", "least_used", "sticky"]
 BudgetWindow = Literal["day", "month", "total"]
@@ -187,6 +187,14 @@ class RunCancelRequest(BaseModel):
     reason: str | None = Field(default=None, max_length=500)
 
 
+class RewindRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    checkpoint_id: str = Field(min_length=1, max_length=80)
+    confirm: StrictBool
+    force: StrictBool = False
+
+
 class PlanTaskInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -355,6 +363,7 @@ __all__ = [
     "ProviderTestRequest",
     "ProviderUpdate",
     "RefreshRequest",
+    "RewindRequest",
     "RunBudget",
     "RunCancelRequest",
     "RunCreateRequest",

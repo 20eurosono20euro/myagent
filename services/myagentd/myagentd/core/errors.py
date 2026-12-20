@@ -34,6 +34,8 @@ ERROR_TITLES: dict[str, str] = {
     "artifact_too_large": "Artefatto troppo grande",
     "plan_version_conflict": "Versione del piano non aggiornata",
     "invalid_state": "Stato non valido",
+    "checkpoint_conflict": "Conflitto con modifiche esterne al checkpoint",
+    "checkpoint_unavailable": "Checkpoint non disponibile",
     "restore_failed": "Ripristino non riuscito",
     "credential_disabled": "Credenziale disabilitata",
     "credential_quota_exhausted": "Quota della credenziale esaurita",
@@ -86,6 +88,7 @@ class AppError(Exception):
         technical_detail: str | None = None,
         errors: list[dict[str, Any]] | None = None,
         headers: dict[str, str] | None = None,
+        extra: dict[str, Any] | None = None,
     ) -> None:
         self.code = code
         self.status = status or _default_status(code)
@@ -96,6 +99,7 @@ class AppError(Exception):
         self.technical_detail = technical_detail
         self.errors = errors or []
         self.headers = headers or {}
+        self.extra = extra or {}
         super().__init__(f"{code}: {self.detail}")
 
 
@@ -109,6 +113,8 @@ def _default_status(code: str) -> int:
         "validation_error": 400,
         "conflict": 409,
         "invalid_state": 409,
+        "checkpoint_conflict": 409,
+        "checkpoint_unavailable": 409,
         "idempotency_conflict": 409,
         "precondition_failed": 412,
         "rate_limited": 429,

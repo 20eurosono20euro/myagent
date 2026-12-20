@@ -71,6 +71,7 @@ def problem_response(
     technical_detail: str | None = None,
     errors: list[dict[str, Any]] | None = None,
     headers: dict[str, str] | None = None,
+    extra: dict[str, Any] | None = None,
 ) -> JSONResponse:
     redactor = _redactor_for(request)
     body = ProblemDetail(
@@ -86,10 +87,17 @@ def problem_response(
         trace_id=_trace_id_for(request),
         errors=[redactor.redact(item) for item in (errors or [])],
     )
+    content = body.model_dump(exclude_none=True)
+    if extra:
+        # Campi di estensione del problema (es. conflicting_files per checkpoint_conflict),
+        # redatti come il resto del body.
+        for key, value in extra.items():
+            if key not in content:
+                content[key] = redactor.redact(value)
     response_headers = dict(headers or {})
     response_headers["Content-Type"] = PROBLEM_JSON
     return JSONResponse(
-        content=body.model_dump(exclude_none=True),
+        content=content,
         status_code=status,
         headers=response_headers,
     )
@@ -132,6 +140,7 @@ def install_exception_handlers(app: FastAPI) -> None:
             technical_detail=exc.technical_detail,
             errors=exc.errors,
             headers=exc.headers,
+            extra=exc.extra,
         )
 
     @app.exception_handler(RequestValidationError)

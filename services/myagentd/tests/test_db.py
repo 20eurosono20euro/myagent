@@ -59,6 +59,7 @@ EXPECTED_TABLES = {
     "projects",
     "providers",
     "quota_groups",
+    "workspace_checkpoints",
     "run_steps",
     "runs",
     "usage_events",

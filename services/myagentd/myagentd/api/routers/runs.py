@@ -8,10 +8,13 @@ stessi scope `read/write/approve` di un dispositivo operatore o admin):
 - Plan Review: `POST /runs/{id}/plan/approve` (approva il piano in
   `paused + pause_reason=plan_review`) e `PATCH /runs/{id}/plan` (If-Match su
   `plan_version`, in `planning` o `paused + plan_review`);
+- Checkpoint del workspace: `GET /runs/{id}/checkpoints`,
+  `GET /checkpoints/{id}`, `POST /runs/{id}/rewind` (esplicito, `confirm=true`,
+  run terminali, `force` per modifiche esterne);
 - `GET /approvals`, `GET /approvals/{id}`, `POST /approvals/{id}/decision`.
 
 Non ancora esposti (prossimi blocchi): `/runs/{id}/input` (waiting_input),
-`/runs/{id}/audit|artifacts`, `/runs/{id}/input`, export/import.
+`/runs/{id}/audit|artifacts`, export/import.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ from myagentd.api.schemas import (
     ApprovalDecisionRequest,
     PlanApprovalRequest,
     ProjectCreate,
+    RewindRequest,
     RunCancelRequest,
     RunCreateRequest,
     RunPlanUpdate,
@@ -218,6 +222,49 @@ def update_plan(
             plan=body.plan.model_dump(),
             reason=body.reason,
             if_match=if_match,
+        )
+
+
+# =========================================================================
+# Checkpoint del workspace e rewind (CKPT-01..03)
+# =========================================================================
+@runs_router.get("/runs/{run_id}/checkpoints", summary="Checkpoint del workspace del run")
+def list_workspace_checkpoints(
+    request: Request, run_id: str, actor: AuthContext = Depends(require_auth)
+) -> dict[str, Any]:
+    container = get_container(request)
+    with container.db.session() as session:
+        return container.checkpoints.list_for_run(session, actor=actor, run_id=run_id)
+
+
+@runs_router.get("/checkpoints/{checkpoint_id}", summary="Dettaglio checkpoint del workspace (file)")
+def get_workspace_checkpoint(
+    request: Request, checkpoint_id: str, actor: AuthContext = Depends(require_auth)
+) -> dict[str, Any]:
+    container = get_container(request)
+    with container.db.session() as session:
+        return container.checkpoints.get_checkpoint(session, actor=actor, checkpoint_id=checkpoint_id)
+
+
+@runs_router.post(
+    "/runs/{run_id}/rewind",
+    summary="Ripristina i file del workspace a un checkpoint (esplicito, con conferma)",
+)
+def rewind_workspace(
+    request: Request,
+    run_id: str,
+    body: RewindRequest,
+    actor: AuthContext = Depends(require_auth),
+) -> dict[str, Any]:
+    container = get_container(request)
+    with container.db.session() as session:
+        return container.checkpoints.rewind(
+            session,
+            actor=actor,
+            run_id=run_id,
+            checkpoint_id=body.checkpoint_id,
+            confirm=body.confirm,
+            force=body.force,
         )
 
 

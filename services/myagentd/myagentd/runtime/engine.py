@@ -127,6 +127,7 @@ class RunEngine:
         redactor: Redactor | None = None,
         http_transport: Any = None,
         pool: CredentialPool | None = None,
+        checkpoints: Any = None,
     ) -> None:
         self.settings = settings
         self.db = db
@@ -137,6 +138,7 @@ class RunEngine:
         self.redactor = redactor or default_redactor
         self.http_transport = http_transport
         self.pool = pool
+        self.checkpoints = checkpoints  # WorkspaceCheckpointService (opzionale nei test unitari)
         self.log = get_logger("myagentd.runtime", redactor=self.redactor)
 
     # =====================================================================
@@ -879,6 +881,20 @@ class RunEngine:
                         "args_preview": canonical_arguments(arguments)[:200],
                     },
                 )
+                # Snapshot dopo ogni tool potenzialmente modificante (anche se fallito):
+                # i tool R0 non generano snapshot; il fallimento della cattura non ferma il run.
+                if self.checkpoints is not None and run.project_id and run.mode != "chat":
+                    project = session.get(Project, run.project_id)
+                    if project is not None and project.deleted_at is None:
+                        self.checkpoints.capture(
+                            session,
+                            run=run,
+                            project=project,
+                            root=root,
+                            kind="after_tool",
+                            step_id=step.id,
+                            tool_call_id=call_id,
+                        )
         session.flush()
         return result.as_model_content()
 
@@ -1886,6 +1902,10 @@ class RunEngine:
                 details={"kind": run.kind, "mode": run.mode, "autonomy": run.autonomy},
             )
             session.flush()
+            # Snapshot iniziale del workspace (solo run agent con progetto): prima di
+            # qualsiasi tool/LLM. Non blocca il run se fallisce (stato tracciato).
+            if run.mode != "chat" and project is not None and self.checkpoints is not None:
+                self.checkpoints.capture(session, run=run, project=project, root=root, kind="initial")
         else:
             # Resume: la selezione provider/credenziale avviene a ogni chiamata nel
             # pool (può essere cambiata la disponibilità della chiave da quando il
