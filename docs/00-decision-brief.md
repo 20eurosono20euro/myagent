@@ -137,14 +137,14 @@ sui client, "compatibilità Claude Code totale". Vedi
 | Ricerca panorama agenti, protocolli, piattaforme, provider | Completata | [`docs/research/`](research/README.md) |
 | Requisiti, architettura, sicurezza, API, design system, roadmap | Completata | [`docs/`](README.md) |
 | Logo e design token | Completati | [`apps/desktop/public/brand/mark.svg`](../apps/desktop/public/brand/mark.svg), [`docs/04-design-system.md`](04-design-system.md) |
-| Dashboard desktop reale (anteprima) | Completata e compilata | [`apps/desktop`](../apps/desktop), screenshot [`01-dashboard-preview.png`](screenshots/01-dashboard-preview.png) |
+| Dashboard + Impostazioni > Usage (anteprima) | Completate e compilate | [`apps/desktop`](../apps/desktop), screenshot [`01-dashboard-preview.png`](screenshots/01-dashboard-preview.png) e [`02-settings-usage-preview.png`](screenshots/02-settings-usage-preview.png) |
 | Backend `myagentd`, Tauri, Android | **Non iniziati** | Fase 4–8; nessuna funzionalità finta |
 | Repository Git mYagent (main) + commit iniziale | Fatto | `apicluster` escluso; storia e licenza separate |
 
-**Regola di verità:** la dashboard attuale mostra **dati dimostrativi** e lo dice in
-tre punti (badge topbar, pill del runtime, nota nel composer). Le azioni che
-richiedono il backend spiegano di non essere collegate. Nessun risultato di
-agente, provider o connessione è simulato.
+**Regola di verità:** le schermate attuali mostrano **dati dimostrativi** e lo
+dicono nella topbar, nel riquadro runtime, nel composer e nella sezione Usage.
+Le azioni che richiedono il backend spiegano di non essere collegate. Nessun
+risultato di agente, provider o connessione è simulato.
 
 ## 7. Prossimi passi immediati
 
@@ -157,7 +157,7 @@ agente, provider o connessione è simulato.
    contratto SSE; test di integrazione con un provider finto deterministico.
 4. Implementare il vault e il pool credenziali con test di failover, 429, quota
    condivisa e stream interrotto.
-5. Collegare la dashboard al backend reale e rimuovere la fixture demo.
+5. Collegare dashboard e Usage al backend reale e rimuovere le fixture demo.
 6. Aggiungere il guscio Tauri e un RPM Fedora di sviluppo; poi Android con il
    flusso di pairing e la chat.
 

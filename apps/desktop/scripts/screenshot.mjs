@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 /**
- * Capture the real, running UI preview into a PNG.
+ * Capture a real, running UI preview into a PNG.
  *
  * Usage:
- *   pnpm --filter @myagent/desktop preview   # one terminal
- *   pnpm screenshot                         # another terminal
+ *   pnpm --filter @myagent/desktop preview     # one terminal
+ *   pnpm screenshot                            # dashboard
+ *   pnpm screenshot:usage                      # Settings > Usage
+ *   node scripts/screenshot.mjs --screen usage [output.png]
  *
  * Environment:
- *   MYAGENT_PREVIEW_URL  default http://127.0.0.1:4173/
- *   CHROMIUM_PATH        default /usr/bin/chromium-browser (Fedora)
+ *   MYAGENT_PREVIEW_URL   default http://127.0.0.1:4173/
+ *   CHROMIUM_PATH         default /usr/bin/chromium-browser (Fedora)
  */
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -17,10 +19,38 @@ import { chromium } from "playwright-core";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../..");
-const url = process.env.MYAGENT_PREVIEW_URL ?? "http://127.0.0.1:4173/";
-const output = process.argv[2]
-  ? resolve(process.cwd(), process.argv[2])
-  : resolve(root, "docs/screenshots/01-dashboard-preview.png");
+const args = process.argv.slice(2);
+
+let screen = process.env.MYAGENT_SCREEN ?? "dashboard";
+let explicitOutput = null;
+
+for (let index = 0; index < args.length; index += 1) {
+  const arg = args[index];
+  if (arg === "--screen") {
+    screen = args[index + 1] ?? "dashboard";
+    index += 1;
+  } else if (!arg?.startsWith("--") && !explicitOutput) {
+    explicitOutput = arg;
+  }
+}
+
+const isSettings = screen === "settings" || screen === "usage";
+const url =
+  process.env.MYAGENT_PREVIEW_URL ??
+  (isSettings
+    ? "http://127.0.0.1:4173/#/settings/usage"
+    : "http://127.0.0.1:4173/");
+const output = explicitOutput
+  ? resolve(process.cwd(), explicitOutput)
+  : resolve(
+      root,
+      isSettings
+        ? "docs/screenshots/02-settings-usage-preview.png"
+        : "docs/screenshots/01-dashboard-preview.png",
+    );
+const viewport = isSettings
+  ? { width: 1600, height: 1120 }
+  : { width: 1600, height: 900 };
 const executablePath = process.env.CHROMIUM_PATH ?? "/usr/bin/chromium-browser";
 
 if (!existsSync(executablePath)) {
@@ -38,7 +68,7 @@ const browser = await chromium.launch({
 
 try {
   const page = await browser.newPage({
-    viewport: { width: 1600, height: 900 },
+    viewport,
     deviceScaleFactor: 1,
     colorScheme: "dark",
     reducedMotion: "reduce",
@@ -54,6 +84,11 @@ try {
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(250);
 
+  if (isSettings) {
+    const usageHeading = await page.getByRole("heading", { name: "Utilizzo e costi" }).count();
+    if (usageHeading === 0) errors.push("La schermata Impostazioni > Usage non è visibile.");
+  }
+
   const metrics = await page.evaluate(() => ({
     viewport: { width: window.innerWidth, height: window.innerHeight },
     document: {
@@ -65,6 +100,7 @@ try {
 
   await page.screenshot({ path: output, fullPage: false });
   console.log(`Screenshot: ${output}`);
+  console.log(`Schermata: ${screen}`);
   console.log(`Pagina: ${metrics.title}`);
   console.log(
     `Viewport ${metrics.viewport.width}x${metrics.viewport.height}, documento ${metrics.document.width}x${metrics.document.height}`,

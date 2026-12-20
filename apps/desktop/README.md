@@ -1,11 +1,12 @@
 # mYagent Desktop — anteprima UI
 
-Questa cartella contiene la **prima anteprima reale** della dashboard desktop:
+Questa cartella contiene l'**anteprima reale** di Panoramica e Impostazioni > Usage:
 
 - React 19 + TypeScript + Vite.
 - Design token viola/scuro in [`src/styles/tokens.css`](src/styles/tokens.css).
 - Componenti riutilizzabili in [`src/components`](src/components).
-- Fixture dichiaratamente dimostrativa in [`src/preview/dashboard.ts`](src/preview/dashboard.ts).
+- Fixture dichiaratamente dimostrative in [`src/preview/dashboard.ts`](src/preview/dashboard.ts)
+  e [`src/preview/usage.ts`](src/preview/usage.ts).
 - Test di rendering e interazione in [`src/test`](src/test).
 
 ## Comandi
@@ -23,11 +24,13 @@ Screenshot (con la preview attiva):
 
 ```bash
 CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot
+CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot:usage
 ```
 
 Lo script [`scripts/screenshot.mjs`](scripts/screenshot.mjs) apre la pagina in
 Chromium headless, verifica overflow/errori di console e salva
-`docs/screenshots/01-dashboard-preview.png`.
+`docs/screenshots/01-dashboard-preview.png` o, con `--screen usage`,
+`docs/screenshots/02-settings-usage-preview.png`.
 
 ## Cosa è collegato
 
@@ -38,7 +41,10 @@ nota nel composer. Le azioni non collegate:
 - le voci di navigazione pianificate mostrano un avviso, non una schermata finta;
 - "Approva"/"Rifiuta" aggiornano solo lo stato locale e spiegano che nessun
   comando è stato eseguito;
-- "Avvia attività" non invia nulla e chiude con un avviso.
+- "Avvia attività" non invia nulla, lascia il composer aperto e mostra un avviso;
+- Impostazioni > Usage mostra dati sintetici; il filtro 7g/30g/90g aggiorna solo
+  la fixture, non interroga un backend. Le altre tab di Impostazioni sono
+  pianificate.
 
 Non aggiungere in questa fase pulsanti che fingano un risultato del backend.
 

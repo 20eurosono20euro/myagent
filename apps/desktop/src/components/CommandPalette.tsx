@@ -177,7 +177,9 @@ export function CommandPalette({ open, commands, onClose, onSelect }: CommandPal
             <CornerDownLeft size={12} strokeWidth={1.8} aria-hidden="true" />
             apri
           </span>
-          <span className="palette__footer-note">Solo la Panoramica è attiva in questa anteprima</span>
+          <span className="palette__footer-note">
+            In questa anteprima sono attive Panoramica e Impostazioni &gt; Usage
+          </span>
         </div>
       </div>
     </div>

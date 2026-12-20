@@ -9,6 +9,7 @@ import { MetricsRow } from "./components/MetricsRow";
 import { NewTaskDrawer } from "./components/NewTaskDrawer";
 import type { AutonomyLevel, NewTaskDraft } from "./components/NewTaskDrawer";
 import { ProviderPool } from "./components/ProviderPool";
+import { SettingsView } from "./components/SettingsView";
 import { Sidebar } from "./components/Sidebar";
 import { TeamOrbit } from "./components/TeamOrbit";
 import { Toast } from "./components/Toast";
@@ -26,8 +27,14 @@ import {
   workflow,
 } from "./preview/dashboard";
 
+type ViewId = "dashboard" | "settings";
+
+function viewFromHash(): ViewId {
+  return window.location.hash.startsWith("#/settings") ? "settings" : "dashboard";
+}
+
 export function App() {
-  const [activeNav] = useState("dashboard");
+  const [activeView, setActiveView] = useState<ViewId>(() => viewFromHash());
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerFeedback, setDrawerFeedback] = useState<string | null>(null);
@@ -60,6 +67,21 @@ export function App() {
   );
 
   useEffect(() => {
+    function onHashChange() {
+      setActiveView(viewFromHash());
+    }
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  useEffect(() => {
+    document.title =
+      activeView === "settings"
+        ? "mYagent · Impostazioni"
+        : "mYagent · Centro di orchestrazione";
+  }, [activeView]);
+
+  useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
         if (drawerOpen) return;
@@ -81,10 +103,25 @@ export function App() {
     setToast({ id: nextToastId.current, message });
   }
 
+  function navigate(view: ViewId) {
+    const nextHash = view === "settings" ? "#/settings/usage" : "#/";
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    }
+    setActiveView(view);
+  }
+
   function handleNavigate(item: NavItem) {
-    if (item.available) return;
+    if (item.id === "dashboard") {
+      navigate("dashboard");
+      return;
+    }
+    if (item.id === "settings") {
+      navigate("settings");
+      return;
+    }
     showToast(
-      `“${item.label}” è pianificata per una fase successiva. In questa anteprima è disponibile solo la Panoramica.`,
+      `“${item.label}” è pianificata per una fase successiva. In questa anteprima sono disponibili la Panoramica e Impostazioni > Usage.`,
     );
   }
 
@@ -97,6 +134,12 @@ export function App() {
     }
     const item = navItems.find((candidate) => candidate.id === id);
     if (item) handleNavigate(item);
+  }
+
+  function handleSettingsPlanned(label: string) {
+    showToast(
+      `“${label}” è pianificata per una fase successiva. In questa anteprima è attiva solo la sezione Usage.`,
+    );
   }
 
   function handleApprovalDecision(decision: Exclude<ApprovalDecision, "pending">) {
@@ -127,10 +170,11 @@ export function App() {
         <a className="skip-link" href="#main-content">
           Vai al contenuto
         </a>
-        <Sidebar activeId={activeNav} onNavigate={handleNavigate} runtime={runtime} />
+        <Sidebar activeId={activeView} onNavigate={handleNavigate} runtime={runtime} />
 
         <div className="app-main">
           <Topbar
+            currentPage={activeView === "settings" ? "Impostazioni" : "Panoramica"}
             onOpenPalette={() => setPaletteOpen(true)}
             onNewTask={() => {
               setDrawerFeedback(null);
@@ -139,54 +183,60 @@ export function App() {
           />
 
           <main className="workspace" id="main-content">
-            <header className="page-head">
-              <div className="page-head__copy">
-                <span className="page-head__eyebrow">
-                  <span className="eyebrow-spark" aria-hidden="true">
-                    <Sparkles size={13} strokeWidth={1.8} />
-                  </span>
-                  Centro operativo
-                </span>
-                <h1>Centro di orchestrazione</h1>
-                <p>Progetti, agenti e workflow in un unico spazio operativo.</p>
-              </div>
-              <div className="page-head__actions">
-                <span className="workforce-note">
-                  <span className="status-dot status-dot--mint" aria-hidden="true" />
-                  {activeAgents} agenti al lavoro
-                </span>
-                <button
-                  type="button"
-                  className="button button--primary"
-                  onClick={() => {
-                    setDrawerFeedback(null);
-                    setDrawerOpen(true);
-                  }}
-                >
-                  <Plus size={16} strokeWidth={2.1} aria-hidden="true" />
-                  Nuova attività
-                </button>
-              </div>
-            </header>
+            {activeView === "dashboard" ? (
+              <>
+                <header className="page-head">
+                  <div className="page-head__copy">
+                    <span className="page-head__eyebrow">
+                      <span className="eyebrow-spark" aria-hidden="true">
+                        <Sparkles size={13} strokeWidth={1.8} />
+                      </span>
+                      Centro operativo
+                    </span>
+                    <h1>Centro di orchestrazione</h1>
+                    <p>Progetti, agenti e workflow in un unico spazio operativo.</p>
+                  </div>
+                  <div className="page-head__actions">
+                    <span className="workforce-note">
+                      <span className="status-dot status-dot--mint" aria-hidden="true" />
+                      {activeAgents} agenti al lavoro
+                    </span>
+                    <button
+                      type="button"
+                      className="button button--primary"
+                      onClick={() => {
+                        setDrawerFeedback(null);
+                        setDrawerOpen(true);
+                      }}
+                    >
+                      <Plus size={16} strokeWidth={2.1} aria-hidden="true" />
+                      Nuova attività
+                    </button>
+                  </div>
+                </header>
 
-            <MetricsRow metrics={metrics} />
+                <MetricsRow metrics={metrics} />
 
-            <div className="content-grid">
-              <ActiveRuns runs={runs} />
-              <ApprovalsCard
-                approval={approval}
-                decision={approvalDecision}
-                onDecision={handleApprovalDecision}
-              />
-              <TeamOrbit agents={agents} />
-              <WorkflowCard
-                name={workflow.name}
-                meta={workflow.meta}
-                progress={workflow.progress}
-                steps={workflow.steps}
-              />
-              <ProviderPool providers={providers} />
-            </div>
+                <div className="content-grid">
+                  <ActiveRuns runs={runs} />
+                  <ApprovalsCard
+                    approval={approval}
+                    decision={approvalDecision}
+                    onDecision={handleApprovalDecision}
+                  />
+                  <TeamOrbit agents={agents} />
+                  <WorkflowCard
+                    name={workflow.name}
+                    meta={workflow.meta}
+                    progress={workflow.progress}
+                    steps={workflow.steps}
+                  />
+                  <ProviderPool providers={providers} />
+                </div>
+              </>
+            ) : (
+              <SettingsView onPlanned={handleSettingsPlanned} />
+            )}
           </main>
         </div>
       </div>

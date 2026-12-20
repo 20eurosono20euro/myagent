@@ -5,8 +5,9 @@
 > da desktop e Android attraverso un unico backend.
 
 **Stato: Fase 1–3 — discovery, architettura e prima anteprima UI.** Il backend
-`myagentd`, il guscio Tauri e l'app Android non sono ancora implementati. La
-dashboard è un'anteprima React reale con **dati dimostrativi dichiarati**.
+`myagentd`, il guscio Tauri e l'app Android non sono ancora implementati.
+Dashboard e Impostazioni > Usage sono un'anteprima React reale con **dati
+dimostrativi dichiarati**.
 
 ![Anteprima della dashboard mYagent](docs/screenshots/01-dashboard-preview.png)
 
@@ -69,7 +70,16 @@ pnpm test
 pnpm build
 # con la preview attiva su 4173 e Chromium installato:
 CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot
+CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot:usage
 ```
+
+### Impostazioni > Usage
+
+![Impostazioni, sezione Usage](docs/screenshots/02-settings-usage-preview.png)
+
+*Usage è dentro Impostazioni, non nella schermata principale: KPI, andamento
+stacked per modello, mix, cache e tabella per modello. Filtro periodo 7g/30g/90g
+e dati dimostrativi dichiarati; 1600×1120.*
 
 La dashboard è in [`apps/desktop`](apps/desktop). Il logo è sostituibile da
 [`public/brand/`](apps/desktop/public/brand) e da
@@ -77,8 +87,9 @@ La dashboard è in [`apps/desktop`](apps/desktop). Il logo è sostituibile da
 l'inventario delle schermate sono in
 [`docs/04-design-system.md`](docs/04-design-system.md).
 
-La fixture demo è isolata in
-[`apps/desktop/src/preview/dashboard.ts`](apps/desktop/src/preview/dashboard.ts).
+Le fixture demo sono isolate in
+[`apps/desktop/src/preview/dashboard.ts`](apps/desktop/src/preview/dashboard.ts)
+e [`apps/desktop/src/preview/usage.ts`](apps/desktop/src/preview/usage.ts).
 Nessun pulsante che richieda un backend finge di funzionare: le azioni non
 collegate sono disabilitate o mostrano un avviso esplicito. La modalità demo è
 dichiarata nella topbar, nel riquadro runtime e nel composer.

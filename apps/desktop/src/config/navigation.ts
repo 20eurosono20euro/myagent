@@ -21,7 +21,7 @@ export interface NavItem {
 }
 
 /**
- * The only screen implemented in this preview is the dashboard.
+ * Screens implemented in this preview: Panoramica and Impostazioni > Usage.
  * Other entries are visible so the information architecture can be reviewed;
  * selecting one explains that the screen is planned (see App.onNavigate).
  */
@@ -35,7 +35,7 @@ export const navItems: NavItem[] = [
   { id: "plugins", label: "Plugin & skill", group: "Estendi", icon: Puzzle, available: false },
   { id: "memory", label: "Memoria", group: "Estendi", icon: BrainCircuit, available: false },
   { id: "audit", label: "Log & audit", group: "Sistema", icon: ScrollText, available: false },
-  { id: "settings", label: "Impostazioni", group: "Sistema", icon: Settings2, available: false },
+  { id: "settings", label: "Impostazioni", group: "Sistema", icon: Settings2, available: true },
 ];
 
 export const navGroups = ["Opera", "Estendi", "Sistema"] as const;

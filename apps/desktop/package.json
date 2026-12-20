@@ -9,7 +9,8 @@
     "preview": "vite preview --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "screenshot": "node scripts/screenshot.mjs"
+    "screenshot": "node scripts/screenshot.mjs",
+    "screenshot:usage": "node scripts/screenshot.mjs --screen usage"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",

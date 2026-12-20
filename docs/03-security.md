@@ -143,6 +143,11 @@ Questi limiti vanno comunicati chiaramente nella documentazione utente.
   esporre la porta admin e non aprire porte sul router. La tailnet cifra il
   trasporto (WireGuard), Serve fornisce TLS valido; l'app applica comunque auth,
   pairing e rate limit.
+- **Host allowlist**: il backend accetta di default solo `localhost`,
+  `127.0.0.1` e `[::1]` come `Host`. Con Tailscale Serve va configurato
+  esplicitamente il nome tailnet (es. `<host>.ts.net`) in
+  `MYAGENTD_TRUSTED_HOSTS`; non usare wildcard ampie come `*.ts.net` come
+  default. La guida R-01 deve mostrare la configurazione esatta.
 - **ACL minime**: tag `tag:myagent-server` e `tag:myagent-client`; consentire
   solo la porta HTTPS del server verso il server, negare il resto. Il default
   Tailscale può essere permissivo: la guida deve fornire una policy esplicita.

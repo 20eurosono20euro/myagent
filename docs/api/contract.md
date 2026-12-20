@@ -75,7 +75,7 @@ della porta admin.
 - Campi opzionali: `cause` (causa sintetica), `action` (azione consigliata),
   `technical_detail` (solo se redatto e utile; mai segreti o stack trace).
 - Codici applicativi stabili: `validation_error`, `unauthenticated`,
-  `forbidden`, `not_found`, `conflict`, `idempotency_conflict`,
+  `forbidden`, `not_found`, `method_not_allowed`, `conflict`, `idempotency_conflict`,
   `precondition_failed`, `rate_limited`, `pairing_expired`,
   `pairing_rate_limited`, `pairing_pending`, `pairing_not_confirmed`,
   `approval_expired`, `approval_hash_mismatch`, `input_required`,

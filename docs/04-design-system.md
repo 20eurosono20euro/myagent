@@ -234,7 +234,7 @@ identità.
 | 5 | Plugin & skill | catalogo, installati, permessi, compatibilità, import Claude, log | Da realizzare |
 | 6 | Agenti & team | profili, ruoli, team, budget, mailbox, dipendenze | Da realizzare |
 | 7 | Workflow & attività | libreria workflow, editor YAML/visuale, run, trace, approvazioni | Da realizzare |
-| 8 | Impostazioni | generali, autonomia/policy, notifiche, server, backup, update, lingua | Da realizzare |
+| 8 | **Impostazioni** | **Usage** con KPI, andamento stacked per modello, mix, cache, tabella e filtro 7g/30g/90g; altre sezioni pianificate | **Parzialmente implementata** (demo) |
 | 9 | Android | onboarding/pairing, chat, attività, approvazioni, impostazioni | Da realizzare (Compose) |
 
 ### 7.1 Direzione per la conversazione desktop
@@ -276,25 +276,55 @@ identità.
 - Chroma viola/scuro coerente ma Material 3: superfici più piatte, tipografia
   system + Sora per titoli, target 48dp.
 
+### 7.4 Usage dentro Impostazioni (implementata come anteprima)
+
+- **Collocazione**: la sezione vive **solo** in Impostazioni > Usage, non nella
+  Panoramica. La sidebar apre Impostazioni; il breadcrumb, la voce attiva e la
+  tab `Usage` confermano la posizione. Le altre tab (Generale, Autonomia,
+  Provider, Notifiche, Server) sono visibili ma marcate pianificate.
+- **Contenuto**: quattro KPI (token totali, richieste, cache, costo stimato),
+  grafico a barre impilate per modello, donut di composizione con legenda,
+  tabella per modello con provider, richieste, input, output, cache, costo e
+  quota. Filtro periodo **7g / 30g / 90g** funzionante sui dati demo.
+- **Semantica**: `Token totali = input + output`; la cache è mostrata a parte e
+  non viene sommata due volte. Il costo è una stima formattata dal backend
+  (nell'anteprima è un valore demo); nessun prezzo è hardcoded nel client.
+- **Stato demo**: badge `dati demo`, nota "Anteprima locale · nessun dato reale"
+  e footer della tabella. La fixture è in
+  [`apps/desktop/src/preview/usage.ts`](../apps/desktop/src/preview/usage.ts) e
+  non effettua chiamate di rete; il futuro endpoint è
+  `GET /api/v1/usage/summary`.
+- **Accessibilità**: pulsanti periodo con `aria-pressed`, grafici con `role="img"`
+  e descrizione testuale, tabella con `caption` per screen reader, intestazioni
+  di colonna con `scope`, nessun dato comunicato solo tramite colore.
+- **Responsive**: il grafico e il mix si impilano sotto 1170px; i KPI passano a
+  2 colonne; la tabella scorre orizzontalmente nel proprio contenitore; nessun
+  overflow orizzontale del documento da 320 a 1600px.
+- **Screenshot**: [`docs/screenshots/02-settings-usage-preview.png`](screenshots/02-settings-usage-preview.png)
+  (1600×1120, dati demo).
+
 ## 8. Verifica e iterazione
 
-- La dashboard è stata compilata con Vite e aperta in Chromium reale; lo
-  screenshot è un PNG 1600×900 dell'app in esecuzione, non un mockup.
-- Verifiche eseguite in questa iterazione: typecheck, 7 test Vitest, build,
-  screenshot, assenza di overflow orizzontale, nessun overlap dei nodi del team,
-  nessun clipping dei testi, altezza documento = viewport 900; ispezione DOM con
-  Playwright di focus trap, `inert`, ripristino del focus, palette (combobox,
-  `aria-activedescendant`, scroll della voce attiva) e toast persistente. I
-  controlli Playwright non sono ancora una suite CI versionata: vanno portati in
-  CI nella Fase 4. Il contrasto è stato verificato sui token, non con un audit
-  axe completo.
-- La fixture demo è separata in
-  [`apps/desktop/src/preview/dashboard.ts`](../apps/desktop/src/preview/dashboard.ts).
+- Dashboard e Impostazioni > Usage sono compilate con Vite e aperte in Chromium
+  reale; gli screenshot sono PNG dell'app in esecuzione, non mockup.
+- Verifiche eseguite: typecheck, **9 test Vitest**, build, screenshot,
+  assenza di overflow orizzontale da 320 a 1600px, nessun overlap dei nodi del
+  team, nessun clipping dei testi, altezza documento = viewport per entrambe le
+  schermate (900 dashboard, 1120 Usage); ispezione DOM con Playwright di focus
+  trap, `inert`, ripristino del focus, palette (combobox,
+  `aria-activedescendant`, scroll della voce attiva), toast persistente e
+  interazioni filtro periodo 7g/30g/90g. I controlli Playwright non sono ancora
+  una suite CI versionata: vanno portati in CI nella Fase 4. Il contrasto è stato
+  verificato sui token, non con un audit axe completo.
+- Le fixture demo sono separate in
+  [`apps/desktop/src/preview/dashboard.ts`](../apps/desktop/src/preview/dashboard.ts)
+  e [`apps/desktop/src/preview/usage.ts`](../apps/desktop/src/preview/usage.ts).
 - Le schermate non ancora implementate sono dichiarate nel codice e nella UI;
   cliccare una voce pianificata mostra un toast, non una pagina finta.
-- Prossime iterazioni visive: revisione umana della Panoramica; poi
+- Prossime iterazioni visive: revisione umana di Panoramica e Usage; poi
   Conversazione, Provider/Chiavi, Plugin & Skill, Agenti & Team, Workflow,
-  Impostazioni, Android. Ogni schermata avrà screenshot e criteri di accettazione.
+  Impostazioni (altre tab), Android. Ogni schermata avrà screenshot e criteri di
+  accettazione.
 
 ## 9. Cosa non è ancora coperto
 
@@ -304,4 +334,7 @@ identità.
 - I temi chiaro non sono previsti in v1; il tema scuro è il default e unico.
 - Non ci sono ancora dati reali: la dashboard mostra una fixture. Le azioni che
   richiedono backend sono disabilitate o spiegano di non essere collegate.
+- Di Impostazioni è implementata solo la tab **Usage**; le altre tab mostrano un
+  avviso di sezione pianificata. Anche i dati Usage sono dimostrativi e il
+  filtro periodo non interroga un backend.
 - Il logo è provvisorio; nessuna registrazione o claim di marchio.

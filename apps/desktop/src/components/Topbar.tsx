@@ -4,9 +4,10 @@ import { brand } from "../config/brand";
 interface TopbarProps {
   onOpenPalette: () => void;
   onNewTask: () => void;
+  currentPage: string;
 }
 
-export function Topbar({ onOpenPalette, onNewTask }: TopbarProps) {
+export function Topbar({ onOpenPalette, onNewTask, currentPage }: TopbarProps) {
   return (
     <header className="topbar">
       <nav className="topbar__crumb" aria-label="Percorso">
@@ -14,7 +15,7 @@ export function Topbar({ onOpenPalette, onNewTask }: TopbarProps) {
         <span className="topbar__crumb-sep" aria-hidden="true">
           /
         </span>
-        <span className="topbar__crumb-current">Panoramica</span>
+        <span className="topbar__crumb-current">{currentPage}</span>
       </nav>
 
       <div className="topbar__actions">
