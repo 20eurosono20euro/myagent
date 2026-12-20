@@ -321,7 +321,10 @@ class FakeAdapter(ProviderAdapter):
                 raw_id="fake-final",
                 cost_usd=cost,
             )
-        text = f"fake:{request.model}:{prompt[:200]}"
+        if request.options.get("purpose") == "plan":
+            text = f"fake:{request.model}:{prompt[:200]}"
+        else:
+            text = str(call.options.get("final_text") or f"fake:{request.model}:{prompt[:200]}")
         tokens_in = max(1, len(prompt) // 4)
         tokens_out = max(1, len(text) // 4)
         usage = Usage(tokens_in=tokens_in, tokens_out=tokens_out, tokens_cache=0)

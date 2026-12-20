@@ -182,7 +182,14 @@ def test_agent_run_with_tools_completes(tmp_path: Path) -> None:
         assert run["pause_reason"] is None
         assert run["result"] == {"text": "README letto: contiene 'contenuto di prova'."}
         assert run["verification"]["status"] == "unverified"
-        assert run["counters"] == {"iterations": 3, "tool_calls": 2}
+        assert run["counters"] == {
+            "iterations": 3,
+            "steps": 5,
+            "tool_calls": 2,
+            "llm_calls": 3,
+            "approvals_requested": 0,
+            "approvals_pending": 0,
+        }
         assert run["usage"]["tokens_in"] > 0 and run["usage"]["tokens_out"] > 0
         assert float(run["usage"]["cost_usd"]) > 0
         assert run["plan"] is None

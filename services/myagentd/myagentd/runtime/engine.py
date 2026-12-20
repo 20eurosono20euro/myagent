@@ -40,6 +40,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from myagentd.core.decimals import decimal_str, to_decimal
+from myagentd.core.fts import fts_upsert
 from myagentd.core.ids import new_id
 from myagentd.core.logging import get_logger, iso_z, utc_now
 from myagentd.core.redaction import Redactor, default_redactor
@@ -49,6 +50,7 @@ from myagentd.db.models import (
     Approval,
     Credential,
     EventRecord,
+    Message,
     Project,
     Provider,
     Run,
@@ -309,8 +311,10 @@ class RunEngine:
     # =====================================================================
     # Contesto: prompt di sistema e istruzioni progetto
     # =====================================================================
-    def _load_instructions(self, project: Project) -> list[dict[str, str]]:
+    def _load_instructions(self, project: Project | None) -> list[dict[str, str]]:
         sections: list[dict[str, str]] = []
+        if project is None:
+            return sections
         if project.instructions and project.instructions.strip():
             sections.append(
                 {
@@ -334,7 +338,17 @@ class RunEngine:
                     sections.append({"source": name, "text": text.strip()})
         return sections
 
-    def _build_system_prompt(self, run: Run, project: Project, sections: list[dict[str, str]]) -> str:
+    def _build_system_prompt(self, run: Run, project: Project | None, sections: list[dict[str, str]]) -> str:
+        if run.mode == "chat" or project is None:
+            chat_parts = [
+                "Sei l'assistente di mYagent, un ambiente di lavoro AI locale.",
+                "Rispondi in italiano, in modo chiaro e conciso. In questa modalità non hai tool: non inventare azioni o risultati di strumenti.",
+            ]
+            if sections:
+                chat_parts.append("Istruzioni del progetto:")
+                for section in sections:
+                    chat_parts.append(f"[{section['source']}]\n{section['text']}")
+            return "\n".join(chat_parts)
         tool_lines = []
         for name in self.tools.names():
             spec = self.tools.spec(name)
@@ -417,7 +431,7 @@ class RunEngine:
                 tokens_out=usage.tokens_out,
                 tokens_cache=usage.tokens_cache,
                 cost_usd=cost if cost is not None else Decimal("0"),
-                estimated=cost is None,
+                estimated=True,
                 created_at=now,
             )
         )
@@ -433,7 +447,7 @@ class RunEngine:
                 "model": target.model,
                 "tokens": usage.to_dict(),
                 "cost": decimal_str(cost if cost is not None else Decimal("0")),
-                "estimated": cost is None,
+                "estimated": True,
             },
         )
         session.flush()
@@ -460,6 +474,51 @@ class RunEngine:
         )
         session.flush()
 
+    def finalize_assistant_message(
+        self,
+        session: Session,
+        run: Run,
+        *,
+        status: str,
+        text: str | None = None,
+        model: str | None = None,
+        usage: dict[str, Any] | None = None,
+        error: dict[str, Any] | None = None,
+    ) -> Message | None:
+        """Aggiorna il placeholder assistente del turno di conversazione, se presente."""
+
+        if not isinstance(run.input, Mapping):
+            return None
+        message_id = run.input.get("assistant_message_id")
+        if not isinstance(message_id, str) or not message_id:
+            return None
+        message = session.get(Message, message_id)
+        if message is None:
+            return None
+        if status in ("failed", "cancelled") and message.status == "complete":
+            return message
+        now = utc_now()
+        message.status = status
+        if status in ("complete", "failed", "cancelled"):
+            message.completed_at = now
+        if text is not None:
+            message.content = [{"type": "text", "text": text}]
+        if model is not None:
+            message.model = model
+        if usage is not None:
+            message.usage = dict(usage)
+        if error is not None:
+            message.error = error
+        if status == "complete" and text is not None:
+            fts_upsert(
+                session,
+                conversation_id=message.conversation_id,
+                message_id=message.id,
+                content=text,
+            )
+        session.flush()
+        return message
+
     def _fail_run(self, session: Session, run: Run, failure: _RunFailure) -> None:
         run.finished_at = utc_now()
         run.error = {
@@ -471,6 +530,13 @@ class RunEngine:
         }
         previous = run.status
         run.status = failure.status
+        self.finalize_assistant_message(
+            session,
+            run,
+            status="failed",
+            error=dict(run.error),
+            usage=dict(run.usage or {}),
+        )
         self.emit(
             session,
             workspace_id=run.workspace_id,
@@ -591,6 +657,7 @@ class RunEngine:
             messages=tuple(
                 self._to_chat(message) for message in [*messages, {"role": "user", "content": plan_prompt}]
             ),
+            options={"purpose": "plan"},
         )
         try:
             result = adapter.complete(self._call_for(target), request)
@@ -812,7 +879,7 @@ class RunEngine:
         session: Session,
         run: Run,
         checkpoint: dict[str, Any],
-        project: Project,
+        project: Project | None,
         root: Path,
     ) -> str:
         """Processa le tool call pendenti; ritorna `blocked` o `calls_done`."""
@@ -1092,11 +1159,20 @@ class RunEngine:
         now = utc_now()
         checkpoint: dict[str, Any] = dict(run.checkpoint or {})
         project = session.get(Project, run.project_id) if run.project_id else None
-        if project is None or project.deleted_at is not None:
-            raise _RunFailure("project_required", "Il run richiede un progetto valido con root autorizzata.")
-        root = Path(project.root_path).resolve()
-        if not root.is_dir():
-            raise _RunFailure("project_root_missing", "La root del progetto non esiste più sul filesystem.")
+        if run.mode == "chat":
+            if project is not None and project.deleted_at is not None:
+                project = None
+            root = Path(project.root_path).resolve() if project is not None else Path(".")
+        else:
+            if project is None or project.deleted_at is not None:
+                raise _RunFailure(
+                    "project_required", "Il run richiede un progetto valido con root autorizzata."
+                )
+            root = Path(project.root_path).resolve()
+            if not root.is_dir():
+                raise _RunFailure(
+                    "project_root_missing", "La root del progetto non esiste più sul filesystem."
+                )
         budget = dict(run.budget or {})
         max_iterations = int(budget.get("max_iterations") or settings.max_agent_iterations)
         max_seconds = int(budget.get("max_seconds") or settings.run_timeout_seconds)
@@ -1221,6 +1297,25 @@ class RunEngine:
             run.checkpoint = copy.deepcopy(checkpoint)
             session.flush()
             if not tool_calls or run.mode == "chat":
+                self.finalize_assistant_message(
+                    session,
+                    run,
+                    status="complete",
+                    text=text,
+                    model=target.model,
+                    usage=dict(run.usage or {}),
+                )
+                assistant_message_id = (
+                    run.input.get("assistant_message_id") if isinstance(run.input, Mapping) else None
+                )
+                if isinstance(assistant_message_id, str) and assistant_message_id:
+                    self.emit(
+                        session,
+                        workspace_id=run.workspace_id,
+                        type="message.delta",
+                        run=run,
+                        data={"message_id": assistant_message_id, "delta": text, "kind": "text"},
+                    )
                 run.finished_at = utc_now()
                 run.verification = {
                     "status": "unverified",

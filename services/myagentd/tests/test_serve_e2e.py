@@ -332,8 +332,11 @@ def test_serve_auth_bootstrap_and_audience_e2e(tmp_path: Path) -> None:
             f"http://127.0.0.1:{operator_port}/api/v1/openapi.json", headers=auth_headers, timeout=10.0
         )
         assert openapi.status_code == 200
-        assert "/api/v1/auth/pairing/complete" in openapi.json()["paths"]
-        assert "/api/v1/auth/bootstrap" not in openapi.json()["paths"]
+        contract_paths = openapi.json()["paths"]
+        assert openapi.json()["openapi"].startswith("3.1")
+        assert "/auth/pairing/complete" in contract_paths
+        assert "/auth/bootstrap" in contract_paths
+        assert "/health" in contract_paths
 
         # Avvio pairing dall'admin listener
         start = httpx.post(

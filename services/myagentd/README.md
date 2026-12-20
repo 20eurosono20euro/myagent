@@ -1,22 +1,20 @@
 # myagentd — backend di mYagent
 
-> **Stato: Fase 4–5 in corso (quarta fetta).** Implementati: settings, percorsi
+> **Stato: Fase 4–5 in corso (quinta fetta).** Implementati: settings, percorsi
 > XDG, logging JSON redatto, Problem Details RFC 9457, schema SQLite/Alembic,
-> vault envelope (keyring/Argon2id + AES-256-GCM), i due listener con `/health`,
-> `/status` e `/openapi.json` autenticati, **auth B-04/B-13**, **provider B-05**
-> (adapter + fake, CRUD provider/credenziali, test/probe, catalogo modelli) e il
-> **primo nucleo del harness agentico**: progetti con root autorizzata, run
-> durevoli con step/eventi/checkpoint, tool registry (fs read/list/write,
-> shell.exec argv, git status/diff), policy engine allow/ask/deny, approvazioni
-> legate all'hash SHA-256 degli argomenti, loop agente con tool calling
-> (incluso tool calling negli adapter), Auto Prompting (piano prima del loop),
-> budget (iterazioni/tool call/tempo/token/costo), cancel/pause/resume/retry,
-> worker con recovery `interrupted`, trace.
-> **Mancano**: pool multi-chiave B-06 (ora selettore minimo), chat/SSE B-07
-> (conversazioni, `/events` SSE, stream), verifica automatica (verification resta
-> `unverified`), memoria/RAG completa, team e workflow, sandbox dei comandi
-> (R2 richiede sempre approvazione), tool di rete, API token/push/logs.
-> La dashboard demo non è ancora collegata a questo backend.
+> vault envelope, i due listener con `/health`, `/status` e `/openapi.json`
+> (che ora serve il **contratto versionato** `docs/api/openapi.yaml`), **auth
+> B-04/B-13** con **step-up admin locale** (`myagentd admin-token` +
+> `POST /auth/step-up`), **provider B-05**, **harness** (progetti, run durevoli,
+> tool, policy, approvazioni hash-bound, loop agente con tool calling, Auto
+> Prompting, budget, trace, worker) e **B-07**: conversazioni/messaggi chat e
+> agent, ricerca FTS5, SSE `GET /events` con `id: <seq>`/`Last-Event-ID`/`after`,
+> ticket monouso `POST /events/ticket`, `GET /usage/events|summary`.
+> **Mancano**: pool multi-chiave B-06 (selettore minimo), streaming token-per-token
+> del modello (oggi `message.delta` porta il testo finale completo), verifica
+> automatica (`verification` resta `unverified`), memoria/RAG completa, team,
+> workflow, sandbox (R2 sempre ask), tool di rete, API token/push/logs,
+/// PDF: placeholder
 
 Modulo Python del backend descritto in [`docs/02-architecture.md`](../../docs/02-architecture.md) §4 e
 [`docs/api/contract.md`](../../docs/api/contract.md). Il daemon è local-first: SQLite in WAL, segreti
@@ -79,6 +77,8 @@ Vedi [`myagentd/core/settings.py`](myagentd/core/settings.py) per l'elenco compl
 | DB SQLite WAL + SQLAlchemy 2 + Alembic, schema iniziale | fatto | `myagentd/db/` |
 | Vault: envelope AES-256-GCM, KEK keyring/passphrase Argon2id, rotazione | fatto | `myagentd/secrets/` |
 | Auth B-04: bootstrap, pairing con conferma (start/complete/confirm/claim/cancel), refresh rotante con revoca famiglia su riuso, logout, `/auth/me`, dispositivi (lista/revoca) | fatto | `myagentd/auth/`, `api/routers/auth.py` |
+| Step-up admin locale: `myagentd admin-token` (file runtime `admin-token.json` 0600, monouso, TTL 120s) + `POST /auth/step-up` (admin listener; 403 `reauth_token_invalid` uniforme) | fatto | `auth/service.py`, `cli/main.py`, `api/routers/auth.py` |
+| B-07: conversazioni (`/conversations*`), messaggi (`/conversations/{id}/messages`, chat/agent, `client_message_id` + `Idempotency-Key`), FTS5, SSE `/events` + ticket, usage (`/usage/events|summary`) | fatto | `runtime/conversations.py`, `core/fts.py`, `api/routers/chat.py` |
 | B-05: adapter canonici (`openai_chat`, `openai_responses`, `openai_compatible`, `anthropic_messages`, `gemini`, `ollama`, `lmstudio`, `fake`), error mapping, SSRF base; CRUD provider/credenziali (secret write-only nel vault, masked/fingerprint, ETag/If-Match, rotazione, kill switch); test/probe con consenso; catalogo modelli | fatto | `myagentd/providers/`, `api/routers/providers.py`, `core/netguard.py` |
 | B-13 audience: route admin solo sul listener admin (404 sull'operatore); `/status`, `/openapi.json` autenticati | fatto | `api/app.py`, `api/deps.py`, `api/routers/system.py` |
 | Rate limit auth/pairing in memoria + `Retry-After`/`X-RateLimit-*` | fatto (per-processo) | `auth/rate_limit.py` |
@@ -86,6 +86,58 @@ Vedi [`myagentd/core/settings.py`](myagentd/core/settings.py) per l'elenco compl
 | API token (AUTH-08), push-subscription, quota group CRUD + pool B-06, chat/SSE B-07 | **da fare** | fasi successive |
 | **Harness (A-01/A-02/A-04/A-05/A-06 parziali)**: progetti, run durevoli (step/eventi/checkpoint/budget), tool builtin (fs.list/fs.read/fs.write/shell.exec/git.status/git.diff), policy allow/ask/deny per clase di rischio e autonomia, approvazioni hash-bound con TTL, loop agente con tool calling, Auto Prompting (piano), cancel/pause/resume/retry, worker + recovery, trace, eventi persistiti | fatto (prima verticale) | `myagentd/tools/`, `policy/`, `runtime/`, `api/routers/runs.py` |
 | Pool B-06 (round-robin/least-used/sticky, lease, quota group, ledger), chat+SSE B-07, verifica automatica, memoria/RAG, team, workflow, sandbox, tool rete, API token/push/logs | **da fare** | fasi successive |
+
+## B-07: conversazioni, messaggi, SSE, usage
+
+- **Conversazioni**: `POST /conversations` (`project_id?`, `title?`, `default_model?`)
+  → 201; `GET /conversations?q=&project_id=&limit=&after=` (ricerca FTS5 sui
+  messaggi + titolo LIKE; cursore opaco su `last_message_at|created_at`),
+  `GET/PATCH/DELETE /conversations/{id}` (soft delete, 204; 409 se esiste un run
+  attivo). `project_id` deve esistere; `status` active|archived.
+- **Turni**: `POST /conversations/{id}/messages` (`Idempotency-Key` obbligatoria;
+  body `{client_message_id, content, mode, model?, autonomy?, ...}`) → 202
+  `{run_id, user_message_id, assistant_message_id}`. Crea messaggio utente
+  (`status=complete`), placeholder assistente (`status=pending`) e un `Run`
+  (`kind=chat|agent`, `mode=chat|agent`, `conversation_id`) accodato al worker.
+  `client_message_id` è un UUID ed è deduplicato per conversazione (retry senza
+  nuova chiave → stesso turno); `mode=agent` richiede una conversazione con
+  `project_id`; `attachments` e blocchi non-`text` → 400; `agent_id`/`team_id`/
+  `workflow_id` → 400; `context_options` accettato e ignorato.
+- **Esecuzione chat**: prompt di sistema dedicato senza tool; una chiamata LLM;
+  al termine il placeholder diventa `content=[{"type":"text","text":...}]`,
+  `status=complete`, `usage`, `model`, `completed_at`; evento `message.delta`
+  con il testo finale (non token-per-token). Fallimenti → placeholder
+  `status=failed` + `error`; annullamento → `status=cancelled`.
+- **Eventi SSE**: `GET /events` (auth Bearer o `?ticket=` monouso da
+  `POST /events/ticket`) con filtri `run_id`, `conversation_id`, `project_id`,
+  `after` o header `Last-Event-ID` (seq intero; `after` vince). Frame:
+  `id: <seq>`, `event: <type>`, `data: <EventEnvelope JSON>`; heartbeat come
+  commento `: heartbeat` (default 15s); chiusura dopo `event_stream_max_seconds`
+  (900s); cursore troppo vecchio (gap > `event_stream_max_gap`, default 5000)
+  o > latest → 409 `event_cursor_expired`; 400 per cursore non intero/negativo.
+  Ticket: TTL 60s, monouso, in memoria (perso al riavvio).
+- **Usage**: `GET /usage/events` (ledger paginato, filtri `from`/`to`/
+  `provider_id`/`credential_id`/`model`/`run_id`/`project_id`) e
+  `GET /usage/summary` (`window`, `totals` con `measured`/`estimated`,
+  `by_provider`/`by_model`/`by_credential`/`by_run`); default finestra 24h.
+  `estimated` è sempre `true` (nessun adapter riporta un costo misurato: i
+  prezzi sono stime); `measured.requests` è quindi 0 in questa fase; `outcome`
+  sempre `success` (le chiamate fallite non scrivono UsageEvent), `latency_ms`
+  null; la `conversation_id` dell'evento è derivata dal run.
+- **Limiti**: niente streaming token-per-token, `compact`/`export`/`import`,
+  `files`/allegati, `message.completed` (non previsto dal contratto).
+
+## Step-up admin (ri-autenticazione locale)
+
+`myagentd admin-token [--runtime-dir ...]` scrive `admin-token.json` (0600, TTL
+`admin_reauth_ttl_seconds`=120s) e stampa il token; `POST /auth/step-up` sul
+listener admin (sessione admin, anche non recente; `require_admin_actor`) con
+body `{"reauth_token": "..."}`: token mancante/invalido/scaduto/riusato → 403
+`reauth_token_invalid` con lo stesso messaggio (nessun oracolo); body mancante
+→ 400 `validation_error`; token valido → aggiorna `authenticated_at` di tutta la
+famiglia, invalida il token (monouso) e risponde
+`{reauthenticated: true, authenticated_at, admin_recent_until}`. Il refresh da
+solo NON rinnova la freschezza. Sul listener operatore la rotta non esiste (404).
 
 ## Harness: come funziona la prima verticale
 

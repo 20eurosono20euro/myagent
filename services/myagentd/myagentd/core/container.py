@@ -18,6 +18,7 @@ from myagentd.db.repositories import WorkspaceRepository
 from myagentd.policy.engine import PolicyEngine
 from myagentd.providers.admin_service import ProviderAdminService
 from myagentd.providers.registry import build_registry
+from myagentd.runtime.conversations import ConversationService
 from myagentd.runtime.engine import RunEngine
 from myagentd.runtime.service import RuntimeService
 from myagentd.secrets.vault import Argon2Params, Vault
@@ -36,6 +37,7 @@ class AppContainer:
     auth: AuthService
     providers: ProviderAdminService
     runtime: RuntimeService
+    chats: ConversationService
     started_at: float = field(default_factory=time.monotonic)
 
     @property
@@ -125,6 +127,7 @@ def build_container(
     runtime_service = RuntimeService(
         settings=settings, db=db, engine=runtime_engine, redactor=active_redactor
     )
+    chats_service = ConversationService(settings=settings, redactor=active_redactor)
 
     log = get_logger("myagentd.container", redactor=active_redactor)
     if active_vault.status.unlocked:
@@ -144,6 +147,7 @@ def build_container(
         auth=auth,
         providers=providers_service,
         runtime=runtime_service,
+        chats=chats_service,
     )
 
 

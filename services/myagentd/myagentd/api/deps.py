@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from myagentd.auth.idempotency import Idempotency
 from myagentd.auth.tokens import AuthContext
 from myagentd.core.container import AppContainer
-from myagentd.core.errors import AppError, unauthenticated
+from myagentd.core.errors import AppError, forbidden, unauthenticated
 
 
 def get_container(request: Request) -> AppContainer:
@@ -65,6 +65,18 @@ def require_admin(request: Request) -> AuthContext:
 
     ctx = require_auth(request)
     get_container(request).auth.assert_admin(ctx)
+    return ctx
+
+
+def require_admin_actor(request: Request) -> AuthContext:
+    """Sessione con scope `admin`, senza richiedere la freschezza (per lo step-up)."""
+
+    ctx = require_auth(request)
+    if not ctx.has_scope("admin"):
+        raise forbidden(
+            "Questa operazione richiede una sessione admin locale.",
+            action="Usa l'app desktop locale o la CLI sull'host del backend.",
+        )
     return ctx
 
 
@@ -153,6 +165,7 @@ __all__ = [
     "idempotency_key",
     "optional_auth",
     "require_admin",
+    "require_admin_actor",
     "require_auth",
     "run_action",
 ]

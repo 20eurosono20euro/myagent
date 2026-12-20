@@ -22,6 +22,7 @@ from myagentd.api.deps import (
     get_container,
     optional_auth,
     require_admin,
+    require_admin_actor,
     require_auth,
     run_action,
 )
@@ -32,6 +33,7 @@ from myagentd.api.schemas import (
     PairingCompleteRequest,
     PairingStartRequest,
     RefreshRequest,
+    StepUpRequest,
 )
 from myagentd.auth.tokens import AuthContext
 from myagentd.core.logging import iso_z
@@ -218,6 +220,20 @@ def bootstrap(request: Request, body: BootstrapRequest) -> Response:
         success_status=200,
         idempotency="optional",
     )
+
+
+@admin_router.post(
+    "/auth/step-up",
+    summary="Ri-autenticazione locale dell'admin (rinnova interactive_recent)",
+)
+def step_up(
+    request: Request,
+    body: StepUpRequest,
+    actor: AuthContext = Depends(require_admin_actor),
+) -> dict[str, Any]:
+    container = get_container(request)
+    with container.db.session() as session:
+        return container.auth.step_up(session, actor=actor, reauth_token=body.reauth_token)
 
 
 @admin_router.post(

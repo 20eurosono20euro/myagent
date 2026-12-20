@@ -8,14 +8,18 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
+import yaml
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
 from myagentd.api.deps import get_container, require_auth
 from myagentd.auth.tokens import AuthContext
+from myagentd.core.errors import AppError
+from myagentd.core.settings import Settings
 from myagentd.core.version import API_PREFIX, API_VERSION
 from myagentd.db.migrate import current_revision
 from myagentd.db.models import Provider
@@ -58,10 +62,64 @@ def get_status(request: Request, actor: AuthContext = Depends(require_auth)) -> 
     }
 
 
-@openapi_router.get("/openapi.json", summary="Schema OpenAPI 3.1 (autenticato)")
+_CONTRACT_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+def contract_file(settings: Settings) -> Path:
+    """Percorso del contratto versionato (`docs/api/openapi.yaml` di default)."""
+
+    if settings.openapi_contract_path is not None:
+        return Path(settings.openapi_contract_path).expanduser()
+    return Path(__file__).resolve().parents[5] / "docs" / "api" / "openapi.yaml"
+
+
+def load_contract(settings: Settings) -> dict[str, Any]:
+    """Legge e valida il contratto versionato (OpenAPI 3.1 con `paths`); cache per mtime."""
+
+    path = contract_file(settings)
+    try:
+        mtime = path.stat().st_mtime
+    except OSError as exc:
+        raise AppError(
+            "internal_error",
+            status=503,
+            detail="Contratto OpenAPI versionato non trovato nel repository.",
+            action="Verifica docs/api/openapi.yaml o imposta MYAGENTD_OPENAPI_CONTRACT_PATH.",
+        ) from exc
+    cached = _CONTRACT_CACHE.get(str(path))
+    if cached is not None and cached[0] == mtime:
+        return cached[1]
+    try:
+        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as exc:
+        raise AppError(
+            "internal_error",
+            status=503,
+            detail="Contratto OpenAPI versionato non leggibile o YAML non valido.",
+            action="Valida docs/api/openapi.yaml (Redocly) e riprova.",
+        ) from exc
+    if (
+        not isinstance(document, dict)
+        or not str(document.get("openapi", "")).startswith("3.1")
+        or not isinstance(document.get("paths"), dict)
+        or not document["paths"]
+        or not isinstance(document.get("info"), dict)
+    ):
+        raise AppError(
+            "internal_error",
+            status=503,
+            detail="Contratto OpenAPI versionato non valido (serve OpenAPI 3.1 con info e paths).",
+            action="Valida docs/api/openapi.yaml (Redocly) e riprova.",
+        )
+    _CONTRACT_CACHE[str(path)] = (mtime, document)
+    return document
+
+
+@openapi_router.get("/openapi.json", summary="Contratto OpenAPI 3.1 versionato (autenticato)")
 def get_openapi(request: Request, actor: AuthContext = Depends(require_auth)) -> JSONResponse:
     _ = actor
-    return JSONResponse(content=request.app.openapi())
+    container = get_container(request)
+    return JSONResponse(content=load_contract(container.settings))
 
 
-__all__ = ["openapi_router", "router"]
+__all__ = ["contract_file", "load_contract", "openapi_router", "router"]

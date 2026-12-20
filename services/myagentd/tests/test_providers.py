@@ -740,7 +740,7 @@ def test_credential_lifecycle_vault_and_no_raw_key(tmp_path: Path) -> None:
         assert body["priority"] == 1
         assert "rpm_limit" not in body["limits"]
         assert body["limits"]["tpm_limit"] == 20000
-        assert body["egress"] == {"proxy": "http://proxy.local:8080"}
+        assert body["egress"] == "http://proxy.local:8080"
         assert body["etag"] == '"2"'
         assert (
             admin.patch(

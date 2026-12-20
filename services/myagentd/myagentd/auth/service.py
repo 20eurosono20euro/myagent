@@ -60,6 +60,7 @@ from myagentd.db.models import Device, DeviceSession, PairingRequest, Workspace
 from myagentd.db.repositories import LOCAL_WORKSPACE_ID, AuditRepository, WorkspaceRepository
 
 BOOTSTRAP_FILENAME = "bootstrap.json"
+ADMIN_REAUTH_FILENAME = "admin-token.json"
 PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # niente 0/O/1/I
 PAIRING_CODE_LENGTH = 8
 _PAIRING_HASHER = PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1)
@@ -116,6 +117,7 @@ class AuthService:
         self.identity = identity or ServerIdentity(paths.data_dir)
         self.pairing_hasher = pairing_hasher or _PAIRING_HASHER
         self.bootstrap_file: Path = paths.runtime_dir / BOOTSTRAP_FILENAME
+        self.admin_reauth_file: Path = paths.runtime_dir / ADMIN_REAUTH_FILENAME
 
     # =====================================================================
     # Helper interni
@@ -254,6 +256,124 @@ class AuthService:
         if current is None or current[1] <= utc_now():
             return None
         return current
+
+    # ------------------------------------------------------------------ step-up admin
+    def _write_reauth_file(self, *, token: str, now: datetime, expires_at: datetime) -> None:
+        path = self.admin_reauth_file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(OSError):
+            path.parent.chmod(0o700)
+        payload = {"token": token, "created_at": iso_z(now), "expires_at": iso_z(expires_at)}
+        tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(payload, ensure_ascii=False) + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp, path)
+            with contextlib.suppress(OSError):
+                path.chmod(0o600)
+        finally:
+            if tmp.exists():
+                with contextlib.suppress(OSError):
+                    tmp.unlink()
+
+    def _read_reauth_file(self) -> tuple[str, datetime] | None:
+        path = self.admin_reauth_file
+        if not path.exists():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            token = str(data["token"])
+            expires_at = datetime.fromisoformat(str(data["expires_at"]))
+        except (OSError, json.JSONDecodeError, KeyError, ValueError):
+            return None
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=UTC)
+        if not token:
+            return None
+        return token, expires_at.astimezone(UTC)
+
+    def issue_admin_reauth_token(self) -> tuple[str, datetime]:
+        """Crea un token monouso di step-up admin (CLI locale, file runtime 0600).
+
+        Il token prova la presenza fisica sull'host: serve a rinnovare
+        `authenticated_at` di una sessione admin non più recente. TTL breve
+        (`admin_reauth_ttl_seconds`, default 120s); un nuovo token sostituisce
+        il precedente.
+        """
+
+        now = utc_now()
+        token = "rts_" + secrets.token_urlsafe(32)
+        expires_at = now + timedelta(seconds=self.settings.admin_reauth_ttl_seconds)
+        self._write_reauth_file(token=token, now=now, expires_at=expires_at)
+        return token, expires_at
+
+    def admin_reauth_expiry(self) -> datetime | None:
+        current = self._read_reauth_file()
+        if current is None or current[1] <= utc_now():
+            return None
+        return current[1]
+
+    def step_up(self, session: Session, *, actor: AuthContext, reauth_token: str) -> dict[str, Any]:
+        """Ri-autenticazione locale: token monouso → rinnova `authenticated_at` della famiglia.
+
+        Contratto (docs/api/openapi.yaml `/auth/step-up`): 403 `reauth_token_invalid`
+        per token mancante/invalido/scaduto/riusato, **senza distinguere** (nessun
+        oracolo). 200 → `{reauthenticated, authenticated_at, admin_recent_until}`.
+        """
+
+        self._check_rate("step_up", actor.device_id, self.settings.rate_limit_auth_per_minute)
+        now = utc_now()
+
+        def _invalid() -> AppError:
+            return AppError(
+                "reauth_token_invalid",
+                status=403,
+                detail="Token di ri-autenticazione non valido, scaduto o già utilizzato.",
+                action="Esegui `myagentd admin-token` sull'host del backend e riprova entro il TTL.",
+            )
+
+        path = self.admin_reauth_file
+        current = self._read_reauth_file() if path.exists() else None
+        if current is None:
+            if path.exists():
+                with contextlib.suppress(OSError):
+                    path.unlink()
+            raise _invalid()
+        stored_token, expires_at = current
+        if expires_at <= now:
+            with contextlib.suppress(OSError):
+                path.unlink()
+            raise _invalid()
+        if not hmac.compare_digest(stored_token, reauth_token):
+            self.rate_limiter.record("step_up", actor.device_id, window_seconds=60)
+            raise _invalid()
+        # Monouso: il token viene invalidato prima di aggiornare la sessione.
+        with contextlib.suppress(OSError):
+            path.unlink()
+        session.execute(
+            update(DeviceSession)
+            .where(DeviceSession.family_id == actor.family_id)
+            .values(authenticated_at=now)
+        )
+        self._audit(
+            session,
+            workspace_id=actor.workspace_id,
+            actor_type="device",
+            actor_id=actor.device_id,
+            action="auth.step_up",
+            target_type="session",
+            target_id=actor.session_id,
+            details={"family_id": actor.family_id, "ttl_seconds": self.settings.admin_reauth_ttl_seconds},
+        )
+        session.flush()
+        return {
+            "reauthenticated": True,
+            "authenticated_at": iso_z(now),
+            "admin_recent_until": iso_z(now + timedelta(seconds=self.settings.admin_recent_seconds)),
+        }
 
     def bootstrap(
         self,
@@ -1068,6 +1188,7 @@ class AuthService:
 
 
 __all__ = [
+    "ADMIN_REAUTH_FILENAME",
     "BOOTSTRAP_FILENAME",
     "PAIRING_ALPHABET",
     "PAIRING_CODE_LENGTH",

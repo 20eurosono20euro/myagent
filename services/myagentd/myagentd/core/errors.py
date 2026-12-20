@@ -16,6 +16,7 @@ ERROR_TITLES: dict[str, str] = {
     "validation_error": "Richiesta non valida",
     "unauthenticated": "Autenticazione richiesta",
     "forbidden": "Operazione non consentita",
+    "reauth_token_invalid": "Token di ri-autenticazione non valido",
     "not_found": "Risorsa non trovata",
     "method_not_allowed": "Metodo non consentito",
     "conflict": "Conflitto",
@@ -102,6 +103,7 @@ def _default_status(code: str) -> int:
     return {
         "unauthenticated": 401,
         "forbidden": 403,
+        "reauth_token_invalid": 403,
         "not_found": 404,
         "method_not_allowed": 405,
         "validation_error": 400,

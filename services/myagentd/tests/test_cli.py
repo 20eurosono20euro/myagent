@@ -134,3 +134,28 @@ def test_scripts_executable() -> None:
         path = base / script
         assert path.exists()
         assert stat.S_IMODE(path.stat().st_mode) & 0o111
+
+
+def test_admin_token_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    runtime_dir = tmp_path / "run"
+    code = main(["admin-token", "--runtime-dir", str(runtime_dir)])
+    assert code == EXIT_OK
+    captured = capsys.readouterr()
+    token = captured.out.strip()
+    assert token.startswith("rts_")
+    assert "admin-token" in captured.err
+    path = runtime_dir / "admin-token.json"
+    assert path.exists()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["token"] == token
+    assert "expires_at" in data
+
+
+def test_cli_help_lists_admin_token(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        main(["--help"])
+    assert excinfo.value.code == 0
+    out = capsys.readouterr().out
+    assert "admin-token" in out
+    assert "bootstrap-token" in out

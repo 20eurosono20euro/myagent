@@ -99,15 +99,29 @@ class Settings(BaseSettings):
     access_token_ttl_seconds: int = Field(default=900, ge=60, le=86400)
     refresh_token_ttl_seconds: int = Field(default=2_592_000, ge=300, le=31_536_000)
     admin_recent_seconds: int = Field(default=1800, ge=60, le=86400)
+    admin_reauth_ttl_seconds: int = Field(default=120, ge=30, le=900)
     server_public_url: str = "http://127.0.0.1:8765"
     rate_limit_auth_per_minute: int = Field(default=60, ge=1, le=10_000)
     rate_limit_pairing_start_per_minute: int = Field(default=10, ge=1, le=10_000)
     rate_limit_pairing_attempts: int = Field(default=10, ge=1, le=1000)
     idempotency_ttl_seconds: int = Field(default=86400, ge=60)
 
+    # SSE /events (B-07)
+    event_poll_seconds: float = Field(default=0.2, gt=0.02, le=5.0)
+    event_heartbeat_seconds: float = Field(default=15.0, ge=1.0, le=120.0)
+    event_stream_max_seconds: float = Field(default=900.0, ge=0.2, le=3600.0)
+    event_stream_max_gap: int = Field(default=5000, ge=1, le=1_000_000)
+    event_ticket_ttl_seconds: int = Field(default=60, ge=10, le=600)
+
+    # Contratto OpenAPI versionato servito da GET /api/v1/openapi.json
+    openapi_contract_path: Path | None = None
+
     # Provider adapter (B-05)
     provider_timeout_seconds: float = Field(default=20.0, gt=0.1, le=300.0)
     enable_fake_provider: bool = False  # adapter `fake` deterministico per test/CI
+
+    # Usage (B-07)
+    usage_default_window_hours: int = Field(default=24, ge=1, le=24 * 90)
 
     # Runtime agentico / harness (A-01..A-06)
     worker_enabled: bool = True

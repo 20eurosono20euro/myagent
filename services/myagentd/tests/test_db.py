@@ -69,7 +69,12 @@ EXPECTED_TABLES = {
 def _tables(db_path: Path) -> set[str]:
     con = sqlite3.connect(db_path)
     try:
-        return {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        # Le tabelle shadow di FTS5 (conversation_fts*) non sono modelli SQLAlchemy.
+        return {
+            row[0]
+            for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            if not row[0].startswith("conversation_fts")
+        }
     finally:
         con.close()
 
@@ -94,6 +99,29 @@ def test_migration_upgrade_downgrade(tmp_path: Path) -> None:
     assert current_revision(db_path) == head_revision()
     tables = _tables(db_path) - {"alembic_version"}
     assert tables == EXPECTED_TABLES
+
+    # La tabella virtuale FTS5 esiste ed è utilizzabile
+    con = sqlite3.connect(db_path)
+    try:
+        fts_tables = [
+            row[0]
+            for row in con.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'conversation_fts%'"
+            )
+        ]
+        assert "conversation_fts" in fts_tables
+        con.execute(
+            "INSERT INTO conversation_fts(conversation_id, message_id, content) VALUES ('conv_x','msg_x','ciao mondo')"
+        )
+        found = [
+            row[0]
+            for row in con.execute(
+                "SELECT conversation_id FROM conversation_fts WHERE conversation_fts MATCH 'mondo'"
+            )
+        ]
+        assert found == ["conv_x"]
+    finally:
+        con.close()
 
     # Idempotente
     upgrade_to_head(db_path)

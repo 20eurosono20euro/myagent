@@ -171,6 +171,33 @@ def cmd_version(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_admin_token(args: argparse.Namespace) -> int:
+    """Em spa token monouso di step-up admin nel runtime dir (0600, TTL breve)."""
+
+    overrides = {
+        key: value
+        for key, value in {"runtime_dir": args.runtime_dir, "data_dir": args.data_dir}.items()
+        if value is not None
+    }
+    try:
+        settings = build_settings(**overrides)
+    except ValidationError as exc:
+        print(f"errore di configurazione: {_format_validation_error(exc)}", file=sys.stderr)
+        return EXIT_USAGE
+    from myagentd.auth.service import AuthService
+
+    paths = settings.resolve_paths()
+    service = AuthService(settings=settings, paths=paths)
+    token, expires_at = service.issue_admin_reauth_token()
+    print(token)
+    print(
+        f"token monouso di step-up admin (myagentd admin-token) valido fino a {expires_at.isoformat()} "
+        f"(file {service.admin_reauth_file}, 0600; non loggare il token)",
+        file=sys.stderr,
+    )
+    return EXIT_OK
+
+
 def cmd_bootstrap_token(args: argparse.Namespace) -> int:
     """Stampa il segreto di bootstrap monouso (solo per l'admin locale)."""
 
@@ -259,6 +286,17 @@ def build_parser() -> argparse.ArgumentParser:
     version = sub.add_parser("version", help="mostra versione del daemon e dell'API")
     version.set_defaults(func=cmd_version)
 
+    admin_tok = sub.add_parser(
+        "admin-token",
+        help="scrive un token monouso di step-up admin (runtime dir, 0600, TTL breve; niente token in argv)",
+        allow_abbrev=False,
+    )
+    admin_tok.add_argument(
+        "--runtime-dir", default=None, help="directory runtime (default XDG_RUNTIME_DIR/myagentd)"
+    )
+    admin_tok.add_argument("--data-dir", default=None, help="directory dati")
+    admin_tok.set_defaults(func=cmd_admin_token)
+
     boot = sub.add_parser(
         "bootstrap-token",
         help="stampa il segreto di bootstrap monouso (solo admin locale; scade e vale una volta)",
@@ -294,6 +332,7 @@ __all__ = [
     "EXIT_OK",
     "EXIT_USAGE",
     "build_parser",
+    "cmd_admin_token",
     "cmd_bootstrap_token",
     "main",
     "read_passphrase_file",

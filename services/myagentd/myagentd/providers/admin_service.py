@@ -304,6 +304,15 @@ class ProviderAdminService:
 
     def _credential_view(self, session: Session, credential: Credential) -> dict[str, Any]:
         limits = dict(credential.limits or {})
+        egress_raw = credential.egress or {}
+        egress_view: str | None = None
+        if isinstance(egress_raw, dict):
+            value = egress_raw.get("proxy") or egress_raw.get("ref")
+            if value is None and len(egress_raw) == 1:
+                value = next(iter(egress_raw.values()))
+            egress_view = str(value) if value is not None else None
+        elif isinstance(egress_raw, str):
+            egress_view = egress_raw
         return {
             "id": credential.id,
             "provider_id": credential.provider_id,
@@ -318,7 +327,7 @@ class ProviderAdminService:
             "usage": self._credential_usage(session, credential.id),
             "quota_group_id": credential.quota_group_id,
             "models": list(credential.models or []),
-            "egress": credential.egress or {},
+            "egress": egress_view,
             "expires_at": iso_z(credential.expires_at) if credential.expires_at else None,
             "last_error_class": credential.last_error_class,
             "last_used_at": iso_z(credential.last_used_at) if credential.last_used_at else None,
@@ -1010,7 +1019,7 @@ class ProviderAdminService:
             tokens_out=result.usage.tokens_out,
             tokens_cache=result.usage.tokens_cache,
             cost_usd=cost if cost is not None else Decimal("0"),
-            estimated=cost is None,
+            estimated=True,
         )
         session.add(usage_event)
         credential.version += 1

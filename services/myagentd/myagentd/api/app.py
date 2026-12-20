@@ -3,7 +3,8 @@
 Route comuni: `GET /health` (senza auth), `/status` e `/openapi.json`
 (autenticati), `POST /auth/pairing/complete|claim|cancel`, `POST /auth/refresh`,
 `POST /auth/logout`, `GET /auth/me`; harness (`/projects*`, `/runs*`,
-`/approvals*`); `GET /models`. Route admin (`/auth/bootstrap`,
+`/approvals*`); `GET /models`; conversazioni (`/conversations*`, `/usage*`,
+`/events`, `/events/ticket`). Route admin (`/auth/bootstrap`,
 `/auth/pairing/start`, `/auth/pairings`, `/auth/pairings/{id}/confirm`,
 `/devices*`, `/providers*`, `/models/refresh`) sono incluse solo nell'app admin:
 sul listener operatore rispondono 404 (ADR-0012).
@@ -19,6 +20,7 @@ from myagentd.api.health import router as health_router
 from myagentd.api.middleware import RequestContextMiddleware
 from myagentd.api.problem import install_exception_handlers
 from myagentd.api.routers import auth as auth_routes
+from myagentd.api.routers import chat as chat_routes
 from myagentd.api.routers import providers as provider_routes
 from myagentd.api.routers import runs as run_routes
 from myagentd.api.routers import system as system_routes
@@ -64,6 +66,8 @@ def create_app(container: AppContainer, *, role: Role) -> FastAPI:
     # Harness: progetti, run, approvazioni (entrambi i listener; auth richiesta).
     app.include_router(run_routes.projects_router)
     app.include_router(run_routes.runs_router)
+    # Conversazioni/messaggi (chat+agent), SSE /events, ticket, usage (B-07).
+    app.include_router(chat_routes.router)
     # Catalogo modelli: lettura per entrambi i listener; CRUD provider/credenziali
     # e refresh catalogo solo sul listener admin (404 sull'operatore, B-13).
     app.include_router(provider_routes.catalog_router)

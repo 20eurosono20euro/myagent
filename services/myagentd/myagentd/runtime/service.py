@@ -242,13 +242,11 @@ class RuntimeService:
         return None
 
     def run_view(self, session: Session, run: Run, *, include_steps: bool = True) -> dict[str, Any]:
-        steps = (
-            list(
-                session.scalars(select(RunStep).where(RunStep.run_id == run.id).order_by(RunStep.index.asc()))
-            )
-            if include_steps
-            else []
+        all_steps = list(
+            session.scalars(select(RunStep).where(RunStep.run_id == run.id).order_by(RunStep.index.asc()))
         )
+        steps = all_steps if include_steps else []
+        approval_rows = list(session.scalars(select(Approval).where(Approval.run_id == run.id)))
         checkpoint = run.checkpoint if isinstance(run.checkpoint, dict) else {}
         usage = dict(run.usage or {})
         usage.setdefault("tokens_in", 0)
@@ -288,7 +286,11 @@ class RuntimeService:
             "verification": verification,
             "counters": {
                 "iterations": int(checkpoint.get("iteration") or 0),
+                "steps": len(all_steps),
                 "tool_calls": int(checkpoint.get("tool_calls_used") or 0),
+                "llm_calls": sum(1 for step in all_steps if step.kind == "llm"),
+                "approvals_requested": len(approval_rows),
+                "approvals_pending": sum(1 for item in approval_rows if item.status == "pending"),
             },
             "steps": [self._step_view(step) for step in steps],
             "result": self._result_from_checkpoint(run),
@@ -493,6 +495,14 @@ class RuntimeService:
             approval.decided_at = now
         self._status_event(session, run, "cancelled", reason=reason or "user_cancel")
         run.pause_reason = None
+        if run.conversation_id:
+            self.engine.finalize_assistant_message(
+                session,
+                run,
+                status="cancelled",
+                error={"code": "cancelled", "message": "Run annullato."},
+                usage=dict(run.usage or {}),
+            )
         self._audit(
             session,
             actor=actor,
@@ -668,11 +678,20 @@ class RuntimeService:
             "hash": approval.args_hash,
             "risk_class": approval.risk_class,
             "effect": approval.effect,
+            "reason": None,
             "expires_at": iso_z(approval.expires_at),
             "created_at": iso_z(approval.created_at),
+            "resolved_at": iso_z(approval.decided_at) if approval.decided_at else None,
             "decided_by": approval.decided_by,
             "decided_at": iso_z(approval.decided_at) if approval.decided_at else None,
-            "note": approval.note,
+            "decision": (
+                "approve"
+                if approval.status == "approved"
+                else "deny"
+                if approval.status == "denied"
+                else None
+            ),
+            "decision_note": approval.note,
         }
 
     def list_approvals(

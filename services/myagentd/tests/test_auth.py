@@ -9,6 +9,7 @@ from __future__ import annotations
 import itertools
 import json
 import sqlite3
+import stat
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -1069,19 +1070,23 @@ def test_status_and_openapi_require_auth(
     assert "vault" not in status.text.lower()
     assert "passphrase" not in status.text.lower()
 
+    # /openapi.json serve il contratto versionato docs/api/openapi.yaml (non lo
+    # schema auto-generato di FastAPI): path relativi al base URL /api/v1.
     op_doc = operator_client.get("/api/v1/openapi.json", headers=bearer(tokens)).json()
-    assert op_doc["openapi"].startswith("3.")
+    assert op_doc["openapi"].startswith("3.1")
+    assert op_doc["info"]["title"] == "mYagent API"
     op_paths = op_doc["paths"]
-    assert "/api/v1/health" in op_paths
-    assert "/api/v1/auth/pairing/complete" in op_paths
-    assert "/api/v1/auth/bootstrap" not in op_paths
-    assert "/api/v1/devices" not in op_paths
+    assert "/health" in op_paths
+    assert "/auth/pairing/complete" in op_paths
+    assert "/auth/bootstrap" in op_paths
+    assert "/devices" in op_paths
+    assert "servers" in op_doc
 
     admin_doc = admin_client.get("/api/v1/openapi.json", headers=bearer(tokens)).json()
-    admin_paths = admin_doc["paths"]
-    assert "/api/v1/auth/bootstrap" in admin_paths
-    assert "/api/v1/auth/pairing/start" in admin_paths
-    assert "/api/v1/devices" in admin_paths
+    assert admin_doc["info"]["version"] == op_doc["info"]["version"]
+    assert admin_doc["paths"].keys() == op_paths.keys()
+    assert "/models" in op_paths
+    assert "/runs" in op_paths
 
 
 def test_openapi_can_be_disabled(tmp_path: Path) -> None:
@@ -1097,3 +1102,113 @@ def test_openapi_can_be_disabled(tmp_path: Path) -> None:
             assert disabled.json()["code"] == "not_found"
     finally:
         container.close()
+
+
+# --------------------------------------------------------------------- step-up admin
+def test_admin_step_up_renews_interactive_recent(
+    admin_client: TestClient, operator_client: TestClient, container: AppContainer
+) -> None:
+    tokens = do_bootstrap(admin_client, container)
+    admin_headers = bearer(tokens)
+    stale_seconds = container.settings.admin_recent_seconds + 120
+    with container.db.session() as session:
+        for row in session.scalars(select(DeviceSession)):
+            row.authenticated_at = utc_now() - timedelta(seconds=stale_seconds)
+    assert admin_client.get("/api/v1/devices", headers=admin_headers).status_code == 403
+
+    # Nessun token attivo → 403 reauth_token_invalid (stesso esito di scaduto/invalido/riuso)
+    no_token = admin_client.post(
+        "/api/v1/auth/step-up", json={"reauth_token": "rts_qualsiasi"}, headers=admin_headers
+    )
+    assert no_token.status_code == 403
+    assert no_token.json()["code"] == "reauth_token_invalid"
+    assert "admin-token" in no_token.json()["action"]
+    # Body mancante → 400 validation_error
+    assert admin_client.post("/api/v1/auth/step-up", headers=admin_headers).status_code == 400
+
+    # CLI locale: token monouso in runtime dir, file 0600
+    token, _expires = container.auth.issue_admin_reauth_token()
+    assert token.startswith("rts_")
+    reauth_file = container.paths.runtime_dir / "admin-token.json"
+    assert reauth_file.exists()
+    assert stat.S_IMODE(reauth_file.stat().st_mode) == 0o600
+    assert token in reauth_file.read_text(encoding="utf-8")
+
+    # Token sbagliato → 403 ma il token valido resta utilizzabile
+    wrong = admin_client.post(
+        "/api/v1/auth/step-up", json={"reauth_token": "rts_sbagliato"}, headers=admin_headers
+    )
+    assert wrong.status_code == 403
+    assert wrong.json()["code"] == "reauth_token_invalid"
+    assert wrong.json()["detail"] == no_token.json()["detail"]  # nessun oracolo
+    assert reauth_file.exists()
+
+    ok = admin_client.post("/api/v1/auth/step-up", json={"reauth_token": token}, headers=admin_headers)
+    assert ok.status_code == 200, ok.text
+    body = ok.json()
+    assert set(body) == {"reauthenticated", "authenticated_at", "admin_recent_until"}
+    assert body["reauthenticated"] is True
+    assert body["authenticated_at"].endswith("Z")
+    assert body["admin_recent_until"].endswith("Z")
+    # Token monouso: file rimosso, riuso → 403
+    assert not reauth_file.exists()
+    reuse = admin_client.post("/api/v1/auth/step-up", json={"reauth_token": token}, headers=admin_headers)
+    assert reuse.status_code == 403
+    # L'azione admin è di nuovo consentita; /auth/me riporta recente
+    assert admin_client.get("/api/v1/devices", headers=admin_headers).status_code == 200
+    me = operator_client.get("/api/v1/auth/me", headers=admin_headers).json()
+    assert me["session"]["interactive_recent"] is True
+
+    # Il refresh da solo NON rinnova la freschezza
+    with container.db.session() as session:
+        for row in session.scalars(select(DeviceSession)):
+            row.authenticated_at = utc_now() - timedelta(seconds=stale_seconds)
+    refreshed = operator_client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    assert refreshed.status_code == 200
+    rotated = refreshed.json()
+    assert admin_client.get("/api/v1/devices", headers=bearer(rotated)).status_code == 403
+    assert (
+        operator_client.get("/api/v1/auth/me", headers=bearer(rotated)).json()["session"][
+            "interactive_recent"
+        ]
+        is False
+    )
+    # Un nuovo step-up con i token ruotati sblocca di nuovo
+    token2, _ = container.auth.issue_admin_reauth_token()
+    ok2 = admin_client.post("/api/v1/auth/step-up", json={"reauth_token": token2}, headers=bearer(rotated))
+    assert ok2.status_code == 200
+    assert admin_client.get("/api/v1/devices", headers=bearer(rotated)).status_code == 200
+
+
+def test_step_up_expired_token_and_operator_rejected(
+    admin_client: TestClient, operator_client: TestClient, container: AppContainer
+) -> None:
+    tokens = do_bootstrap(admin_client, container)
+    admin_headers = bearer(tokens)
+    token, _ = container.auth.issue_admin_reauth_token()
+    reauth_file = container.paths.runtime_dir / "admin-token.json"
+    data = json.loads(reauth_file.read_text(encoding="utf-8"))
+    data["expires_at"] = "2000-01-01T00:00:00.000Z"
+    reauth_file.write_text(json.dumps(data), encoding="utf-8")
+    expired = admin_client.post("/api/v1/auth/step-up", json={"reauth_token": token}, headers=admin_headers)
+    assert expired.status_code == 403
+    assert expired.json()["code"] == "reauth_token_invalid"
+    assert not reauth_file.exists()
+
+    # Un dispositivo operatore (non admin) non può fare step-up
+    _session, op_tokens, _nonce = pair_device(
+        admin_client, operator_client, tokens, name="op-step", tag="step"
+    )
+    op_attempt = admin_client.post(
+        "/api/v1/auth/step-up", json={"reauth_token": "rts_x"}, headers=bearer(op_tokens)
+    )
+    assert op_attempt.status_code == 403
+    assert op_attempt.json()["code"] == "forbidden"
+    # Sul listener operatore la rotta non esiste (404)
+    token2, _ = container.auth.issue_admin_reauth_token()
+    assert (
+        operator_client.post(
+            "/api/v1/auth/step-up", json={"reauth_token": token2}, headers=admin_headers
+        ).status_code
+        == 404
+    )

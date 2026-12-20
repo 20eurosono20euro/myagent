@@ -14,6 +14,18 @@ config = context.config
 target_metadata = Base.metadata
 
 
+def include_object(object_: Any, name: str | None, type_: str, reflected: bool, compare_to: Any) -> bool:
+    """Ignora le tabelle virtuali FTS5 (create a mano nella migrazione, non nei modelli)."""
+
+    _ = (object_, reflected, compare_to)
+    # Tabella virtuale FTS5 + tabelle shadow (conversation_fts_data/_idx/...).
+    return not (
+        type_ == "table"
+        and name is not None
+        and (name == "conversation_fts" or name.startswith("conversation_fts_"))
+    )
+
+
 def render_item(type_: str, obj: Any, autogen_context: AutogenContext) -> str | Literal[False]:
     """Rende `UTCDateTime` come `sa.DateTime()` nelle migrazioni generate.
 
@@ -37,6 +49,7 @@ def run_migrations_offline() -> None:
         render_as_batch=True,
         compare_type=True,
         render_item=render_item,
+        include_object=include_object,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -52,6 +65,7 @@ def run_migrations_online() -> None:
             render_as_batch=True,
             compare_type=True,
             render_item=render_item,
+            include_object=include_object,
         )
         with context.begin_transaction():
             context.run_migrations()

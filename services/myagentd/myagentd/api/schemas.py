@@ -12,6 +12,12 @@ ProviderStrategy = Literal["priority", "round_robin", "weighted_round_robin", "l
 BudgetWindow = Literal["day", "month", "total"]
 
 
+class StepUpRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reauth_token: str = Field(min_length=1, max_length=256)
+
+
 class DeviceRegistration(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -62,6 +68,40 @@ class RefreshRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     refresh_token: str = Field(min_length=1, max_length=512)
+
+
+# =========================================================================
+# Conversazioni, messaggi (B-07)
+# =========================================================================
+class ConversationCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: str | None = Field(default=None, max_length=80)
+    title: str | None = Field(default=None, max_length=200)
+    default_model: str | None = Field(default=None, max_length=200)
+
+
+class ConversationUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, max_length=200)
+    default_model: str | None = Field(default=None, max_length=200)
+    status: Literal["active", "archived"] | None = None
+
+
+class MessageCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    client_message_id: str = Field(min_length=1, max_length=64)
+    content: str | list[dict[str, Any]]
+    attachments: list[str] | None = None
+    model: str | None = Field(default=None, max_length=200)
+    mode: Literal["chat", "agent"]
+    autonomy: Literal["manual", "assisted", "autonomous"] | None = None
+    agent_id: str | None = Field(default=None, max_length=80)
+    team_id: str | None = Field(default=None, max_length=80)
+    workflow_id: str | None = Field(default=None, max_length=80)
+    context_options: dict[str, Any] | None = None
 
 
 # =========================================================================
@@ -219,11 +259,14 @@ __all__ = [
     "ApprovalDecisionRequest",
     "BootstrapRequest",
     "BudgetInput",
+    "ConversationCreate",
+    "ConversationUpdate",
     "CredentialCreate",
     "CredentialProbeRequest",
     "CredentialRotateRequest",
     "CredentialUpdate",
     "DeviceRegistration",
+    "MessageCreateRequest",
     "ModelRefreshRequest",
     "PairingCancelRequest",
     "PairingClaimRequest",
@@ -238,4 +281,5 @@ __all__ = [
     "RunBudget",
     "RunCancelRequest",
     "RunCreateRequest",
+    "StepUpRequest",
 ]
