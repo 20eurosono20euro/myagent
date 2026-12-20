@@ -1,0 +1,456 @@
+"""Tool registry e tool builtin del harness (A-02/A-03, docs/03-security.md §8).
+
+I tool builtin sono reali e sicuri per costruzione:
+
+- accesso al filesystem confinato alla **root del progetto** (path assoluti o
+  `..` fuori root vengono rifiutati; i symlink si risolvono prima del controllo);
+- `shell.exec` usa **argv** (mai `shell=True`), cwd = root, env minimale
+  (PATH/LANG/HOME=root), timeout configurabile, output troncato;
+- ogni tool dichiara classe di rischio `R0 read`/`R1 local_write`/`R2 execute`;
+  la decisione allow/ask/deny è della policy engine, non del tool;
+- gli output (contenuto di file, stdout) sono contenuti **non fidati**: il
+  runtime li passa al modello come `role=tool` e li marca `provenance=untrusted`
+  negli eventi; non diventano mai istruzioni di sistema;
+- nessun segreto di provider è leggibile dai tool (il vault non è esposto).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from enum import StrEnum
+from pathlib import Path
+from typing import Any
+
+from myagentd.providers.types import ToolSpec as AdapterToolSpec
+
+
+class RiskClass(StrEnum):
+    R0_READ = "R0_read"
+    R1_LOCAL_WRITE = "R1_local_write"
+    R2_EXECUTE = "R2_execute"
+    R3_NETWORK = "R3_network"
+    R4_SENSITIVE = "R4_sensitive"
+    R5_DESTRUCTIVE = "R5_destructive"
+    R6_SYSTEM = "R6_system"
+
+
+class ToolError(Exception):
+    """Errore d'uso di un tool (argomenti non validi, path vietato, ecc.)."""
+
+
+@dataclass(frozen=True, slots=True)
+class ToolSpec:
+    name: str
+    description: str
+    parameters: dict[str, Any]
+    risk_class: RiskClass
+    title: str | None = None
+
+    def to_adapter(self) -> AdapterToolSpec:
+        return AdapterToolSpec(name=self.name, description=self.description, parameters=self.parameters)
+
+
+@dataclass(slots=True)
+class ToolResult:
+    ok: bool
+    output: str = ""
+    error: str | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
+    truncated: bool = False
+
+    def as_model_content(self, *, max_bytes: int = 16_000) -> str:
+        """Contenuto JSON passato al modello come risultato del tool (non fidato)."""
+
+        payload: dict[str, Any] = {"ok": self.ok, "output": self.output, "error": self.error}
+        payload.update(self.metadata)
+        text = json.dumps(payload, ensure_ascii=False)
+        if len(text.encode("utf-8")) > max_bytes:
+            text = text[:max_bytes] + "…[troncato]"
+        return text
+
+
+@dataclass(frozen=True, slots=True)
+class ToolContext:
+    root: Path
+    max_output_bytes: int = 65536
+    shell_timeout_seconds: int = 30
+
+
+ToolHandler = Callable[[Mapping[str, Any], ToolContext], ToolResult]
+
+
+def _truncate(text: str, limit: int) -> tuple[str, bool]:
+    data = text.encode("utf-8")
+    if len(data) <= limit:
+        return text, False
+    return data[:limit].decode("utf-8", errors="ignore"), True
+
+
+def safe_path(root: Path, raw: Any, *, must_exist: bool = True) -> Path:
+    """Risolve un path relativo alla root del progetto e rifiuta fughe/`..`/assoluti esterni."""
+
+    if not isinstance(raw, str) or not raw.strip():
+        raise ToolError("argomento `path` mancante o vuoto")
+    base = root.resolve()
+    candidate = Path(raw)
+    resolved = candidate.resolve() if candidate.is_absolute() else (base / candidate).resolve()
+    try:
+        resolved.relative_to(base)
+    except ValueError as exc:
+        raise ToolError("percorso fuori dalla root del progetto") from exc
+    if must_exist and not resolved.exists():
+        raise ToolError(f"percorso inesistente: {raw}")
+    return resolved
+
+
+def _rel(root: Path, path: Path) -> str:
+    try:
+        return str(path.relative_to(root.resolve()))
+    except ValueError:
+        return str(path)
+
+
+def _int_arg(
+    args: Mapping[str, Any], name: str, default: int, *, minimum: int = 1, maximum: int = 10_000
+) -> int:
+    value = args.get(name, default)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ToolError(f"`{name}` deve essere un intero")
+    if value < minimum or value > maximum:
+        raise ToolError(f"`{name}` deve essere tra {minimum} e {maximum}")
+    return value
+
+
+# --------------------------------------------------------------------- builtin
+def _tool_fs_list(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
+    target = safe_path(ctx.root, args.get("path", "."), must_exist=True)
+    if not target.is_dir():
+        raise ToolError("`fs.list` richiede una directory")
+    limit = _int_arg(args, "max_entries", 200, maximum=1000)
+    entries: list[dict[str, Any]] = []
+    children = sorted(target.iterdir(), key=lambda item: item.name)
+    truncated = len(children) > limit
+    for child in children[:limit]:
+        entry: dict[str, Any] = {"name": child.name, "type": "dir" if child.is_dir() else "file"}
+        try:
+            if child.is_file():
+                entry["size"] = child.stat().st_size
+        except OSError:
+            pass
+        entries.append(entry)
+    output, t2 = _truncate(
+        json.dumps(
+            {"path": _rel(ctx.root, target), "entries": entries, "truncated": truncated}, ensure_ascii=False
+        ),
+        ctx.max_output_bytes,
+    )
+    return ToolResult(ok=True, output=output, truncated=truncated or t2, metadata={"count": len(entries)})
+
+
+def _tool_fs_read(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
+    target = safe_path(ctx.root, args.get("path"), must_exist=True)
+    if not target.is_file():
+        raise ToolError("`fs.read` richiede un file")
+    max_bytes = _int_arg(args, "max_bytes", ctx.max_output_bytes, maximum=ctx.max_output_bytes)
+    raw = target.read_bytes()
+    truncated = len(raw) > max_bytes
+    text = raw[:max_bytes].decode("utf-8", errors="replace")
+    return ToolResult(
+        ok=True,
+        output=text,
+        truncated=truncated,
+        metadata={"path": _rel(ctx.root, target), "size_bytes": len(raw), "truncated": truncated},
+    )
+
+
+def _tool_fs_write(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
+    target = safe_path(ctx.root, args.get("path"), must_exist=False)
+    content = args.get("content")
+    if not isinstance(content, str):
+        raise ToolError("`content` deve essere una stringa")
+    data = content.encode("utf-8")
+    if len(data) > 2_000_000:
+        raise ToolError("contenuto troppo grande (max 2 MB)")
+    create_parents = args.get("create_parents", True)
+    if create_parents is not False:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    elif not target.parent.exists():
+        raise ToolError("la directory padre non esiste (create_parents=false)")
+    existed = target.exists()
+    target.write_bytes(data)
+    return ToolResult(
+        ok=True,
+        output=f"scritti {len(data)} byte in {_rel(ctx.root, target)}",
+        metadata={"path": _rel(ctx.root, target), "size_bytes": len(data), "created": not existed},
+    )
+
+
+def _minimal_env(root: Path) -> dict[str, str]:
+    env: dict[str, str] = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "LANG": "C.UTF-8",
+        "LC_ALL": "C.UTF-8",
+        "HOME": str(root),
+        "GIT_TERMINAL_PROMPT": "0",
+    }
+    return env
+
+
+def _run_argv(argv: list[str], ctx: ToolContext, *, timeout: int | None = None) -> tuple[int, str, str, bool]:
+    """Esegue `argv` in root con env minimale; ritorna (rc, stdout, stderr, timeout_hit)."""
+
+    effective_timeout = timeout if timeout is not None else ctx.shell_timeout_seconds
+    try:
+        completed = subprocess.run(
+            argv,
+            cwd=str(ctx.root),
+            env=_minimal_env(ctx.root),
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=effective_timeout,
+            shell=False,
+        )
+    except FileNotFoundError as exc:
+        raise ToolError(f"eseguibile non trovato: {argv[0]}") from exc
+    except subprocess.TimeoutExpired as exc:
+        out = exc.stdout if isinstance(exc.stdout, str) else ""
+        err = exc.stderr if isinstance(exc.stderr, str) else ""
+        return 124, out, err, True
+    except OSError as exc:
+        raise ToolError(f"esecuzione non riuscita: {exc}") from exc
+    return completed.returncode, completed.stdout, completed.stderr, False
+
+
+def _tool_shell_exec(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
+    argv = args.get("argv")
+    if not isinstance(argv, list) or not argv or not all(isinstance(item, str) and item for item in argv):
+        raise ToolError("`argv` deve essere una lista non vuota di stringhe (niente shell)")
+    if len(argv) > 64:
+        raise ToolError("`argv` troppo lungo (max 64 elementi)")
+    timeout = _int_arg(args, "timeout_seconds", ctx.shell_timeout_seconds, minimum=1, maximum=600)
+    rc, stdout, stderr, timed_out = _run_argv(argv, ctx, timeout=timeout)
+    combined = stdout + (("\n[stderr]\n" + stderr) if stderr else "")
+    output, truncated = _truncate(combined, ctx.max_output_bytes)
+    if timed_out:
+        return ToolResult(
+            ok=False,
+            output=output,
+            error=f"timeout dopo {timeout}s; processo terminato",
+            truncated=truncated,
+            metadata={"returncode": rc, "timed_out": True},
+        )
+    return ToolResult(
+        ok=(rc == 0),
+        output=output,
+        error=None if rc == 0 else f"exit code {rc}",
+        truncated=truncated,
+        metadata={"returncode": rc, "timed_out": False},
+    )
+
+
+def _tool_git_status(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
+    rc, stdout, stderr, timed_out = _run_argv(["git", "status", "--porcelain=v1", "-b"], ctx)
+    if timed_out:
+        return ToolResult(ok=False, output="", error="timeout", metadata={"returncode": rc})
+    if rc != 0:
+        return ToolResult(
+            ok=False,
+            output=stdout,
+            error=stderr.strip() or f"git status: exit {rc}",
+            metadata={"returncode": rc},
+        )
+    return ToolResult(ok=True, output=stdout, metadata={"returncode": rc})
+
+
+def _tool_git_diff(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
+    argv = ["git", "diff"]
+    if args.get("staged") is True:
+        argv.append("--cached")
+    if args.get("path") is not None:
+        target = safe_path(ctx.root, args.get("path"), must_exist=False)
+        argv.extend(["--", _rel(ctx.root, target)])
+    rc, stdout, stderr, timed_out = _run_argv(argv, ctx)
+    output, truncated = _truncate(stdout, ctx.max_output_bytes)
+    if timed_out:
+        return ToolResult(ok=False, output=output, error="timeout", metadata={"returncode": rc})
+    if rc != 0:
+        return ToolResult(
+            ok=False,
+            output=output,
+            error=stderr.strip() or f"git diff: exit {rc}",
+            metadata={"returncode": rc},
+        )
+    return ToolResult(ok=True, output=output, truncated=truncated, metadata={"returncode": rc})
+
+
+def builtin_tools() -> list[tuple[ToolSpec, ToolHandler]]:
+    return [
+        (
+            ToolSpec(
+                name="fs.list",
+                title="Elenca directory",
+                description="Elenca file e directory dentro la root del progetto. Utile per esplorare il workspace.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "path": {
+                            "type": "string",
+                            "description": "Percorso relativo alla root (default '.')",
+                        },
+                        "max_entries": {"type": "integer", "minimum": 1, "maximum": 1000},
+                    },
+                    "additionalProperties": False,
+                },
+                risk_class=RiskClass.R0_READ,
+            ),
+            _tool_fs_list,
+        ),
+        (
+            ToolSpec(
+                name="fs.read",
+                title="Legge un file",
+                description="Legge il contenuto testuale di un file dentro la root del progetto.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "description": "Percorso relativo alla root"},
+                        "max_bytes": {"type": "integer", "minimum": 1},
+                    },
+                    "required": ["path"],
+                    "additionalProperties": False,
+                },
+                risk_class=RiskClass.R0_READ,
+            ),
+            _tool_fs_read,
+        ),
+        (
+            ToolSpec(
+                name="fs.write",
+                title="Scrive un file",
+                description="Crea o sovrascrive un file testuale dentro la root del progetto con il contenuto indicato.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "description": "Percorso relativo alla root"},
+                        "content": {"type": "string", "description": "Contenuto completo del file"},
+                        "create_parents": {
+                            "type": "boolean",
+                            "description": "Crea le directory padre (default true)",
+                        },
+                    },
+                    "required": ["path", "content"],
+                    "additionalProperties": False,
+                },
+                risk_class=RiskClass.R1_LOCAL_WRITE,
+            ),
+            _tool_fs_write,
+        ),
+        (
+            ToolSpec(
+                name="shell.exec",
+                title="Esegue un comando",
+                description="Esegue un comando (argv, senza shell) nella root del progetto e restituisce stdout/stderr ed exit code.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "argv": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 64},
+                        "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600},
+                    },
+                    "required": ["argv"],
+                    "additionalProperties": False,
+                },
+                risk_class=RiskClass.R2_EXECUTE,
+            ),
+            _tool_shell_exec,
+        ),
+        (
+            ToolSpec(
+                name="git.status",
+                title="Stato Git",
+                description="Mostra lo stato Git (porcelain) del progetto.",
+                parameters={"type": "object", "properties": {}, "additionalProperties": False},
+                risk_class=RiskClass.R0_READ,
+            ),
+            _tool_git_status,
+        ),
+        (
+            ToolSpec(
+                name="git.diff",
+                title="Diff Git",
+                description="Mostra il diff delle modifiche non committate (opzionalmente staged o su un path).",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "staged": {"type": "boolean"},
+                        "path": {"type": "string"},
+                    },
+                    "additionalProperties": False,
+                },
+                risk_class=RiskClass.R0_READ,
+            ),
+            _tool_git_diff,
+        ),
+    ]
+
+
+class ToolRegistry:
+    def __init__(self) -> None:
+        self._tools: dict[str, tuple[ToolSpec, ToolHandler]] = {}
+
+    def register(self, spec: ToolSpec, handler: ToolHandler) -> None:
+        if spec.name in self._tools:
+            raise ValueError(f"tool già registrato: {spec.name}")
+        self._tools[spec.name] = (spec, handler)
+
+    def names(self) -> list[str]:
+        return sorted(self._tools)
+
+    def spec(self, name: str) -> ToolSpec:
+        entry = self._tools.get(name)
+        if entry is None:
+            raise ToolError(f"tool sconosciuto: {name}")
+        return entry[0]
+
+    def has(self, name: str) -> bool:
+        return name in self._tools
+
+    def model_tools(self) -> list[AdapterToolSpec]:
+        return [spec.to_adapter() for _, (spec, _) in sorted(self._tools.items())]
+
+    def execute(self, name: str, args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
+        entry = self._tools.get(name)
+        if entry is None:
+            return ToolResult(ok=False, error=f"tool sconosciuto: {name}")
+        _, handler = entry
+        try:
+            return handler(args, ctx)
+        except ToolError as exc:
+            return ToolResult(ok=False, error=str(exc))
+        except Exception as exc:
+            return ToolResult(ok=False, error=f"errore interno del tool: {type(exc).__name__}")
+
+
+def default_tool_registry() -> ToolRegistry:
+    registry = ToolRegistry()
+    for spec, handler in builtin_tools():
+        registry.register(spec, handler)
+    return registry
+
+
+__all__ = [
+    "RiskClass",
+    "ToolContext",
+    "ToolError",
+    "ToolHandler",
+    "ToolRegistry",
+    "ToolResult",
+    "ToolSpec",
+    "builtin_tools",
+    "default_tool_registry",
+    "safe_path",
+]

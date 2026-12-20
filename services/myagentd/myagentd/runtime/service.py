@@ -1,0 +1,903 @@
+"""Servizio di controllo del runtime: progetti, run, approvazioni e worker.
+
+Il worker (`RunWorker`) è un thread nel processo `myagentd` che preleva i run
+`queued` e li esegue con `RunEngine`; un solo worker (v1) evita concorrenza sui
+run. L'API `POST /runs` accoda il run e risponde `202`; lo stato si legge con
+`GET /runs/{id}` e il trace con `GET /runs/{id}/trace`; le approvazioni pendenti
+con `GET /approvals` e si decidono con `POST /approvals/{id}/decision` legato
+all'hash degli argomenti. Rifiuto o scadenza di un'approvazione mettono il run in
+`paused` (`approval_rejected`/`approval_expired`), non `cancelled`.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import and_, or_, select
+from sqlalchemy.orm import Session
+
+from myagentd.auth.tokens import AuthContext
+from myagentd.core.errors import AppError, not_found, validation_error
+from myagentd.core.ids import new_id, new_trace_id
+from myagentd.core.logging import get_logger, iso_z, utc_now
+from myagentd.core.pagination import clamp_limit, decode_cursor, encode_cursor
+from myagentd.core.redaction import Redactor, default_redactor
+from myagentd.core.settings import Settings
+from myagentd.db.engine import Database
+from myagentd.db.models import Approval, Project, Run, RunStep
+from myagentd.db.repositories import AuditRepository
+from myagentd.policy.engine import normalize_autonomy
+from myagentd.runtime.engine import RunEngine
+
+TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled", "budget_exhausted"})
+RUN_STATUSES = (
+    "queued",
+    "planning",
+    "running",
+    "waiting_approval",
+    "waiting_input",
+    "paused",
+    "verifying",
+    "interrupted",
+    "completed",
+    "failed",
+    "cancelled",
+    "budget_exhausted",
+)
+SUPPORTED_RUN_KINDS = ("agent",)
+_BUDGET_KEYS = (
+    "max_iterations",
+    "max_seconds",
+    "max_tokens",
+    "max_cost_usd",
+    "max_concurrency",
+    "max_tokens_per_step",
+    "max_tool_calls",
+)
+
+
+def _etag(version: int) -> str:
+    return f'"{version}"'
+
+
+class RuntimeService:
+    def __init__(
+        self,
+        *,
+        settings: Settings,
+        db: Database,
+        engine: RunEngine,
+        redactor: Redactor | None = None,
+    ) -> None:
+        self.settings = settings
+        self.db = db
+        self.engine = engine
+        self.redactor = redactor or default_redactor
+        self.worker = RunWorker(engine, poll_seconds=settings.worker_poll_seconds)
+        self.log = get_logger("myagentd.runtime.service", redactor=self.redactor)
+
+    # =====================================================================
+    # Worker
+    # =====================================================================
+    def start_worker(self) -> None:
+        if self.settings.worker_enabled:
+            self.worker.start()
+
+    def stop_worker(self) -> None:
+        self.worker.stop()
+
+    # =====================================================================
+    # Helper
+    # =====================================================================
+    def _audit(
+        self,
+        session: Session,
+        *,
+        actor: AuthContext | None,
+        workspace_id: str,
+        action: str,
+        target_type: str,
+        target_id: str,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        AuditRepository(session).append(
+            workspace_id=workspace_id,
+            actor_type="device" if actor is not None else "runtime",
+            actor_id=actor.device_id if actor is not None else "runtime",
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            details=details or {},
+        )
+
+    # =====================================================================
+    # Progetti (root autorizzate)
+    # =====================================================================
+    def _project_view(self, project: Project) -> dict[str, Any]:
+        return {
+            "id": project.id,
+            "name": project.name,
+            "root_path": project.root_path,
+            "instructions": project.instructions,
+            "index": {"status": "never_indexed", "job_id": None, "last_indexed_at": None},
+            "created_at": iso_z(project.created_at),
+            "updated_at": iso_z(project.updated_at),
+            "etag": _etag(project.version),
+        }
+
+    def create_project(
+        self, session: Session, *, actor: AuthContext, data: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        name = str(data.get("name") or "").strip()
+        if not name or len(name) > 100:
+            raise validation_error("`name` obbligatorio (1-100 caratteri).")
+        raw_root = data.get("root_path")
+        if not isinstance(raw_root, str) or not raw_root.strip():
+            raise validation_error("`root_path` obbligatorio (percorso assoluto di una directory esistente).")
+        root = Path(raw_root).expanduser()
+        if not root.is_absolute():
+            raise validation_error("`root_path` deve essere un percorso assoluto.")
+        try:
+            resolved = root.resolve(strict=True)
+        except OSError as exc:
+            raise validation_error("`root_path` non esiste o non è accessibile.") from exc
+        if not resolved.is_dir():
+            raise validation_error("`root_path` deve essere una directory.")
+        instructions = data.get("instructions")
+        if instructions is not None and not isinstance(instructions, str):
+            raise validation_error("`instructions` deve essere una stringa.")
+        if instructions is not None and len(instructions.encode("utf-8")) > 32_000:
+            raise validation_error("`instructions` troppo lunghe (max 32 KB).")
+        project = Project(
+            id=new_id("proj"),
+            workspace_id=actor.workspace_id,
+            name=name,
+            root_path=str(resolved),
+            instructions=instructions.strip()
+            if isinstance(instructions, str) and instructions.strip()
+            else None,
+            version=1,
+        )
+        session.add(project)
+        session.flush()
+        self._audit(
+            session,
+            actor=actor,
+            workspace_id=actor.workspace_id,
+            action="project.created",
+            target_type="project",
+            target_id=project.id,
+            details={"name": name, "root_path": str(resolved)},
+        )
+        return self._project_view(project)
+
+    def list_projects(
+        self, session: Session, *, actor: AuthContext, limit: int | None, after: str | None
+    ) -> dict[str, Any]:
+        page_size = clamp_limit(limit)
+        stmt = select(Project).where(Project.workspace_id == actor.workspace_id, Project.deleted_at.is_(None))
+        if after:
+            cursor_at, cursor_id = decode_cursor(after)
+            stmt = stmt.where(
+                or_(
+                    Project.created_at < cursor_at,
+                    and_(Project.created_at == cursor_at, Project.id < cursor_id),
+                )
+            )
+        stmt = stmt.order_by(Project.created_at.desc(), Project.id.desc()).limit(page_size + 1)
+        rows = list(session.scalars(stmt))
+        has_more = len(rows) > page_size
+        visible = rows[:page_size]
+        next_cursor = encode_cursor(visible[-1].created_at, visible[-1].id) if has_more and visible else None
+        return {"items": [self._project_view(project) for project in visible], "next_cursor": next_cursor}
+
+    def get_project(self, session: Session, *, actor: AuthContext, project_id: str) -> dict[str, Any]:
+        project = session.get(Project, project_id)
+        if project is None or project.workspace_id != actor.workspace_id or project.deleted_at is not None:
+            raise not_found("Progetto")
+        return self._project_view(project)
+
+    # =====================================================================
+    # Run: creazione e viste
+    # =====================================================================
+    def _step_view(self, step: RunStep) -> dict[str, Any]:
+        preview: str | None = None
+        output = step.output or {}
+        if isinstance(output, dict):
+            candidate = (
+                output.get("text")
+                or output.get("plan")
+                or output.get("output_preview")
+                or output.get("error")
+            )
+            if isinstance(candidate, str):
+                preview = self.redactor.redact_text(candidate[:240])
+        return {
+            "id": step.id,
+            "index": step.index,
+            "type": step.kind,
+            "title": None,
+            "status": step.status,
+            "started_at": iso_z(step.started_at) if step.started_at else None,
+            "ended_at": iso_z(step.finished_at) if step.finished_at else None,
+            "summary": preview,
+        }
+
+    @staticmethod
+    def _result_from_checkpoint(run: Run) -> dict[str, Any] | None:
+        checkpoint = run.checkpoint if isinstance(run.checkpoint, dict) else {}
+        messages = checkpoint.get("messages") if isinstance(checkpoint, dict) else None
+        if isinstance(messages, list):
+            for message in reversed(messages):
+                if (
+                    isinstance(message, dict)
+                    and message.get("role") == "assistant"
+                    and message.get("content")
+                    and not message.get("tool_calls")
+                ):
+                    return {"text": str(message["content"])}
+        return None
+
+    def run_view(self, session: Session, run: Run, *, include_steps: bool = True) -> dict[str, Any]:
+        steps = (
+            list(
+                session.scalars(select(RunStep).where(RunStep.run_id == run.id).order_by(RunStep.index.asc()))
+            )
+            if include_steps
+            else []
+        )
+        checkpoint = run.checkpoint if isinstance(run.checkpoint, dict) else {}
+        usage = dict(run.usage or {})
+        usage.setdefault("tokens_in", 0)
+        usage.setdefault("tokens_out", 0)
+        usage.setdefault("tokens_cache", 0)
+        usage.setdefault("cost_usd", "0")
+        usage.setdefault("estimated", True)
+        verification = (
+            dict(run.verification)
+            if isinstance(run.verification, dict)
+            else {"status": "unverified", "evidence": [], "verifier": "runtime", "checked_at": None}
+        )
+        return {
+            "id": run.id,
+            "kind": run.kind,
+            "status": run.status,
+            "mode": run.mode,
+            "autonomy": run.autonomy,
+            "project_id": run.project_id,
+            "conversation_id": run.conversation_id,
+            "agent_id": run.agent_id,
+            "team_id": run.team_id,
+            "workflow_id": run.workflow_id,
+            "parent_run_id": run.parent_run_id,
+            "retry_of_run_id": run.retry_of_run_id,
+            "pause_reason": run.pause_reason,
+            "budget": run.budget or {},
+            "usage": {
+                "tokens_in": int(usage.get("tokens_in") or 0),
+                "tokens_out": int(usage.get("tokens_out") or 0),
+                "tokens_cache": int(usage.get("tokens_cache") or 0),
+                "cost_usd": str(usage.get("cost_usd") or "0"),
+                "estimated": bool(usage.get("estimated", True)),
+            },
+            "plan": run.plan,
+            "plan_version": run.plan_version,
+            "verification": verification,
+            "counters": {
+                "iterations": int(checkpoint.get("iteration") or 0),
+                "tool_calls": int(checkpoint.get("tool_calls_used") or 0),
+            },
+            "steps": [self._step_view(step) for step in steps],
+            "result": self._result_from_checkpoint(run),
+            "created_at": iso_z(run.created_at),
+            "started_at": iso_z(run.started_at) if run.started_at else None,
+            "finished_at": iso_z(run.finished_at) if run.finished_at else None,
+            "error": run.error,
+            "pending_input": None,
+            "trace_id": run.trace_id,
+        }
+
+    def _normalize_budget(self, raw: object) -> dict[str, Any]:
+        if raw is None:
+            return {}
+        if not isinstance(raw, Mapping):
+            raise validation_error("`budget` deve essere un oggetto.")
+        budget: dict[str, Any] = {}
+        for key in _BUDGET_KEYS:
+            if key not in raw or raw[key] is None:
+                continue
+            value = raw[key]
+            if key == "max_cost_usd":
+                try:
+                    from decimal import Decimal
+
+                    cost = Decimal(str(value))
+                except Exception as exc:
+                    raise validation_error("`budget.max_cost_usd` deve essere una stringa decimale.") from exc
+                if cost < 0:
+                    raise validation_error("`budget.max_cost_usd` deve essere >= 0.")
+                budget[key] = str(cost)
+                continue
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise validation_error(f"`budget.{key}` deve essere un intero.")
+            minimum = 1 if key in ("max_seconds", "max_concurrency") else 0
+            if value < minimum:
+                raise validation_error(f"`budget.{key}` deve essere >= {minimum}.")
+            budget[key] = value
+        return budget
+
+    def create_run(self, session: Session, *, actor: AuthContext, data: Mapping[str, Any]) -> dict[str, Any]:
+        kind = str(data.get("kind") or "").strip()
+        if kind not in SUPPORTED_RUN_KINDS:
+            raise validation_error(
+                f"`kind` non supportato in questa fase: {kind!r}. Valori eseguiti dal runtime: agent."
+            )
+        input_raw = data.get("input")
+        if not isinstance(input_raw, Mapping):
+            raise validation_error("`input` deve essere un oggetto con almeno `task`.")
+        input_data = dict(input_raw)
+        task = input_data.get("task")
+        if not isinstance(task, str) or not task.strip():
+            raise validation_error("`input.task` obbligatorio (obiettivo del run).")
+        project_id = data.get("project_id")
+        if not isinstance(project_id, str) or not project_id:
+            raise validation_error(
+                "`project_id` obbligatorio per un run agent: gli strumenti operano entro la root del progetto."
+            )
+        project = session.get(Project, project_id)
+        if project is None or project.workspace_id != actor.workspace_id or project.deleted_at is not None:
+            raise validation_error(f"progetto inesistente: {project_id}")
+        if not Path(project.root_path).is_dir():
+            raise validation_error("la root del progetto non esiste più sul filesystem.")
+        try:
+            autonomy = normalize_autonomy(data.get("autonomy"), default="assisted")
+        except ValueError as exc:
+            raise validation_error(str(exc)) from exc
+        budget = self._normalize_budget(data.get("budget"))
+        idempotency = data.get("idempotency")
+        if idempotency is not None and (not isinstance(idempotency, str) or len(idempotency) > 200):
+            raise validation_error("`idempotency` deve essere una stringa (max 200).")
+        if idempotency:
+            existing = session.scalar(
+                select(Run).where(Run.workspace_id == actor.workspace_id, Run.idempotency_key == idempotency)
+            )
+            if existing is not None:
+                return self.run_view(session, existing)
+        run = Run(
+            id=new_id("run"),
+            workspace_id=actor.workspace_id,
+            project_id=project.id,
+            conversation_id=None,
+            kind=kind,
+            status="queued",
+            mode="agent",
+            autonomy=autonomy,
+            input=input_data,
+            plan=None,
+            checkpoint=None,
+            plan_version=0,
+            budget=budget,
+            usage={"tokens_in": 0, "tokens_out": 0, "tokens_cache": 0, "cost_usd": "0", "estimated": True},
+            verification={"status": "unverified", "evidence": [], "verifier": "runtime", "checked_at": None},
+            error=None,
+            trace_id=new_trace_id(),
+            idempotency_key=idempotency if isinstance(idempotency, str) and idempotency else None,
+        )
+        session.add(run)
+        session.flush()
+        self._audit(
+            session,
+            actor=actor,
+            workspace_id=actor.workspace_id,
+            action="run.created",
+            target_type="run",
+            target_id=run.id,
+            details={"kind": kind, "autonomy": autonomy, "project_id": project.id, "trace_id": run.trace_id},
+        )
+        self.engine.emit(
+            session,
+            workspace_id=run.workspace_id,
+            type="run.status",
+            run=run,
+            data={"status": "queued", "previous_status": None, "reason": None},
+        )
+        return self.run_view(session, run)
+
+    def get_run(self, session: Session, *, actor: AuthContext, run_id: str) -> dict[str, Any]:
+        run = self._get_run(session, actor, run_id)
+        return self.run_view(session, run)
+
+    def _get_run(self, session: Session, actor: AuthContext, run_id: str) -> Run:
+        run = session.get(Run, run_id)
+        if run is None or run.workspace_id != actor.workspace_id:
+            raise not_found("Run")
+        return run
+
+    def list_runs(
+        self,
+        session: Session,
+        *,
+        actor: AuthContext,
+        status: str | None,
+        kind: str | None,
+        project_id: str | None,
+        conversation_id: str | None,
+        limit: int | None,
+        after: str | None,
+    ) -> dict[str, Any]:
+        if status is not None and status not in RUN_STATUSES:
+            raise validation_error(f"status non valido: {status}")
+        page_size = clamp_limit(limit)
+        stmt = select(Run).where(Run.workspace_id == actor.workspace_id)
+        if status:
+            stmt = stmt.where(Run.status == status)
+        if kind:
+            stmt = stmt.where(Run.kind == kind)
+        if project_id:
+            stmt = stmt.where(Run.project_id == project_id)
+        if conversation_id:
+            stmt = stmt.where(Run.conversation_id == conversation_id)
+        if after:
+            cursor_at, cursor_id = decode_cursor(after)
+            stmt = stmt.where(
+                or_(
+                    Run.created_at < cursor_at,
+                    and_(Run.created_at == cursor_at, Run.id < cursor_id),
+                )
+            )
+        stmt = stmt.order_by(Run.created_at.desc(), Run.id.desc()).limit(page_size + 1)
+        rows = list(session.scalars(stmt))
+        has_more = len(rows) > page_size
+        visible = rows[:page_size]
+        next_cursor = encode_cursor(visible[-1].created_at, visible[-1].id) if has_more and visible else None
+        return {
+            "items": [self.run_view(session, run, include_steps=False) for run in visible],
+            "next_cursor": next_cursor,
+        }
+
+    # =====================================================================
+    # Controllo run: cancel/pause/resume/retry, trace
+    # =====================================================================
+    def _status_event(self, session: Session, run: Run, status: str, *, reason: str | None) -> None:
+        previous = run.status
+        run.status = status
+        if status in TERMINAL_STATUSES or status == "interrupted":
+            run.finished_at = utc_now()
+        self.engine.emit(
+            session,
+            workspace_id=run.workspace_id,
+            type="run.status",
+            run=run,
+            data={"status": status, "previous_status": previous, "reason": reason},
+        )
+
+    def cancel_run(
+        self, session: Session, *, actor: AuthContext, run_id: str, reason: str | None
+    ) -> dict[str, Any]:
+        run = self._get_run(session, actor, run_id)
+        if run.status in TERMINAL_STATUSES:
+            raise AppError("invalid_state", detail=f"Il run è già in stato terminale ({run.status}).")
+        if run.status == "interrupted":
+            raise AppError(
+                "invalid_state", detail="Un run interrotto può essere ripreso o riprovato, non annullato."
+            )
+        now = utc_now()
+        approvals = list(
+            session.scalars(select(Approval).where(Approval.run_id == run.id, Approval.status == "pending"))
+        )
+        for approval in approvals:
+            approval.status = "cancelled"
+            approval.decided_at = now
+        self._status_event(session, run, "cancelled", reason=reason or "user_cancel")
+        run.pause_reason = None
+        self._audit(
+            session,
+            actor=actor,
+            workspace_id=run.workspace_id,
+            action="run.cancelled",
+            target_type="run",
+            target_id=run.id,
+            details={"reason": reason},
+        )
+        session.flush()
+        return self.run_view(session, run)
+
+    def pause_run(self, session: Session, *, actor: AuthContext, run_id: str) -> dict[str, Any]:
+        run = self._get_run(session, actor, run_id)
+        if run.status not in ("queued", "running", "waiting_approval"):
+            raise AppError("invalid_state", detail=f"Run non pausabile nello stato attuale ({run.status}).")
+        run.pause_reason = "user"
+        self._status_event(session, run, "paused", reason="user")
+        self._audit(
+            session,
+            actor=actor,
+            workspace_id=run.workspace_id,
+            action="run.paused",
+            target_type="run",
+            target_id=run.id,
+            details={"reason": "user"},
+        )
+        session.flush()
+        return self.run_view(session, run)
+
+    def resume_run(self, session: Session, *, actor: AuthContext, run_id: str) -> dict[str, Any]:
+        run = self._get_run(session, actor, run_id)
+        if run.status not in ("paused", "interrupted"):
+            raise AppError(
+                "invalid_state", detail=f"Run non riprendibile nello stato attuale ({run.status})."
+            )
+        run.pause_reason = None
+        run.finished_at = None
+        run.error = None
+        self._status_event(session, run, "queued", reason="resume")
+        self._audit(
+            session,
+            actor=actor,
+            workspace_id=run.workspace_id,
+            action="run.resumed",
+            target_type="run",
+            target_id=run.id,
+        )
+        session.flush()
+        return self.run_view(session, run)
+
+    def retry_run(self, session: Session, *, actor: AuthContext, run_id: str) -> dict[str, Any]:
+        original = self._get_run(session, actor, run_id)
+        if original.status not in ("failed", "interrupted", "budget_exhausted"):
+            raise AppError(
+                "invalid_state",
+                detail="Un run può essere riprovato solo se failed, interrupted o budget_exhausted.",
+            )
+        new_run = Run(
+            id=new_id("run"),
+            workspace_id=original.workspace_id,
+            project_id=original.project_id,
+            conversation_id=original.conversation_id,
+            kind=original.kind,
+            status="queued",
+            mode=original.mode,
+            autonomy=original.autonomy,
+            parent_run_id=original.parent_run_id,
+            retry_of_run_id=original.id,
+            input=dict(original.input or {}),
+            plan=None,
+            checkpoint=None,
+            plan_version=0,
+            budget=dict(original.budget or {}),
+            usage={"tokens_in": 0, "tokens_out": 0, "tokens_cache": 0, "cost_usd": "0", "estimated": True},
+            verification={"status": "unverified", "evidence": [], "verifier": "runtime", "checked_at": None},
+            error=None,
+            trace_id=new_trace_id(),
+        )
+        session.add(new_run)
+        session.flush()
+        self._audit(
+            session,
+            actor=actor,
+            workspace_id=original.workspace_id,
+            action="run.retry_created",
+            target_type="run",
+            target_id=new_run.id,
+            details={"retry_of_run_id": original.id},
+        )
+        self.engine.emit(
+            session,
+            workspace_id=new_run.workspace_id,
+            type="run.status",
+            run=new_run,
+            data={"status": "queued", "previous_status": None, "reason": "retry"},
+        )
+        return self.run_view(session, new_run)
+
+    def run_trace(self, session: Session, *, actor: AuthContext, run_id: str) -> dict[str, Any]:
+        run = self._get_run(session, actor, run_id)
+        steps = list(
+            session.scalars(select(RunStep).where(RunStep.run_id == run.id).order_by(RunStep.index.asc()))
+        )
+        approvals = list(
+            session.scalars(
+                select(Approval).where(Approval.run_id == run.id).order_by(Approval.created_at.asc())
+            )
+        )
+        nodes: list[dict[str, Any]] = []
+        step_kind = {"plan": "plan", "llm": "llm_call", "tool": "tool_call"}
+        for step in steps:
+            step_view = self._step_view(step)
+            nodes.append(
+                {
+                    "id": step.id,
+                    "kind": step_kind.get(step.kind, "step"),
+                    "name": step.kind,
+                    "status": step.status,
+                    "started_at": step_view["started_at"],
+                    "ended_at": step_view["ended_at"],
+                    "duration_ms": None,
+                    "summary": step_view["summary"],
+                    "children": [],
+                }
+            )
+        for approval in approvals:
+            nodes.append(
+                {
+                    "id": approval.id,
+                    "kind": "approval",
+                    "name": approval.tool_name,
+                    "status": approval.status,
+                    "started_at": None,
+                    "ended_at": None,
+                    "duration_ms": None,
+                    "summary": f"{approval.action}: {approval.effect}",
+                    "children": [],
+                }
+            )
+        nodes.sort(key=lambda node: node["started_at"] or "9999")
+        root = {
+            "id": run.id,
+            "kind": "run",
+            "name": run.kind,
+            "status": run.status,
+            "started_at": iso_z(run.started_at) if run.started_at else None,
+            "ended_at": iso_z(run.finished_at) if run.finished_at else None,
+            "duration_ms": None,
+            "summary": run.error.get("message") if isinstance(run.error, dict) else None,
+            "usage": self.run_view(session, run, include_steps=False)["usage"],
+            "children": nodes,
+        }
+        return {"run_id": run.id, "generated_at": iso_z(utc_now()), "root": root, "truncated": False}
+
+    # =====================================================================
+    # Approvazioni
+    # =====================================================================
+    def approval_view(self, session: Session, approval: Approval) -> dict[str, Any]:
+        run = session.get(Run, approval.run_id) if approval.run_id else None
+        return {
+            "id": approval.id,
+            "status": approval.status,
+            "run_id": approval.run_id,
+            "step_id": approval.step_id,
+            "conversation_id": run.conversation_id if run else None,
+            "project_id": run.project_id if run else None,
+            "agent_id": run.agent_id if run else None,
+            "team_id": run.team_id if run else None,
+            "tool": approval.tool_name,
+            "action": approval.action,
+            "arguments": approval.args_canonical or {},
+            "hash": approval.args_hash,
+            "risk_class": approval.risk_class,
+            "effect": approval.effect,
+            "expires_at": iso_z(approval.expires_at),
+            "created_at": iso_z(approval.created_at),
+            "decided_by": approval.decided_by,
+            "decided_at": iso_z(approval.decided_at) if approval.decided_at else None,
+            "note": approval.note,
+        }
+
+    def list_approvals(
+        self,
+        session: Session,
+        *,
+        actor: AuthContext,
+        status: str | None,
+        run_id: str | None,
+        project_id: str | None,
+        limit: int | None,
+        after: str | None,
+    ) -> dict[str, Any]:
+        page_size = clamp_limit(limit)
+        stmt = select(Approval).where(Approval.workspace_id == actor.workspace_id)
+        if status:
+            if status not in ("pending", "approved", "denied", "expired", "cancelled"):
+                raise validation_error(f"status approvazione non valido: {status}")
+            stmt = stmt.where(Approval.status == status)
+        if run_id:
+            stmt = stmt.where(Approval.run_id == run_id)
+        rows = list(session.scalars(stmt))
+        if project_id:
+            rows = [
+                approval
+                for approval in rows
+                if (run := session.get(Run, approval.run_id or "")) is not None
+                and run.project_id == project_id
+            ]
+        rows.sort(key=lambda item: (item.created_at, item.id), reverse=True)
+        if after:
+            cursor_at, cursor_id = decode_cursor(after)
+            rows = [
+                item
+                for item in rows
+                if (item.created_at < cursor_at) or (item.created_at == cursor_at and item.id < cursor_id)
+            ]
+        has_more = len(rows) > page_size
+        visible = rows[:page_size]
+        next_cursor = encode_cursor(visible[-1].created_at, visible[-1].id) if has_more and visible else None
+        return {
+            "items": [self.approval_view(session, approval) for approval in visible],
+            "next_cursor": next_cursor,
+        }
+
+    def _get_approval(self, session: Session, actor: AuthContext, approval_id: str) -> Approval:
+        approval = session.get(Approval, approval_id)
+        if approval is None or approval.workspace_id != actor.workspace_id:
+            raise not_found("Approvazione")
+        return approval
+
+    def get_approval(self, session: Session, *, actor: AuthContext, approval_id: str) -> dict[str, Any]:
+        approval = self._get_approval(session, actor, approval_id)
+        return self.approval_view(session, approval)
+
+    def decide_approval(
+        self,
+        session: Session,
+        *,
+        actor: AuthContext,
+        approval_id: str,
+        decision: str,
+        expected_hash: str,
+        note: str | None,
+    ) -> dict[str, Any]:
+        if decision not in ("approve", "deny"):
+            raise validation_error("`decision` deve essere approve o deny.")
+        approval = self._get_approval(session, actor, approval_id)
+        if expected_hash != approval.args_hash:
+            raise AppError(
+                "approval_hash_mismatch",
+                detail="L'hash degli argomenti non corrisponde all'approvazione corrente.",
+                action="Rileggi l'approvazione e usa l'hash corrente; se gli argomenti sono cambiati serve una nuova approvazione.",
+            )
+        run = session.get(Run, approval.run_id) if approval.run_id else None
+        now = utc_now()
+        if approval.status != "pending":
+            if approval.status == "expired":
+                raise AppError("approval_expired", detail="L'approvazione è scaduta.")
+            if (approval.status == "approved" and decision == "approve") or (
+                approval.status == "denied" and decision == "deny"
+            ):
+                return self.approval_view(session, approval)  # idempotente
+            raise AppError("conflict", detail=f"Approvazione già decisa (stato: {approval.status}).")
+        if run is None:
+            raise not_found("Run")
+        if run.status in TERMINAL_STATUSES:
+            raise AppError("conflict", detail=f"Il run è già terminato ({run.status}).")
+        if now >= approval.expires_at:
+            approval.status = "expired"
+            approval.decided_at = now
+            approval.note = note
+            if run.status in ("waiting_approval", "paused"):
+                run.pause_reason = "approval_expired"
+                self._status_event(session, run, "paused", reason="approval_expired")
+            self.engine.emit(
+                session,
+                workspace_id=approval.workspace_id,
+                type="approval.resolved",
+                run=run,
+                data={
+                    "approval_id": approval.id,
+                    "decision": "expired",
+                    "decided_by": None,
+                    "ts": iso_z(now),
+                },
+            )
+            self._audit(
+                session,
+                actor=actor,
+                workspace_id=approval.workspace_id,
+                action="approval.expired",
+                target_type="approval",
+                target_id=approval.id,
+                details={"run_id": run.id},
+            )
+            session.commit()
+            raise AppError(
+                "approval_expired",
+                detail="L'approvazione è scaduta prima della decisione.",
+                action="Riprendi il run con /resume: il modello riceverà l'esito di scadenza e potrà riformulare la richiesta.",
+            )
+        approval.decided_by = actor.device_id
+        approval.decided_at = now
+        approval.note = note
+        if decision == "approve":
+            approval.status = "approved"
+            if run.status == "waiting_approval":
+                run.status = "queued"
+            self.engine.emit(
+                session,
+                workspace_id=approval.workspace_id,
+                type="approval.resolved",
+                run=run,
+                data={
+                    "approval_id": approval.id,
+                    "decision": "approve",
+                    "decided_by": actor.device_id,
+                    "ts": iso_z(now),
+                },
+            )
+            self._audit(
+                session,
+                actor=actor,
+                workspace_id=approval.workspace_id,
+                action="approval.approved",
+                target_type="approval",
+                target_id=approval.id,
+                details={"run_id": run.id, "tool": approval.tool_name, "hash": approval.args_hash},
+            )
+        else:
+            approval.status = "denied"
+            if run.status in ("waiting_approval", "paused"):
+                run.pause_reason = "approval_rejected"
+                self._status_event(session, run, "paused", reason="approval_rejected")
+            self.engine.emit(
+                session,
+                workspace_id=approval.workspace_id,
+                type="approval.resolved",
+                run=run,
+                data={
+                    "approval_id": approval.id,
+                    "decision": "deny",
+                    "decided_by": actor.device_id,
+                    "ts": iso_z(now),
+                },
+            )
+            self._audit(
+                session,
+                actor=actor,
+                workspace_id=approval.workspace_id,
+                action="approval.denied",
+                target_type="approval",
+                target_id=approval.id,
+                details={"run_id": run.id, "tool": approval.tool_name, "hash": approval.args_hash},
+            )
+        session.flush()
+        return self.approval_view(session, approval)
+
+
+class RunWorker:
+    """Thread unico: preleva run `queued`, esegue, riparte; recovery all'avvio."""
+
+    def __init__(self, engine: RunEngine, *, poll_seconds: float = 0.1) -> None:
+        self.engine = engine
+        self.poll_seconds = poll_seconds
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self.log = get_logger("myagentd.runtime.worker", redactor=engine.redactor)
+        self._recovered = False
+
+    @property
+    def running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self) -> None:
+        if self.running:
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._loop, name="myagentd-run-worker", daemon=True)
+        self._thread.start()
+
+    def stop(self, timeout: float = 5.0) -> None:
+        self._stop.set()
+        thread = self._thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=timeout)
+
+    def _loop(self) -> None:
+        if not self._recovered:
+            self._recovered = True
+            try:
+                recovered = self.engine.recover_interrupted()
+                if recovered:
+                    self.log.warning("run interrotti recuperati all'avvio", count=recovered)
+            except Exception:
+                self.log.exception("recovery dei run interrotti non riuscita")
+        while not self._stop.is_set():
+            try:
+                processed = self.engine.process_next()
+            except Exception:
+                self.log.exception("errore nel ciclo del worker")
+                processed = None
+            if processed is None:
+                self._stop.wait(self.poll_seconds)
+
+
+__all__ = ["RUN_STATUSES", "SUPPORTED_RUN_KINDS", "TERMINAL_STATUSES", "RunWorker", "RuntimeService"]

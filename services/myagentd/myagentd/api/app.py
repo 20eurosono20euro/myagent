@@ -1,0 +1,84 @@
+"""Costruzione delle app FastAPI: listener operatore e listener admin.
+
+Route comuni: `GET /health` (senza auth), `/status` e `/openapi.json`
+(autenticati), `POST /auth/pairing/complete|claim|cancel`, `POST /auth/refresh`,
+`POST /auth/logout`, `GET /auth/me`; harness (`/projects*`, `/runs*`,
+`/approvals*`); `GET /models`. Route admin (`/auth/bootstrap`,
+`/auth/pairing/start`, `/auth/pairings`, `/auth/pairings/{id}/confirm`,
+`/devices*`, `/providers*`, `/models/refresh`) sono incluse solo nell'app admin:
+sul listener operatore rispondono 404 (ADR-0012).
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from fastapi import FastAPI
+
+from myagentd.api.health import router as health_router
+from myagentd.api.middleware import RequestContextMiddleware
+from myagentd.api.problem import install_exception_handlers
+from myagentd.api.routers import auth as auth_routes
+from myagentd.api.routers import providers as provider_routes
+from myagentd.api.routers import runs as run_routes
+from myagentd.api.routers import system as system_routes
+from myagentd.core.container import AppContainer
+
+Role = Literal["operator", "admin"]
+
+ROLE_DESCRIPTIONS: dict[str, str] = {
+    "operator": "API operatore: chat, run, approvazioni, lettura catalogo (loopback o tailnet via proxy TLS).",
+    "admin": "API amministrativa: solo loopback, non proxata dalla tailnet (ADR-0012).",
+}
+
+
+def create_app(container: AppContainer, *, role: Role) -> FastAPI:
+    """Crea l'app FastAPI per il ruolo indicato (`operator` o `admin`)."""
+
+    settings = container.settings
+    app = FastAPI(
+        title=f"{settings.app_name} — API {role}",
+        version=settings.version,
+        description=ROLE_DESCRIPTIONS[role],
+        openapi_url=None,  # schema esposto solo da una route autenticata (fase auth)
+        docs_url=None,
+        redoc_url=None,
+    )
+    app.state.container = container
+    app.state.role = role
+    install_exception_handlers(app)
+    app.add_middleware(
+        RequestContextMiddleware,
+        role=role,
+        trusted_hosts=settings.trusted_hosts,
+        cors_allow_origins=settings.cors_allow_origins,
+        redactor=container.redactor,
+    )
+    app.include_router(health_router)
+    app.include_router(system_routes.router)
+    if settings.openapi_enabled:
+        app.include_router(system_routes.openapi_router)
+    # Route auth condivise (complete/claim/cancel/refresh/me/logout) su entrambi
+    # i listener; le route admin solo sul listener admin (404 sull'operatore).
+    app.include_router(auth_routes.router)
+    # Harness: progetti, run, approvazioni (entrambi i listener; auth richiesta).
+    app.include_router(run_routes.projects_router)
+    app.include_router(run_routes.runs_router)
+    # Catalogo modelli: lettura per entrambi i listener; CRUD provider/credenziali
+    # e refresh catalogo solo sul listener admin (404 sull'operatore, B-13).
+    app.include_router(provider_routes.catalog_router)
+    if role == "admin":
+        app.include_router(auth_routes.admin_router)
+        app.include_router(provider_routes.admin_router)
+    return app
+
+
+def create_operator_app(container: AppContainer) -> FastAPI:
+    return create_app(container, role="operator")
+
+
+def create_admin_app(container: AppContainer) -> FastAPI:
+    return create_app(container, role="admin")
+
+
+__all__ = ["Role", "create_admin_app", "create_app", "create_operator_app"]

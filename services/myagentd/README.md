@@ -1,0 +1,285 @@
+# myagentd — backend di mYagent
+
+> **Stato: Fase 4–5 in corso (quarta fetta).** Implementati: settings, percorsi
+> XDG, logging JSON redatto, Problem Details RFC 9457, schema SQLite/Alembic,
+> vault envelope (keyring/Argon2id + AES-256-GCM), i due listener con `/health`,
+> `/status` e `/openapi.json` autenticati, **auth B-04/B-13**, **provider B-05**
+> (adapter + fake, CRUD provider/credenziali, test/probe, catalogo modelli) e il
+> **primo nucleo del harness agentico**: progetti con root autorizzata, run
+> durevoli con step/eventi/checkpoint, tool registry (fs read/list/write,
+> shell.exec argv, git status/diff), policy engine allow/ask/deny, approvazioni
+> legate all'hash SHA-256 degli argomenti, loop agente con tool calling
+> (incluso tool calling negli adapter), Auto Prompting (piano prima del loop),
+> budget (iterazioni/tool call/tempo/token/costo), cancel/pause/resume/retry,
+> worker con recovery `interrupted`, trace.
+> **Mancano**: pool multi-chiave B-06 (ora selettore minimo), chat/SSE B-07
+> (conversazioni, `/events` SSE, stream), verifica automatica (verification resta
+> `unverified`), memoria/RAG completa, team e workflow, sandbox dei comandi
+> (R2 richiede sempre approvazione), tool di rete, API token/push/logs.
+> La dashboard demo non è ancora collegata a questo backend.
+
+Modulo Python del backend descritto in [`docs/02-architecture.md`](../../docs/02-architecture.md) §4 e
+[`docs/api/contract.md`](../../docs/api/contract.md). Il daemon è local-first: SQLite in WAL, segreti
+cifrati nel vault, due listener separati (ADR-0012).
+
+## Requisiti
+
+- Python 3.12+ (verificato su 3.14.10)
+- Rete disponibile al primo `pip install` (oppure usare un mirror/venv offline)
+
+## Sviluppo rapido
+
+```bash
+cd services/myagentd
+python3 -m venv .venv
+.venv/bin/python -m pip install -e ".[dev]"
+scripts/check.sh          # ruff + mypy + pytest
+```
+
+## Comandi
+
+```bash
+# avvio del daemon (listener operatore 127.0.0.1:8765, admin 127.0.0.1:8766)
+.venv/bin/myagentd serve
+
+# con passphrase del vault (headless, senza keyring):
+MYAGENTD_VAULT_PASSPHRASE='una passphrase lunga' .venv/bin/myagentd serve --vault-mode passphrase
+
+# segreto di bootstrap monouso del primo dispositivo (solo admin locale)
+.venv/bin/myagentd bootstrap-token
+
+# diagnostica senza segreti
+.venv/bin/myagentd doctor
+.venv/bin/myagentd version
+```
+
+Al primo avvio, se non esistono dispositivi, il servizio scrive il segreto di
+bootstrap in `$XDG_RUNTIME_DIR/myagentd/bootstrap.json` (0600, TTL 10 min); il
+desktop locale lo legge (o l'admin usa `myagentd bootstrap-token`) e chiama
+`POST /api/v1/auth/bootstrap` sul listener admin. Dopo il bootstrap il file
+viene rimosso; un riavvio con dispositivi esistenti non ne crea altri.
+
+Variabili più usate (prefisso `MYAGENTD_`): `OPERATOR_PORT`, `ADMIN_PORT`,
+`DATA_DIR`, `LOG_LEVEL`, `LOG_JSON`, `VAULT_MODE`, `VAULT_PASSPHRASE`,
+`TRUSTED_HOSTS` (JSON list), `CORS_ALLOW_ORIGINS` (JSON list), `DB_SYNCHRONOUS`.
+Vedi [`myagentd/core/settings.py`](myagentd/core/settings.py) per l'elenco completo.
+
+> La passphrase va preferita via file `--passphrase-file` (0600) o variabile
+> d'ambiente; non è mai un argomento da riga di comando.
+
+## Cosa fa la prima fetta
+
+| Area | Stato | Modulo |
+|---|---|---|
+| Settings tipizzate, percorsi XDG 0700/0600 | fatto | `myagentd/core/settings.py`, `paths.py` |
+| Logging JSON Lines redatto + trace_id | fatto | `myagentd/core/logging.py`, `redaction.py` |
+| Problem Details RFC 9457 + `trace_id` | fatto | `myagentd/core/errors.py`, `api/problem.py` |
+| Host/Origin allowlist, header sicurezza, CORS minimale | fatto | `myagentd/api/middleware.py` |
+| Due listener (operatore/admin) + `/api/v1/health` | fatto | `myagentd/api/app.py`, `serve.py`, `health.py` |
+| DB SQLite WAL + SQLAlchemy 2 + Alembic, schema iniziale | fatto | `myagentd/db/` |
+| Vault: envelope AES-256-GCM, KEK keyring/passphrase Argon2id, rotazione | fatto | `myagentd/secrets/` |
+| Auth B-04: bootstrap, pairing con conferma (start/complete/confirm/claim/cancel), refresh rotante con revoca famiglia su riuso, logout, `/auth/me`, dispositivi (lista/revoca) | fatto | `myagentd/auth/`, `api/routers/auth.py` |
+| B-05: adapter canonici (`openai_chat`, `openai_responses`, `openai_compatible`, `anthropic_messages`, `gemini`, `ollama`, `lmstudio`, `fake`), error mapping, SSRF base; CRUD provider/credenziali (secret write-only nel vault, masked/fingerprint, ETag/If-Match, rotazione, kill switch); test/probe con consenso; catalogo modelli | fatto | `myagentd/providers/`, `api/routers/providers.py`, `core/netguard.py` |
+| B-13 audience: route admin solo sul listener admin (404 sull'operatore); `/status`, `/openapi.json` autenticati | fatto | `api/app.py`, `api/deps.py`, `api/routers/system.py` |
+| Rate limit auth/pairing in memoria + `Retry-After`/`X-RateLimit-*` | fatto (per-processo) | `auth/rate_limit.py` |
+| Idempotenza pairing/refresh con risposta cifrata | fatto | `auth/idempotency.py`, `auth/identity.py` |
+| API token (AUTH-08), push-subscription, quota group CRUD + pool B-06, chat/SSE B-07 | **da fare** | fasi successive |
+| **Harness (A-01/A-02/A-04/A-05/A-06 parziali)**: progetti, run durevoli (step/eventi/checkpoint/budget), tool builtin (fs.list/fs.read/fs.write/shell.exec/git.status/git.diff), policy allow/ask/deny per clase di rischio e autonomia, approvazioni hash-bound con TTL, loop agente con tool calling, Auto Prompting (piano), cancel/pause/resume/retry, worker + recovery, trace, eventi persistiti | fatto (prima verticale) | `myagentd/tools/`, `policy/`, `runtime/`, `api/routers/runs.py` |
+| Pool B-06 (round-robin/least-used/sticky, lease, quota group, ledger), chat+SSE B-07, verifica automatica, memoria/RAG, team, workflow, sandbox, tool rete, API token/push/logs | **da fare** | fasi successive |
+
+## Harness: come funziona la prima verticale
+
+1. `POST /projects {name, root_path}` autorizza una root (directory assoluta
+   esistente; `GET /projects`, `GET /projects/{id}`; PATCH/DELETE non ancora).
+2. `POST /runs {kind:"agent", project_id, input:{task, model?, provider_id?,
+   auto_prompt?}, autonomy?, budget?, idempotency?}` → `202`; il run è `queued`
+   e il worker (thread in `myagentd serve`) lo esegue.
+3. Prompt di sistema = istruzioni native del progetto + `AGENTS.md`/`CLAUDE.md`
+   dalla root + elenco tool; messaggio utente = `input.task`.
+4. Loop: chiamata LLM con i tool (JSON Schema) → se il modello chiede tool, la
+   **policy** decide: `allow` → esegue e restituisce il risultato `role=tool`;
+   `ask` → crea `ApprovalRequest` (hash `sha256:<hex>` degli argomenti
+   canonicalizzati, TTL 600s) e il run va in `waiting_approval`; `deny` → errore
+   `policy_denied` al modello. Dopo la decisione: `approve` → esegue l'azione
+   approvata e prosegue; `deny`/`expired` → risultati d'errore per le chiamate
+   pendenti, run in `paused` (`approval_rejected`/`approval_expired`). `/resume`
+   riparte dal checkpoint: il modello riceve gli errori e può rielaborare.
+5. `auto_prompt=true` → primo step `plan` con piano sintetico in `runs.plan`
+   (`plan_version=1`), poi il loop.
+6. Budget: `max_iterations`, `max_tool_calls`, `max_seconds`, `max_tokens`,
+   `max_cost_usd` → `budget_exhausted` (retry = nuovo run con
+   `retry_of_run_id`). `max_concurrency`/`max_tokens_per_step` accettati ma non
+   ancora applicati.
+7. Tool builtin: `fs.list`/`fs.read` (R0), `fs.write` (R1), `shell.exec` (R2,
+   argv senza shell, cwd=root, env minimale, timeout, output troncato),
+   `git.status`/`git.diff` (R0). Root confinata: path assoluti/`..`/symlink
+   fuori root rifiutati. Output dei tool = contenuti non fidati
+   (`provenance=untrusted`).
+8. Policy per autonomia: R0 sempre allow; R1 allow in assisted/autonomous, ask
+   in manual; R2/R3/R4/R5/R6 → **sempre ask** in questa fase (sandbox e
+   allowlist non ancora attivi: R2 non è mai auto-concesso).
+9. `GET /runs/{id}` (stato, piano, budget, usage, counters, steps, result,
+   verification, error), `GET /runs/{id}/trace` (albero run → step/approval),
+   `GET /approvals` + `POST /approvals/{id}/decision {decision, expected_hash,
+   note?}` (hash errato → 409 `approval_hash_mismatch`; scaduta → 409
+   `approval_expired` e run `paused`; decisione idempotente).
+10. Eventi persistiti in `events`: `run.status`, `tool_call.start/end`,
+    `tool.result`, `approval.requested/resolved`, `usage.updated`,
+    `run.completed`, `run.error`. SSE `/events` non ancora esposto.
+
+Limiti dichiarati della verticale: selettore provider/credenziale minimo (primo
+provider abilitato per data di creazione, prima credenziale eleggibile per
+priorità: attiva, non in cooldown/quarantena/scaduta; niente round-robin,
+sticky, lease, quota group o ledger: B-06); esecuzione in un solo worker; i tool
+non sono ancora in sandbox; niente verifica automatica; `verification` resta
+`unverified`; `POST /runs/{id}/input`, `PATCH /runs/{id}/plan`, artifact, audit
+del run ed export non ancora; `team`/`workflow`/chat da messaggio non ancora;
+un run ripreso dopo crash/`interrupted` funziona via `/resume`; il worker
+marca i run `running` trovati all'avvio come `interrupted`.
+
+## Scelte e scostamenti dal contratto
+
+- **Listener**: entrambi su loopback per default; `operator_host`/`admin_host`
+  non loopback vengono rifiutati dalla validazione (l'accesso remoto passa da
+  Tailscale Serve / reverse proxy TLS davanti al listener operatore).
+- **Health**: esposto su entrambi i listener (`GET /api/v1/health`), minimale e
+  senza auth. `/status` e `/openapi.json` richiedono auth (contratto §2).
+- **OpenAPI**: `GET /api/v1/openapi.json` autenticato e attivo di default
+  (`openapi_enabled=true`); con `openapi_enabled=false` risponde 404. Lo schema
+  è generato da FastAPI per l'app del listener corrente: i path includono il
+  prefisso `/api/v1` e l'app admin elenca anche le route admin. Docs interattive
+  (`/docs`, `/redoc`) disabilitate.
+- **Route admin (B-13)**: `/auth/bootstrap`, `/auth/pairing/start`,
+  `/auth/pairings` (GET), `/auth/pairings/{id}/confirm`, `/devices*` sono
+  incluse solo nell'app admin: sul listener operatore rispondono `404 not_found`
+  anche con un token admin valido. `complete`, `claim`, `cancel`, `refresh`,
+  `me`, `logout` sono su entrambi i listener.
+- **Bootstrap**: file `runtime_dir/bootstrap.json` 0600, TTL
+  `bootstrap_ttl_seconds` (600s); solo peer loopback; solo se non esistono
+  dispositivi (altrimenti `409 conflict`); il file è rimosso dopo il successo.
+  Solo il dispositivo admin locale creato dal bootstrap ha scope
+  `read, write, approve, admin`; i dispositivi in pairing hanno
+  `read, write, approve`.
+- **Sessione admin "recente"**: le azioni admin richiedono `admin` e
+  `now - authenticated_at <= admin_recent_seconds` (1800s). `authenticated_at`
+  è l'istante della **prima autenticazione interattiva** della famiglia
+  (bootstrap, claim, `complete` senza conferma) ed è ereditato dalla rotazione
+  del refresh: un refresh automatico **non** rinnova la freschezza. Se non è
+  recente → `403 forbidden` con azione "rinnova..."; serve una nuova azione
+  interattiva locale (nuovo bootstrap/pairing). `GET /auth/me` espone
+  `session.interactive_recent` con la stessa semantica.
+  *Nota aperta*: dopo `admin_recent_seconds` non esiste ancora un endpoint di
+  ri-autenticazione locale per l'admin (bootstrap è one-shot); il lead valuterà
+  un flusso di step-up/ri-auth locale.
+- **Ultimo admin**: `DELETE /devices/{id}` (e alias `/revoke`) rifiuta con
+  `409 conflict` la revoca dell'ultimo dispositivo admin attivo; un dispositivo
+  non-admin o un admin quando ne esiste un altro resta revocabile. La CLI locale
+  resta la via di recupero.
+- **Pairing**: codice `XXXX-XXXX` (alfabeto senza ambiguità, 8 caratteri),
+  normalizzato (maiuscolo, senza trattini) e salvato solo come hash Argon2id;
+  `client_nonce` salvato come `sha256`. `complete` senza conferma →
+  `pending_confirmation` e token null; `confirm` crea il dispositivo; `claim`
+  emette i token solo dopo `confirmed`. `require_confirmation=false` (esplicito)
+  fa emettere i token già in `complete`. Codice errato o pairing sconosciuto →
+  `410 pairing_expired` (nessun oracolo); claim prima della conferma →
+  `409 pairing_not_confirmed`; pairing già in `pending_confirmation` →
+  `409 pairing_pending`; pairing completato/annullato → `409 conflict`.
+- **Idempotenza**: `Idempotency-Key` obbligatorio su `pairing/start`,
+  `pairing/complete`, `claim` (400 `validation_error` se manca; 1–200 caratteri
+  ASCII visibili); opzionale su `bootstrap`, `confirm`, `cancel`, `refresh`,
+  revoca dispositivo. Stessa chiave + stesso body → stessa risposta (status
+  inclusi); body diverso → `409 idempotency_conflict`. La risposta memorizzata
+  in `idempotency_keys.response_body` è **cifrata AES-256-GCM** con chiave
+  derivata da `data_dir/server_identity.key` (0600, AAD = scope+key): token e
+  codici non sono in chiaro nel DB. TTL `idempotency_ttl_seconds` (86400s).
+- **Fingerprint del server**: `sha256:<hex>` della chiave identità locale
+  (`data_dir/server_identity.key`); provvisorio finché non ci sarà il
+  certificato TLS da pinnare (contratto §12). `server_public_url` (default
+  `http://127.0.0.1:8765`) è l'URL inserito nel QR.
+- **Rate limit**: in memoria, per processo (non distribuibile in v1 a processo
+  singolo; si azzera al riavvio): `rate_limit_auth_per_minute` (60) per IP su
+  bootstrap/complete/claim/cancel/refresh, `rate_limit_pairing_start_per_minute`
+  (10) per dispositivo admin, `rate_limit_pairing_attempts` (10/min) per pairing
+  sui fallimenti di codice/nonce. 429 con `Retry-After` e `X-RateLimit-*`.
+  Gli header `X-RateLimit-*` sono presenti sulle risposte 429, non su tutte le
+  risposte di successo (da aggiungere se necessario al client).
+- **Audit**: azioni `auth.bootstrap`, `auth.pairing.started|completed|confirmed|
+  claimed|cancelled`, `auth.session.refreshed|refresh_reuse`, `auth.logout`,
+  `auth.device.revoked`; mai codici, nonce o token nei dettagli.
+- **API token (AUTH-08)**, push-subscription e `/logs` non sono in questa fetta.
+- **B-05 provider**: `kind` ammessi = enum OpenAPI + `fake` (solo con
+  `MYAGENTD_ENABLE_FAKE_PROVIDER=true`; nessuna rete, deterministico, per
+  test/CI; non è nell'enum del contratto — da decidere se aggiungerlo o tenerlo
+  fuori). Adapter reali: `complete`/`list_models` per tutti; streaming SSE
+  implementato solo per `openai_chat`-family (fallback non-streaming a un solo
+  delta per gli altri; `capabilities.streaming=false` per Anthropic/Gemini/
+  Responses). Tool calling/structured/vision: **non ancora** negli adapter
+  (`capabilities` fail-closed a false finché non verificate) — fa parte del
+  prossimo blocco harness. Error mapping: 402→`quota`, 403 con budget/billing→
+  `budget`, 429→`rate_limit` (+`Retry-After`), 401/403→`auth`, 400/404/405/409/
+  413/422→`invalid_request`, 5xx/529→`server`, timeout/rete; redirect non
+  seguiti (`3xx` → `unknown`). `test`/`probe` su adapter reali richiedono
+  `{"consent": true}` → altrimenti `403 policy_denied`; `fake` non richiede
+  consenso. Un test/probe negativo risponde 200 con `ok=false` e `error_class`
+  (non 502); l'errore di un probe aggiorna `state`/`cooldown` della credenziale
+  (auth/quota/budget → `quarantined`; rate_limit/server/timeout/network →
+  `cooldown` con `cooldown_until`) e `health` del provider (`healthy`/
+  `degraded`). `Provider.health` è un oggetto `{status, error_class, checked_at,
+  latency_ms}` con `error_class`/`checked_at`/`latency_ms` a `null` (non
+  persistiti); `capabilities_cache` = `{models, model_count, refreshed_at,
+  source}`. `Provider.default_model` aggiunto in DB (OpenAPI lo prevede).
+  Rotazione credenziale: nuova versione nel vault, la precedente resta
+  decifrabile finché non eliminata; nessuna verifica minima automatica della
+  nuova chiave prima di dismettere la vecchia (il probe è esplicito). Eliminare
+  una credenziale non controlla lease attivi (non esistono ancora: B-06).
+  Endpoint credenziali: `rpm_limit`/`tpm_limit`/`budget` in `limits`; `egress`
+  accetta stringa (→ `{"proxy": ...}`) o oggetto; `quota_group_id`/`quota_group`
+  alias devono coincidere e il gruppo deve esistere (CRUD gruppi in B-06).
+  Catalogo: `POST /models/refresh` solo admin; `GET /models` su entrambi i
+  listener (auth), filtri `provider_id`/`capability`/`q`, paginazione cursore.
+  `pricing_ref` popolato solo per il `fake` (`fake-pricing:<provider>:v1`); i
+  costi reali/ledger sono B-06/B-08. `Idempotency-Key` sulle POST provider/
+  credenziali (opzionale in OpenAPI) non è ancora gestita.
+- **Validazione**: gli errori di schema Pydantic/FastAPI ora rispondono
+  **400 `validation_error`** (allineato a `BadRequest` di OpenAPI) invece del
+  422 di default; gli errori di validazione manuale sono 400. `method_not_allowed`
+  per il 405.
+- **Vault**: se il keyring non è disponibile e non c'è passphrase, il vault
+  resta `locked` (fail-closed): `serve` parte, `/health` risponde, le future
+  operazioni sui segreti falliranno con un errore esplicito. Con passphrase
+  sbagliata `serve` termina con errore.
+- **Keyring**: se i metadati dicono `provider=keyring` e il keyring non è
+  disponibile, il vault resta `locked` anche se è fornita una passphrase
+  (il materiale è legato alla KEK nel keyring).
+- **Rotazione KEK**: i metadati mantengono più chiavi (`active_kek_id` + `keys`)
+  finché `finish_kek_rotation` non ritira la vecchia; un crash a metà rotazione
+  non perde dati.
+- **Device/sessioni**: lo schema `devices`/`device_sessions`/`pairing_requests`
+  è già presente; la logica auth/pairing arriva in B-04.
+- **404/405**: gestiti come Problem Details (`not_found`; `405` →
+  `method_not_allowed`, aggiunto dal lead al contratto).
+- **`X-Request-Id`**: un valore client valido (8–64 caratteri sicuri) viene
+  riusato come `trace_id`; altrimenti il server genera `tr_<uuid7>`.
+
+## Sicurezza
+
+- Nessun segreto in file di configurazione, log, eventi o risposte d'errore;
+  il vault non ha un endpoint "get raw key".
+- `vault.json` contiene solo id chiavi, salt/parametri KDF e valore di verifica
+  cifrato (0600, scrittura atomica).
+- Directory dati/config/runtime/log `0700`, DB e sidecar `0600`, log `0600`.
+- Redazione: segreti registrati nel `Redactor`, campi con nomi sensibili,
+  pattern Bearer/`sk-...` come difesa in profondità.
+- Limiti dichiarati: Python non azzera la memoria; la passphrase resta in RAM
+  del processo in modalità passphrase (serve per ruotare la KEK).
+
+## Test
+
+```bash
+.venv/bin/python -m pytest            # unit + integrazione (listener reali)
+.venv/bin/ruff check myagentd tests
+.venv/bin/mypy myagentd
+```
+
+I test usano directory temporanee (`tmp_path`) e mai segreti reali; i test
+`e2e` avviano un processo `myagentd serve` reale su porte libere.
