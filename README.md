@@ -12,10 +12,11 @@ use sono capacità/client collegati all'harness, non il prodotto.
 **Stato: Fase 1–3 completata, Fase 4 in corso.** `myagentd` ha un primo nucleo
 funzionante (settings, SQLite/Alembic, vault, auth/pairing, provider adapter,
 tool registry, policy, approvazioni, runtime agentico minimale, conversazioni,
-SSE, usage, Auto Prompting v2 con loop annidati e Plan Review) con test
-automatici. Il verifier è `model_self_review` (stessa famiglia del modello, non
-indipendente), i task del piano sono sequenziali e Plan Review non include
-ancora l'esplorazione read-only. Checkpoint/rewind del workspace in corso.
+SSE, usage, Auto Prompting v2 con loop annidati, Plan Review, checkpoint/rewind
+del workspace e subagenti read-only) con test automatici. Il verifier è
+`model_self_review` (stessa famiglia del modello, non indipendente), i task del
+piano sono sequenziali, Plan Review non include ancora l'esplorazione read-only,
+il rewind non annulla shell/rete/DB e i subagenti v1 sono sincroni/read-only.
 Guscio Tauri, app Android, packaging e collegamento reale delle schermate non
 sono ancora implementati.
 Dashboard, Impostazioni > Usage e Conversazione sono un'anteprima React reale
@@ -43,6 +44,12 @@ Non un altro chatbot. Un ambiente che combina, sotto policy e budget:
 - **Plan Review**: il piano iniziale si ferma prima di ogni task/tool; si può
   modificare con versione e approvare; le approvazioni dei tool restano
   separate. Ispirato a Cline Plan & Act, Aider e OpenCode.
+- **Checkpoint workspace e rewind**: snapshot ombra dei file, confronto,
+  ripristino esplicito e audit; il Git dell'utente resta intatto. Ispirato a
+  Claude Code, Cline e OpenCode; limiti dichiarati (non annulla shell/rete/DB).
+- **Subagenti isolati**: delega read-only a un run figlio con contesto separato,
+  budget aggregato e report; ispirata a Codex/OpenCode. Background/parallelo,
+  R2+ e team persistente arrivano dopo.
 - **Team di agenti governati**: coordinatore, task DAG, mailbox, contesti
   separati, budget e ownership dei file.
 - **Workflow durevoli**: YAML versionato e testabile, con checkpoint, retry,
@@ -68,6 +75,7 @@ Non un altro chatbot. Un ambiente che combina, sotto policy e budget:
 | Backend `myagentd` | [README backend](services/myagentd/README.md) |
 | Decisioni architetturali | [ADR](docs/adr/) |
 | Ricerca con fonti datate e analisi apicluster | [Ricerca](docs/research/README.md) |
+| Pattern dai competitor: Plan & Act, checkpoint, subagenti | [Adoption](docs/research/agent-feature-adoption.md) |
 
 **Obiettivo ultimo dichiarato (post-1.0):** computer use desktop — osservare lo
 schermo e usare mouse/tastiera con HUD, takeover umano, stop e conferma locale
@@ -159,7 +167,7 @@ repository; l'analisi e le raccomandazioni di riuso sono in
 | Logo provvisorio, design token, componenti React | Implementati |
 | Dashboard, Usage e Conversazione compilate con screenshot reali | Implementati (demo) |
 | Test frontend, typecheck, build | Eseguiti (13 test Vitest nella UI) |
-| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, pool multi-chiave, tool/policy/approvazioni, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati, Plan Review; 202 test |
+| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, pool multi-chiave, tool/policy/approvazioni, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only; 218 test |
 | Tauri, Android, packaging, release installabile | **Non implementati** |
 | CI/CD multi-piattaforma, firme, SBOM | Struttura iniziale; da completare |
 | Collegamento UI ↔ backend reale | **Non ancora**: le schermate usano fixture demo |

@@ -1,6 +1,6 @@
 # ADR-0017 — Plan Review: approvare il piano prima di eseguire
 
-- **Stato:** Accettato (Fase 5, 2026-12-20); implementazione in corso.
+- **Stato:** Accettato (Fase 5, 2026-12-20); implementato.
 - **Contesto:** Auto Prompting v2 genera un piano strutturato e poi lo esegue autonomamente. Cline separa Plan e Act (in Plan mode si legge/discute senza modificare), Aider distingue `/ask`/`/code`/`/architect`, OpenCode ha agenti `plan` e `build`. Per task costosi o rischiosi l'utente deve poter rivedere il piano prima che parta il primo tool. L'esecuzione di un piano approvato non deve però diventare un permesso per azioni R2+.
 - **Decisione:**
   - Introdurre `plan_review=true` (solo run agent, richiede `auto_prompt=true`): dopo il piano iniziale il run va in `paused` con `pause_reason=plan_review`, prima di ogni task o tool.

@@ -35,7 +35,7 @@ La ricerca competitiva descrive il mercato; qui si concentra su ciò che convien
 - Shadow store locale, mai commit nel Git dell'utente; snapshot prima/dopo i tool che modificano file; niente pretesa di annullare shell, rete, processi, database o effetti Git.
 - Ripristino **esplicito** con anteprima dei file coinvolti, avviso su modifiche esterne, audit e conferma; l'utente può scegliere codice, conversazione o entrambi.
 - Retention configurabile, limite di dimensione, file ignorati/oversize esclusi, directory sensibile (0600/0700), pulizia alla cancellazione del run/sessione. Nessuna promessa di backup o di sicurezza contro un repository ostile.
-- Questa fetta arriva **dopo Plan Review**. Fino ad allora non esporre pulsanti "Rewind" finti.
+- Questa fetta è stata implementata **dopo Plan Review**; resta CKPT-04 (rewind della conversazione) e l'anteprima UI collegata al backend.
 
 ## 4. Subagenti con contesto isolato
 
@@ -73,13 +73,13 @@ La ricerca competitiva descrive il mercato; qui si concentra su ciò che convien
 - **Promesse di "Plan mode"** senza esplorazione read-only o di "rewind" senza limiti dichiarati.
 - **Codice o testi** copiati dai progetti con licenza proprietaria o non compatibile. Cline è Apache-2.0, OpenCode MIT, Aider Apache-2.0, Codex CLI Apache-2.0; Claude Code è proprietario. Anche dove il codice è aperto, qui si riusano solo idee e interfacce.
 
-## 7. Ordine di adozione proposto
+## 7. Ordine di adozione (stato al 2026-12-20)
 
-1. **Plan Review** (in implementazione): `plan_review`, pausa `plan_review`, `PATCH /runs/{id}/plan`, `POST /runs/{id}/plan/approve`.
-2. **Workspace checkpoint + rewind**: shadow store, confronto, ripristino esplicito, limiti.
-3. **Streaming token-per-token**: colmare CHAT-02 con delta reali e stato di avanzamento.
-4. **Subagenti**: run figlio isolato, permessi sottoinsieme, budget, report.
-5. **Comandi personalizzati, hooks, team** nelle fasi già previste.
+1. **Plan Review** — implementato: `plan_review`, pausa `plan_review`, `PATCH /runs/{id}/plan`, `POST /runs/{id}/plan/approve`. Manca l'esplorazione read-only.
+2. **Workspace checkpoint + rewind** — implementato: shadow store content-addressed, conflitto, ripristino esplicito, limiti; resta CKPT-04 (conversazione) e la UI reale.
+3. **Subagenti read-only v1** — implementati: run figlio sincrono, R0, profondità 1, budget aggregato, report; restano background/parallelo, R2+ con approvazioni e override modello.
+4. **Streaming token-per-token** — aperto: CHAT-02 richiede delta reali e stato di avanzamento; oggi il runtime usa `complete()` e `message.delta` porta il testo finale.
+5. **Comandi personalizzati, hooks, team** — nelle fasi previste (Fase 6–7), con i vincoli di sicurezza già documentati.
 
 ## 8. Fonti (consultate 2026-12-20)
 

@@ -1,6 +1,6 @@
 # mYagent — Decision brief
 
-> **Data:** 20 dicembre 2026 · **Fase:** 4 in corso · **Stato:** documenti, anteprima UI demo e backend `myagentd` integrato e testato; Auto Prompting v2/loop annidati e Plan Review implementati; checkpoint/rewind in corso; desktop Tauri, Android e collegamento UI↔API non ancora.
+> **Data:** 20 dicembre 2026 · **Fase:** 4 in corso · **Stato:** documenti, anteprima UI demo e backend `myagentd` integrato e testato; Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind e subagenti read-only v1 implementati; desktop Tauri, Android e collegamento UI↔API non ancora.
 
 ## 1. Tesi di prodotto
 
@@ -81,14 +81,16 @@ cambiano le decisioni di progetto:
 
 - Repository Git mYagent su `main`, con `apicluster/` escluso dalla storia e
   dalle dipendenze.
-- `services/myagentd/` (commit `f524ccc`): backend con settings, SQLite/Alembic,
+- `services/myagentd/` (commit `d909277`): backend con settings, SQLite/Alembic,
   Problem Details, logging redatto, vault envelope, auth/pairing a due listener,
   step-up locale, provider adapter e CRUD credenziali, tool registry, policy,
   approvazioni, budget, worker, run agentici minimali, conversazioni/messaggi,
   SSE `/events`, usage summary/events, pool multi-chiave/quota group/lease,
   Auto Prompting v2 con loop round → task → tool, verifier `model_self_review`,
-  replan, Plan Review con piano modificabile e approvazione legata alla versione.
-  `./scripts/check.sh`: ruff, format, mypy e **202 pytest** verdi; fake provider
+  replan, Plan Review con piano modificabile e approvazione legata alla
+  versione, store ombra dei checkpoint e rewind esplicito con conflitto,
+  subagenti read-only sincroni con budget aggregato.
+  `./scripts/check.sh`: ruff, format, mypy e **218 pytest** verdi; fake provider
   deterministico.
 - `apicluster` è un proxy multi-router OpenAI/Anthropic maturo, MIT, con 1.414
   test raccolti, console web e un modello di pool di chiavi molto curato. È un
@@ -160,9 +162,11 @@ sui client, "compatibilità Claude Code totale". Vedi
 | Requisiti, architettura, sicurezza, API, design system, roadmap | Completata | [`docs/`](README.md) |
 | Logo e design token | Completati | [`apps/desktop/public/brand/mark.svg`](../apps/desktop/public/brand/mark.svg), [`docs/04-design-system.md`](04-design-system.md) |
 | Dashboard, Usage e Conversazione (anteprima) | Completate e compilate | [`apps/desktop`](../apps/desktop), screenshot [`01-dashboard-preview.png`](screenshots/01-dashboard-preview.png), [`02-settings-usage-preview.png`](screenshots/02-settings-usage-preview.png), [`03-conversation-preview.png`](screenshots/03-conversation-preview.png) |
-| Backend `myagentd` — primo nucleo | In corso, integrato e testato | [`services/myagentd`](../services/myagentd), commit `f524ccc`; 202 test |
+| Backend `myagentd` — primo nucleo | In corso, integrato e testato | [`services/myagentd`](../services/myagentd), commit `d909277`; 218 test |
 | Auto Prompting v2 + loop annidati | Implementati nel runtime (verifier modello) | `runtime/autoprompt.py`, test dedicati; task sequenziali, verifier non indipendente |
 | Plan Review | Implementato (senza esplorazione read-only) | `plan_review`, `PATCH /runs/{id}/plan`, `POST /runs/{id}/plan/approve`; 7 test dedicati |
+| Workspace checkpoint + rewind | Implementati (non annullano shell/rete/DB) | Store ombra, `GET /runs/{id}/checkpoints`, `POST /runs/{id}/rewind`; 9 test dedicati; esclusi `.env`/chiavi/oversize |
+| Subagenti read-only v1 | Implementati (sincroni, R0-only, profondità 1) | Tool `subagent`, run figlio con `parent_run_id`, budget aggregato; 7 test dedicati |
 | Tauri, Android, packaging, collegamento UI↔backend | **Non iniziati** | Fase 4–8; nessuna funzionalità finta |
 | Repository Git mYagent (main) | Fatto | `apicluster` escluso; storia e licenza separate |
 
@@ -174,10 +178,10 @@ modo isolato con provider finto e test e2e; non è ancora chiamato dalle scherma
 
 ## 7. Prossimi passi immediati
 
-1. Completare il backend: checkpoint/rewind del workspace (in corso), streaming
-   token (CHAT-02) e subagenti con contesto isolato; poi verifier con evidenze
-   reali, team e workflow. Pool multi-chiave, Auto Prompting v2/loop annidati e
-   Plan Review sono già nel runtime.
+1. Completare il backend: streaming token (CHAT-02) e verifier con evidenze
+   reali; poi team e workflow. Pool multi-chiave, Auto Prompting v2/loop
+   annidati, Plan Review, checkpoint/rewind e subagenti read-only v1 sono già
+   nel runtime.
 2. Generare i client TypeScript e Kotlin dal contratto e collegare Dashboard,
    Usage e Conversazione agli endpoint reali (inclusi auto_prompt,
    max_loop_rounds e plan_review), rimuovendo le fixture demo solo quando il flusso è

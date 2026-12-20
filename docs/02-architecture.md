@@ -436,6 +436,23 @@ proprie approvazioni e alla policy. I replan successivi di Auto Prompting sono
 automatici. In questa fetta non c'è ancora esplorazione read-only durante la
 pianificazione: è un limite dichiarato, non una capacità nascosta.
 
+**Workspace checkpoint (CKPT-01..03).** Oltre al checkpoint di run, il runtime
+salva snapshot content-addressed dei file del progetto in uno store ombra sotto
+`data_dir`: uno iniziale e uno dopo ogni tool che può scrivere. Lo store non è
+il Git dell'utente e non contiene file esclusi (VCS, dipendenze, `.env`, chiavi,
+symlink, file oltre i limiti). Il rewind è esplicito, consentito solo su run
+terminali e con conflitto rilevabile; non annulla shell/rete/DB/Git esterni.
+Vedi requisiti CKPT e
+[`docs/research/agent-feature-adoption.md`](research/agent-feature-adoption.md).
+
+**Subagenti (AGENT-16, ADR-0019).** Un run agent può chiamare il tool `subagent`
+per delegare un task a un run figlio (`kind=subagent`, `parent_run_id`) con
+contesto e messaggi propri. In v1 il figlio è read-only (solo tool R0), non può
+delegare, ha profondità 1 e massimo 3 figli per parent; il parent attende in modo
+sincrono. Il budget del parent somma il consumo dei figli, lo usage resta
+registrato per run e il report al parent è `untrusted`. Background/parallelo,
+R2+ con approvazioni e override modello sono fasi successive.
+
 ### 7.3 Contesto, memoria e compattazione
 
 - Budget di contesto per sezione: system/policy, istruzioni progetto, profilo

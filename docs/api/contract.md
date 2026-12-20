@@ -81,7 +81,8 @@ della porta admin.
   `reauth_token_invalid`,
   `approval_expired`, `approval_hash_mismatch`, `input_required`,
   `run_not_waiting_input`, `artifact_too_large`, `plan_version_conflict`,
-  `invalid_state`, `restore_failed`,
+  `invalid_state`, `restore_failed`, `checkpoint_conflict`,
+  `checkpoint_unavailable`,
   `credential_disabled`, `credential_quota_exhausted`, `provider_error`,
   `stream_already_started`, `budget_exhausted`, `policy_denied`,
   `plugin_permission_denied`, `extension_signature_invalid`,
@@ -290,6 +291,9 @@ Regole:
 | `POST /api/v1/runs/{run_id}/input` | Risponde a una domanda mentre il run è `waiting_input`: `{input_id, text}`; `409 run_not_waiting_input` se non applicabile. |
 | `PATCH /api/v1/runs/{run_id}/plan` | Modifica il piano in `planning`/`paused` con `If-Match` su `plan_version`; non consentito durante l'esecuzione di un'azione; incrementa la versione e produce audit/evento. |
 | `POST /api/v1/runs/{run_id}/plan/approve` | Approva il piano in `paused` con `pause_reason=plan_review`: body `{plan_version, note?}`; versione errata → `409 plan_version_conflict`; stato errato → `409 invalid_state`; riprende il run. Non sostituisce le approvazioni dei tool. |
+| `GET /api/v1/runs/{run_id}/checkpoints` | Checkpoint del workspace del run (solo metadati): iniziale e dopo i tool che modificano file; `404` se il run non esiste. |
+| `GET /api/v1/checkpoints/{checkpoint_id}` | Dettaglio del checkpoint (percorsi, sha256, dimensione, mode); nessun contenuto di file; scope workspace. |
+| `POST /api/v1/runs/{run_id}/rewind` | Ripristina il workspace a un checkpoint completo dello stesso run: body `{checkpoint_id, confirm: true, force?}`; solo run terminali (`409 invalid_state` altrimenti); conflitto su modifiche non attribuibili → `409 checkpoint_conflict` con `conflicting_files`, salvo `force=true`; checkpoint partial/failed → `409 checkpoint_unavailable`. Non cambia stato del run né conversazione. |
 | `POST /api/v1/runs/{run_id}/cancel` | Stop cooperativo con motivo; conserva trace e artefatti. |
 | `POST /api/v1/runs/{run_id}/retry` | Crea un **nuovo run** (`retry_of_run_id`) per run `failed`/`interrupted`/`budget_exhausted`; riusa i checkpoint e non duplica side effect confermati. |
 | `GET /api/v1/runs/{run_id}/trace` | Albero compattato di step/chiamate/approvazioni per UI e export. |
@@ -307,6 +311,9 @@ Un run ha: `id`, `kind`, `status`, `mode`, `autonomy`, `project_id`,
 `plan_version`, `verification` (`status: verified|unverified|failed`,
 `evidence[]`, `verifier`, `checked_at`), `created_at`, `started_at`,
 `finished_at`, `error?`, `trace_id`.
+
+`kind` è `chat|agent|team|workflow` per i run avviati dai client; `subagent` è
+riservato ai run figli creati dal tool `subagent` (7.1.4).
 
 Stati: `queued`, `planning`, `running`, `waiting_approval`, `waiting_input`,
 `paused`, `verifying`, `interrupted`, `completed`, `failed`, `cancelled`,
@@ -366,6 +373,59 @@ policy e alle proprie approvazioni. I replan successivi di Auto Prompting sono
 automatici. In questa fetta non c'è esplorazione read-only durante la
 pianificazione.
 
+### 7.1.3 Checkpoint del workspace e rewind
+
+Distinto dal checkpoint di run (resume/approvazioni). Ispirato a Cline
+shadow-Git, Claude Code checkpoints e OpenCode snapshots; non è un backup e non
+annulla shell, rete, processi, database o Git esterni (vedi
+[`research/agent-feature-adoption.md`](../research/agent-feature-adoption.md)).
+
+- Il runtime crea uno snapshot **iniziale** per i run agent con progetto e poi
+  uno **after_tool** dopo ogni tool che può modificare file (`fs.write`,
+  `fs.patch`, `shell.exec`), anche se fallisce. I tool R0 non generano snapshot.
+- Lo store ombra è locale, content-addressed (sha256), sotto `data_dir`,
+  0700/0600; nessun commit/stash nel Git del progetto. Scope: root progetto;
+  esclusi `.git`/VCS, dipendenze/cache comuni, `.env*`, `*.pem`, `*.key`,
+  symlink, file speciali, file oltre 2 MiB e limiti di numero/byte. Superare i
+  limiti produce `status=partial` con motivo; il ripristino di partial/failed è
+  rifiutato con `409 checkpoint_unavailable`.
+- `GET /runs/{run_id}/checkpoints` restituisce metadati e `GET /checkpoints/{id}`
+  il manifest (percorsi, sha256, size, mode), mai il contenuto.
+- `POST /runs/{run_id}/rewind` richiede `confirm=true` ed è consentito solo su
+  run terminali. Se lo stato attuale differisce dal target per modifiche non
+  attribuibili ai checkpoint → `409 checkpoint_conflict` (con
+  `conflicting_files` top-level), salvo `force=true`. Ripristina i file e
+  rimuove quelli creati dopo nello scope tracciato; restituisce
+  `restored_files`, `deleted_files`, `skipped_files`, `overwritten_files`.
+  Non cambia lo stato del run né la conversazione.
+- Retention: ultimi 50 checkpoint per run di default; GC dei blob non
+  referenziati. Con checkpoint disabilitati: lista vuota e rewind `404`.
+
+### 7.1.4 Subagenti read-only (v1)
+
+I run agent possono delegare a un **subagente** tramite il tool `subagent`
+(`risk_class=R0`), con `{task, profile?: "researcher"|"reviewer"|"explorer"}`
+e senza system prompt libero. Il figlio è un run con `kind="subagent"`,
+`parent_run_id`, `mode="agent"`, `autonomy="manual"`, contesto e messaggi
+propri; non vede la conversazione del parent. Nel v1 può usare solo tool R0
+(`fs.list`, `fs.read`, `git.status`, `git.diff`), non può delegare a sua volta
+e non ha approvazioni/checkpoint.
+
+La delega è **sincrona** (il parent attende), massimo 3 figli per parent.
+Il figlio eredita il target del parent; il budget del parent somma il proprio
+consumo e quello dei figli (`iterations`, `tool_calls`, token, costo), senza
+doppio conteggio nella usage summary (usage registrato sul run figlio). I
+contatori del parent restano i propri; `RunCounters.subagent_calls` conta i
+figli. Il risultato al parent è un tool result con
+`{child_run_id, status, summary, usage, counters}` e `provenance="untrusted"`.
+
+Eventi: `subagent.started/finished` con envelope `run_id` del parent e
+`child_run_id`; il figlio ha i propri `run.status`/`usage.updated`/step. Audit
+`subagent.started/finished`; nessun contenuto del task/summary nei log o negli
+eventi. Cancellazione/pausa del parent ferma il figlio al boundary successivo
+(la chiamata LLM in volo può completare). Non ci sono background/parallelo,
+override modello, ripresa del figlio o R2+ in questa fetta.
+
 ### 7.2 Eventi SSE
 
 **Endpoint unico:** `GET /api/v1/events` con `Authorization` e filtri
@@ -402,6 +462,10 @@ text/event-stream`.
 | `plan.task.finished` | `{run_id, round, task_id, status, summary?}` |
 | `loop.round.started` | `{run_id, round, max_rounds}` |
 | `loop.round.finished` | `{run_id, round, outcome:"verified"|"needs_work"|"budget"|"error", plan_version}` |
+| `checkpoint.created` | `{checkpoint_id, run_id, kind:"initial"|"after_tool", status, file_count, bytes}` |
+| `checkpoint.restored` | `{checkpoint_id, run_id, restored_count, deleted_count, skipped_count, overwritten_count}` |
+| `subagent.started` | `{parent_run_id, child_run_id, profile}`; envelope `run_id` = parent |
+| `subagent.finished` | `{parent_run_id, child_run_id, profile, status, iterations, tool_calls}`; envelope `run_id` = parent |
 | `run.completed` | `{status, summary, artifacts, usage}` |
 | `run.error` | `{code, message, retryable, trace_id}` |
 | `workflow.node.started` / `workflow.node.finished` | `{node_id, status}`; il workflow run è `run_id` dell'evento |

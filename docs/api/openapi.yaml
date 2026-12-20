@@ -236,6 +236,10 @@ x-event-data:
   plan.task.finished: '#/components/schemas/PlanTaskFinishedEventData'
   loop.round.started: '#/components/schemas/LoopRoundStartedEventData'
   loop.round.finished: '#/components/schemas/LoopRoundFinishedEventData'
+  checkpoint.created: '#/components/schemas/CheckpointCreatedEventData'
+  checkpoint.restored: '#/components/schemas/CheckpointRestoredEventData'
+  subagent.started: '#/components/schemas/SubagentStartedEventData'
+  subagent.finished: '#/components/schemas/SubagentFinishedEventData'
   message.delta: '#/components/schemas/MessageDeltaEventData'
   reasoning.delta: '#/components/schemas/MessageDeltaEventData'
   tool_call.start: '#/components/schemas/ToolCallStartEventData'
@@ -785,6 +789,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '502':
           $ref: '#/components/responses/ProviderError'
         default:
@@ -1139,7 +1145,6 @@ paths:
         locale, sessione interattiva recente). Risponde con il gruppo aggiornato.
       parameters:
         - $ref: '#/components/parameters/GroupId'
-        - $ref: '#/components/parameters/IdempotencyKeyOptional'
       requestBody:
         required: true
         content:
@@ -1155,7 +1160,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/QuotaGroup'
+                $ref: '#/components/schemas/QuotaGroupResetResult'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2019,6 +2024,93 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Run'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /runs/{run_id}/checkpoints:
+    get:
+      tags: [Runs, Checkpoints]
+      operationId: listWorkspaceCheckpoints
+      summary: Checkpoint del workspace del run
+      description: >-
+        Elenco ordinato dei checkpoint del workspace (iniziale e dopo i tool che
+        modificano file) per il run. Solo metadati: nessun contenuto di file,
+        nessun segreto. Richiede un run visibile nel workspace.
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: Checkpoint del workspace del run.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceCheckpointList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /checkpoints/{checkpoint_id}:
+    get:
+      tags: [Checkpoints]
+      operationId: getWorkspaceCheckpoint
+      summary: Dettaglio del checkpoint del workspace
+      description: >-
+        Metadati e manifest del checkpoint (percorsi, sha256, dimensione, mode).
+        Non restituisce il contenuto dei file; nessun segreto. Lo scope e' il
+        workspace, non il singolo run.
+      parameters:
+        - $ref: '#/components/parameters/CheckpointId'
+      responses:
+        '200':
+          description: Dettaglio del checkpoint.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceCheckpointDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /runs/{run_id}/rewind:
+    post:
+      tags: [Runs, Checkpoints]
+      operationId: rewindWorkspace
+      summary: Ripristina i file del workspace a un checkpoint
+      description: >-
+        Ripristino esplicito del workspace (non della conversazione) a un
+        checkpoint completo dello stesso run, consentito solo su run terminali.
+        Richiede `confirm=true`. Se lo stato attuale differisce dal checkpoint per
+        modifiche non attribuibili, risponde 409 `checkpoint_conflict` con
+        `conflicting_files`, salvo `force=true`. Non annulla shell, rete, processi,
+        database o Git; non e' un backup. Audit e evento `checkpoint.restored`.
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RewindRequest'
+      responses:
+        '200':
+          description: Ripristino completato.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RewindResult'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -5701,6 +5793,13 @@ components:
       description: ID del run (opaco, non segreto).
       schema:
         type: string
+    CheckpointId:
+      name: checkpoint_id
+      in: path
+      required: true
+      description: ID del checkpoint del workspace (opaco, non segreto).
+      schema:
+        type: string
     ApprovalId:
       name: approval_id
       in: path
@@ -6370,6 +6469,8 @@ components:
             - plugin_permission_denied
             - extension_signature_invalid
             - event_cursor_expired
+            - checkpoint_conflict
+            - checkpoint_unavailable
             - internal_error
         instance:
           type: string
@@ -6383,6 +6484,14 @@ components:
           default: []
           items:
             $ref: '#/components/schemas/ProblemError'
+        conflicting_files:
+          type: array
+          description: >-
+            Solo per `409 checkpoint_conflict`: percorsi relativi (rispetto alla
+            root progetto) modificati dopo il checkpoint; nessun contenuto o
+            segreto. Con `force=true` il ripristino procede.
+          items:
+            type: string
     ProblemError:
       type: object
       description: >-
@@ -6471,9 +6580,10 @@ components:
       type: string
       description: >-
         Tipo di run: `chat`/`agent` per i run avviati da un messaggio;
-        `agent`/`team`/`workflow` per `POST /runs`. Da confermare la relazione
+        `agent`/`team`/`workflow` per `POST /runs`; `subagent` solo per i run
+        figli creati internamente dal tool `subagent`. Da confermare la relazione
         esatta tra `kind` e `mode` per i run avviati da un messaggio.
-      enum: [chat, agent, team, workflow]
+      enum: [chat, agent, team, workflow, subagent]
     RunStartKind:
       type: string
       description: Tipo di run per `POST /runs` (i run non legati a un messaggio).
@@ -7844,7 +7954,10 @@ components:
           type: [integer, "null"]
           minimum: 0
         budget:
-          $ref: '#/components/schemas/CredentialBudget'
+          oneOf:
+            - $ref: '#/components/schemas/CredentialBudget'
+            - type: 'null'
+          description: Budget del gruppo; null se non impostato. La finestra effettiva è in `window`.
         window:
           $ref: '#/components/schemas/QuotaGroupWindow'
         reset_at:
@@ -7935,6 +8048,29 @@ components:
           type: boolean
           default: true
           description: Rimuove la quarantena delle credenziali del gruppo.
+    QuotaGroupResetResult:
+      allOf:
+        - $ref: '#/components/schemas/QuotaGroup'
+        - type: object
+          required: [reset]
+          properties:
+            reset:
+              type: object
+              description: Dettaglio dell'operazione di reset.
+              required: [reason, reset_counters, clear_quarantine, cleared_credentials, reset_at]
+              properties:
+                reason:
+                  type: string
+                reset_counters:
+                  type: boolean
+                clear_quarantine:
+                  type: boolean
+                cleared_credentials:
+                  type: integer
+                  minimum: 0
+                reset_at:
+                  type: string
+                  format: date-time
     QuotaGroupPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -8591,6 +8727,13 @@ components:
         approvals_pending:
           type: integer
           minimum: 0
+        subagent_calls:
+          type: integer
+          minimum: 0
+          description: >-
+            Numero di run figli creati da questo run; 0 per i figli. I contatori
+            `iterations`/`llm_calls` restano i propri: il budget del parent somma
+            anche il consumo dei figli.
     InputRequest:
       type: object
       description: >-
@@ -8739,6 +8882,161 @@ components:
           description: >-
             Testo finale deterministico o del modello. Con Auto Prompting v2 la
             sintesi include task, stato, verifica e feedback aperto.
+    WorkspaceCheckpointMeta:
+      type: object
+      description: >-
+        Metadati di un checkpoint del workspace (non del run). Nessun contenuto
+        di file, nessun segreto. Il checkpoint iniziale ha ordinal 1.
+      required: [id, run_id, project_id, kind, ordinal, status, file_count, bytes, created_at]
+      properties:
+        id:
+          type: string
+          description: ID del checkpoint (`ckpt_...`).
+        run_id:
+          type: string
+        project_id:
+          type: [string, "null"]
+        kind:
+          type: string
+          enum: [initial, after_tool]
+        ordinal:
+          type: integer
+          minimum: 1
+        step_id:
+          type: [string, "null"]
+        tool_call_id:
+          type: [string, "null"]
+        status:
+          type: string
+          enum: [complete, partial, failed]
+        file_count:
+          type: integer
+          minimum: 0
+        bytes:
+          type: integer
+          minimum: 0
+        label:
+          type: [string, "null"]
+        reason:
+          type: [string, "null"]
+          description: Motivo di partial/failed; null per complete.
+        previous_checkpoint_id:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+    WorkspaceCheckpointFile:
+      type: object
+      description: File nel manifest di un checkpoint; nessun contenuto.
+      required: [path, sha256, size, mode]
+      properties:
+        path:
+          type: string
+          description: Percorso relativo alla root del progetto.
+        sha256:
+          type: string
+        size:
+          type: integer
+          minimum: 0
+        mode:
+          type: integer
+          minimum: 0
+    WorkspaceCheckpointList:
+      type: object
+      description: Elenco dei checkpoint del workspace di un run.
+      required: [run_id, project_id, items]
+      properties:
+        run_id:
+          type: string
+        project_id:
+          type: [string, "null"]
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkspaceCheckpointMeta'
+    WorkspaceCheckpointDetail:
+      allOf:
+        - $ref: '#/components/schemas/WorkspaceCheckpointMeta'
+        - type: object
+          required: [files, excluded_count, excluded_paths, omitted, reasons]
+          properties:
+            files:
+              type: array
+              items:
+                $ref: '#/components/schemas/WorkspaceCheckpointFile'
+            excluded_count:
+              type: integer
+              minimum: 0
+            excluded_paths:
+              type: array
+              maxItems: 200
+              items:
+                type: string
+            omitted:
+              type: array
+              maxItems: 200
+              items:
+                type: string
+            reasons:
+              type: array
+              items:
+                type: string
+    RewindRequest:
+      type: object
+      description: >-
+        Richiesta di ripristino del workspace a un checkpoint. `confirm` e
+        booleano stretto: mancante o false → 400. `force=true` salta il conflitto
+        409 e sovrascrive le modifiche non attribuibili elencandole.
+      required: [checkpoint_id, confirm]
+      properties:
+        checkpoint_id:
+          type: string
+        confirm:
+          type: boolean
+          description: Deve essere true; obbligatorio per il ripristino esplicito.
+        force:
+          type: boolean
+          default: false
+          description: Procede nonostante modifiche successive non attribuibili; rischiose, va confermato.
+    RewindResult:
+      type: object
+      description: Esito del ripristino del workspace; non cambia lo stato del run.
+      required:
+        - checkpoint_id
+        - run_id
+        - restored_files
+        - deleted_files
+        - skipped_files
+        - overwritten_files
+        - completed_at
+      properties:
+        checkpoint_id:
+          type: string
+        run_id:
+          type: string
+        restored_files:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+        deleted_files:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+        skipped_files:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+        overwritten_files:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+        completed_at:
+          type: string
+          format: date-time
     Run:
       type: object
       description: |
@@ -9057,6 +9355,10 @@ components:
             - plan.task.finished
             - loop.round.started
             - loop.round.finished
+            - checkpoint.created
+            - checkpoint.restored
+            - subagent.started
+            - subagent.finished
             - message.delta
             - reasoning.delta
             - artifact.created
@@ -9495,6 +9797,82 @@ components:
         plan_version:
           type: integer
           minimum: 1
+    CheckpointCreatedEventData:
+      type: object
+      description: Payload di `checkpoint.created` (nessun contenuto o percorso di file).
+      required: [checkpoint_id, run_id, kind, status, file_count, bytes]
+      properties:
+        checkpoint_id:
+          type: string
+        run_id:
+          type: string
+        kind:
+          type: string
+          enum: [initial, after_tool]
+        status:
+          type: string
+          enum: [complete, partial, failed]
+        file_count:
+          type: integer
+          minimum: 0
+        bytes:
+          type: integer
+          minimum: 0
+    CheckpointRestoredEventData:
+      type: object
+      description: Payload di `checkpoint.restored` (solo conteggi).
+      required: [checkpoint_id, run_id, restored_count, deleted_count, skipped_count, overwritten_count]
+      properties:
+        checkpoint_id:
+          type: string
+        run_id:
+          type: string
+        restored_count:
+          type: integer
+          minimum: 0
+        deleted_count:
+          type: integer
+          minimum: 0
+        skipped_count:
+          type: integer
+          minimum: 0
+        overwritten_count:
+          type: integer
+          minimum: 0
+    SubagentStartedEventData:
+      type: object
+      description: >-
+        Payload di `subagent.started`; l'envelope ha `run_id` del parent. Il
+        figlio ha i propri eventi `run.*` con il proprio run_id.
+      required: [parent_run_id, child_run_id, profile]
+      properties:
+        parent_run_id:
+          type: string
+        child_run_id:
+          type: string
+        profile:
+          type: string
+          enum: [researcher, reviewer, explorer]
+    SubagentFinishedEventData:
+      type: object
+      description: Payload di `subagent.finished` (solo conteggi, nessun contenuto).
+      required: [parent_run_id, child_run_id, profile, status, iterations, tool_calls]
+      properties:
+        parent_run_id:
+          type: string
+        child_run_id:
+          type: string
+        profile:
+          type: string
+          enum: [researcher, reviewer, explorer]
+        status:
+          $ref: '#/components/schemas/RunStatus'
+        iterations:
+          type: integer
+          minimum: 0
+        tool_calls:
+          type: integer
+          minimum: 0
     StreamTicket:
       type: object
       description: Ticket monouso per aprire lo stream SSE via EventSource (query `ticket`).

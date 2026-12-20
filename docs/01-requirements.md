@@ -312,7 +312,7 @@ backup. Dettagli in [`research/agent-feature-adoption.md`](research/agent-featur
 
 | ID | Requisito | Pri | Fase | Criterio di accettazione |
 |---|---|---|---|---|
-| CKPT-01 | Snapshot del workspace prima/dopo i tool che modificano file, in uno store ombra separato dal Git dell'utente | S | 5 | File modificati recuperabili; Git del progetto non riceve commit; dimensione/retention limitate |
+| CKPT-01 | Snapshot del workspace all'avvio e dopo i tool che modificano file, in uno store ombra separato dal Git dell'utente | S | 5 | File modificati recuperabili; Git del progetto non riceve commit; dimensione/retention limitate |
 | CKPT-02 | Confronto e ripristino espliciti con anteprima, avviso su modifiche esterne e audit | S | 5 | Il ripristino richiede conferma; mostra i file coinvolti; non avviene in automatico; azione tracciata |
 | CKPT-03 | Limiti dichiarati e storage locale sensibile | S | 5 | Shell, rete, processi, DB e Git non sono annullati; file ignorati/oversize esclusi; directory 0600/0700; pulizia |
 | CKPT-04 | Rewind della conversazione separato dal ripristino codice | C | 5+ | Possibile scegliere codice, conversazione o entrambi; originale conservato; nessuna cancellazione definitiva silenziosa |

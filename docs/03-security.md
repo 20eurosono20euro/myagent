@@ -605,3 +605,49 @@ Vincoli di [ADR-0016](adr/0016-autoprompt-nested-loops.md) per il runtime con
   auto-approvamento di azioni sensibili.
 - Audit ed eventi registrano versione, attore e decisione; nessun segreto o
   contenuto di tool nel piano approvato.
+
+## 20. Checkpoint del workspace e rewind — vincoli di sicurezza (Fase 5)
+
+- **Store ombra, non Git dell'utente.** I contenuti stanno sotto `data_dir`,
+  con directory 0700 e blob/manifest 0600; nessun commit, stash o branch nel
+  repository del progetto. Lo store non è cifrato dal vault in questa fetta:
+  va trattato come dato locale sensibile e non copiato in backup/log.
+- **Segreti esclusi.** `.env`, `.env.*`, `*.pem`, `*.key`, symlink e file
+  speciali non vengono letti né salvati; i test verificano che nessun blob
+  contenga il segreto. Path non relativi, `..`, escape, symlink e directory
+  target vengono rifiutati o saltati in ripristino.
+- **Rewind esplicito.** Solo run terminali; `confirm=true` obbligatorio;
+  `force=true` è una scelta separata e registrata. Un conflitto con modifiche
+  non attribuibili restituisce 409 con i percorsi, senza sovrascrivere in
+  silenzio. Esterni, shell, rete, processi, DB e Git non sono annullati: la UI
+  e l'API devono dirlo.
+- **Budget e retention.** Lo snapshot non concede permessi e non elude policy,
+  budget o approvazioni. Oltre i limiti di file/byte il checkpoint è `partial`
+  o `failed` e non è ripristinabile; lo store non deve crescere senza limiti.
+  La rimozione dei checkpoint segue la retention per run e il GC dei blob non
+  referenziati.
+- **Osservabilità redatta.** Eventi e audit contengono solo ID, conteggi,
+  motivi e (nel dettaglio del checkpoint) percorsi relativi; mai contenuti o
+  segreti. Il log non include path o contenuti, solo conteggi/ID.
+- **Non è backup.** Cancellare un run/sessione o pulire lo store non è un
+  ripristino di sicurezza; backup e version control restano strumenti separati.
+
+## 21. Subagenti — vincoli di sicurezza (v1, Fase 5)
+
+- Un subagente è un run figlio con contesto separato: non vede i messaggi del
+  parent; riceve solo task, profilo, istruzioni di progetto e istruzioni
+  read-only. Il contenuto del task è trattato come non fidato.
+- In v1 il figlio può usare solo tool R0, non può delegare (profondità 1), non
+  eredita permessi/approvazioni del parent ed è massimo 3 per parent. R1+/shell
+  non sono delegabili finché non esisterà un modello di approvazioni per run
+  figli; non aggirare questa regola passando dal parent.
+- Il budget del parent include il consumo dei figli; il figlio non può spendere
+  oltre il residuo. Lo usage è registrato sul run figlio e non viene somato due
+  volte nelle summary; il parent non eredita usage dal figlio senza controlli.
+- Il report del figlio è `provenance=untrusted`; eventi e audit contengono ID,
+  profilo, stato e conteggi, non il testo del task o del report. Nessun segreto
+  viene passato al figlio.
+- Limiti v1: delega sincrona (il parent attende), niente background/parallelo,
+  niente override modello, niente ripresa del figlio; pausa/cancel del parent
+  fermano il figlio al boundary successivo, ma una chiamata LLM in volo può
+  completare.
