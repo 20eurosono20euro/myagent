@@ -18,6 +18,11 @@ vivono qui. Formato: contesto → decisione → conseguenze → alternative.
 | [0011](0011-license.md) | Apache-2.0 e policy dipendenze | Accettato |
 | [0012](0012-admin-listener.md) | Admin API su listener locale separato | Accettato |
 | [0013](0013-apicluster-reference.md) | apicluster come riferimento esterno, non dipendenza | Accettato |
+| [0014](0014-computer-use-late.md) | Computer use desktop dopo la 1.0, bridge DeskDive opzionale | Direzione accettata |
+| [0015](0015-harness-first.md) | mYagent è un agent harness, non un wrapper | Accettato |
+| [0015](0015-harness-first.md) | mYagent è un agent harness, non un wrapper | Accettato |
+| [0014](0014-computer-use-late.md) | Computer use desktop dopo la 1.0, bridge DeskDive opzionale | Direzione accettata |
+| [0015](0015-harness-first.md) | mYagent è un agent harness, non un wrapper | Accettato |
 
 ## Stato delle decisioni
 
@@ -28,10 +33,8 @@ vivono qui. Formato: contesto → decisione → conseguenze → alternative.
 
 ## Decisioni ancora da prendere (non bloccano Fase 3)
 
-- Strategia Git per il checkout locale `apicluster` (escluso, submodule o
-  estrazione di una libreria con attribuzione MIT).
-- Provider adapter nativo Gemini: implementazione nella Fase 4 o rinvio alla
-  Fase 5 (vedi backlog B-05).
+- Computer use desktop: bridge MCP verso DeskDive o toolset nativo, da decidere
+  con un nuovo ADR dopo un POC in Fase 11.
 - Se l'amministrazione remota in futuro userà step-up o OIDC.
 - Canale di firma/notifica delle release (GitHub Actions vs forge self-hosted).
 - Modalità di distribuzione Play/F-Droid e relativa policy di notifiche.

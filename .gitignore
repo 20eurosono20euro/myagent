@@ -30,6 +30,10 @@ data/
 # Local reference checkout: separate repository, not part of mYagent history
 /apicluster/
 
+# DSH project ledger memory (local tooling, not product source)
+/.dsh-ledger.json
+/MyAgent-ledger-memory/
+
 # Local design source provided by the user
 Untitled 1.odt
 

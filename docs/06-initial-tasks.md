@@ -187,6 +187,7 @@ ancora. T-03, T-04, T-06 e T-07 restano aperti.
 | `REM-01..07` | R-01, R-02, N-01, B-13 | Tailnet, auth app, pairing, diagnostica |
 | `OBS-01..06`, `ADM-01..05` | B-09, B-11, B-15, A-11, F-05, F-06 | Audit, usage, log, errori, settings, backup, profili |
 | `NFR-*` | T-08, Q-01..Q-06, F-08, test per fase | Sicurezza, portabilità, performance, accessibilità, SBOM |
+| `CUSE-01..09` | Fase 11 (roadmap), non iniziale | Computer use desktop, post-1.0; vedi ADR-0014 |
 
 La matrice completa requisito → task → test, con verifica automatica in CI, è
 un deliverable della Fase 4; questa tabella indica i proprietari primari e va

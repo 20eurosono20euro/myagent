@@ -22,6 +22,8 @@
 | Terminale integrato | Eseguire comandi con output visibile | Sessione backend, SSE/WebSocket, stessi permessi e sandbox della shell | M | Escape, processi orfani, output enorme | P1 | 6 |
 | Editor di file | Modificare file senza uscire dall'app | Editor web (CodeMirror/Monaco) + salvataggio via backend + diff/conferma | M | Editing remoto, conflitti, XSS | P1 | 6 |
 | Browser automation | Agire su siti, raccogliere dati | Playwright in sandbox, profilo effimero, allowlist, screenshot, approvazioni per azioni esterne | L | Login/cookie, azioni irreversibili, bot detection | P2 | 6–7 |
+| Computer use desktop | Osservare lo schermo e pilotare mouse/tastiera come un utente | Bridge MCP opzionale a [DeskDive v0.2.0](research/deskdive-v0.2.0.md) o toolset nativo con HUD, capture, gate distruttivo locale; solo sessione locale | XL | Screen data, input injection, Wayland/OS, aggiramento gate | P2 | 11 |
+| Voce bidirezionale per computer use | Dare comandi vocali durante una sessione locale | STT/TTS locali o provider con consenso; audio non persistente di default | L | Privacy microfono, costi, latenza | P2 | 11+ |
 | Esecuzione codice isolata | Provare script, analizzare dati | Container/bubblewrap/microVM, rete negata, limiti CPU/memoria/tempo | L | Sandbox escape; differenze OS | P1 | 6 |
 | RAG / knowledge base | Risposte su documenti di progetto con fonti | Chunking, embedding (locale dove possibile), indice separato, citazioni, refresh | L | Privacy embedding, qualità retrieval, memoria obsoleta | P1 | 6 |
 | Memoria per progetto | Preferenze, decisioni, fatti persistono | Memoria strutturata con provenienza, scope, FTS, embedding opzionale; UI controllo | M | Memory poisoning, dati sensibili, cancellazione | P0 (base) / P1 (semantica) | 5–6 |

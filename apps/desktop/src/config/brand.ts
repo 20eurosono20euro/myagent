@@ -6,7 +6,7 @@
 export const brand = {
   name: "mYagent",
   wordmark: "mYagent",
-  tagline: "Agent orchestration workspace",
+  tagline: "Open-source agent harness",
   versionLabel: "0.1.0-preview",
   logoUrl: "/brand/mark.svg",
   faviconUrl: "/brand/favicon.svg",

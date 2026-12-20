@@ -4,6 +4,11 @@
 > agenti, workflow, plugin/skill, provider multipli e più chiavi API, accessibile
 > da desktop e Android attraverso un unico backend.
 
+**mYagent è un agent harness open source**: possiede il ciclo agente, il contesto,
+i provider, i tool, le policy, le sessioni, la memoria, i subagenti, i workflow,
+i costi e l'audit. Il desktop, Android, i provider, MCP e i motori di computer
+use sono capacità/client collegati all'harness, non il prodotto.
+
 **Stato: Fase 1–3 — discovery, architettura e prima anteprima UI.** Il backend
 `myagentd`, il guscio Tauri e l'app Android non sono ancora implementati.
 Dashboard e Impostazioni > Usage sono un'anteprima React reale con **dati
@@ -49,6 +54,13 @@ Non un altro chatbot. Un ambiente che combina, sotto policy e budget:
 | Design mobile Android | [Specifica Android](docs/design/android.md) |
 | Decisioni architetturali | [ADR](docs/adr/) |
 | Ricerca con fonti datate e analisi apicluster | [Ricerca](docs/research/README.md) |
+
+**Obiettivo ultimo dichiarato (post-1.0):** computer use desktop — osservare lo
+schermo e usare mouse/tastiera con HUD, takeover umano, stop e conferma locale
+delle azioni distruttive. È la Fase 11, non entra in 0.1/1.0; l'analisi di
+[DeskDive v0.2.0](docs/research/deskdive-v0.2.0.md) e l'[ADR-0014](docs/adr/0014-computer-use-late.md)
+ne fissano confini e rischi. mYagent resta l'harness: DeskDive sarebbe solo un
+motore di cattura/input sostituibile.
 
 ## Anteprima UI
 

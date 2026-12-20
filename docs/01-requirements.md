@@ -8,11 +8,15 @@
 
 ## 1. Visione, utenti e principi
 
-mYagent è un ambiente di lavoro AI **local-first** che esegue agenti autonomi
-sotto il controllo dell'utente, con un backend persistente e client desktop e
-Android collegati allo stesso workspace. L'utente non deve scegliere tra potenza
-e controllo: potenza (tool, workflow, team, provider multipli) e controllo
-(permessi, budget, audit, approvazioni) sono lo stesso prodotto.
+mYagent è un **agent harness local-first** che esegue agenti autonomi sotto il
+controllo dell'utente, con un backend persistente e client desktop e Android
+collegati allo stesso workspace. L'harness possiede loop, contesto, provider,
+tool, policy, sessioni, memoria, subagenti, workflow, budget, audit ed eventi;
+modelli, MCP, skill, plugin, agenti esterni e motori di computer use sono
+capacità sostituibili sotto il suo controllo (ADR-0015). L'utente non deve
+scegliere tra potenza e controllo: potenza (tool, workflow, team, provider
+multipli) e controllo (permessi, budget, audit, approvazioni) sono lo stesso
+prodotto.
 
 **Utenti primari**
 
@@ -273,6 +277,29 @@ e controllo: potenza (tool, workflow, team, provider multipli) e controllo
 | ADM-04 | Controllo versione/configurazione con rollback | S | 6 | Diff e rollback testati |
 | ADM-05 | Gestione utenti/dispositivi (anche futura) | S | 8–9 | Revoca immediata; audit |
 
+### 2.15 Computer use desktop (`CUSE`) — obiettivo post-1.0
+
+Funzionalità di controllo del desktop fisico (cattura schermo, mouse, tastiera,
+HUD, stop) ispirata a DeskDive v0.2.0. È un **obiettivo esplicito ma ultimo**:
+non entra nell'MVP desktop, nella 0.1 o nella 1.0; richiede policy, approvazioni
+e una base multipiattaforma già stabili. Vedi
+[`docs/research/deskdive-v0.2.0.md`](research/deskdive-v0.2.0.md) e [ADR-0014](adr/0014-computer-use-late.md).
+
+| ID | Requisito | Pri | Fase | Criterio di accettazione |
+|---|---|---|---|---|
+| CUSE-01 | Cattura schermo multi-monitor, con HUD esclusa dai frame | S | 11 | Solo opt-in; R4 sensibile; screenshot cifrati/con retention, mai nei log; HUD pixel-identica esclusa dove supportata |
+| CUSE-02 | Controllo mouse/tastiera con envelope anti-stale, takeover fisico e stop immediato | S | 11 | Muovere mouse/tastiera riprende il controllo; Stop/double-Escape termina; input rilasciati; comandi obsoleti rifiutati |
+| CUSE-03 | Gate distruttivo locale non aggirabile da agente, MCP o client remoto | S | 11 | Un'azione distruttiva resta in attesa finché l'utente conferma fisicamente sul desktop; timeout annulla |
+| CUSE-04 | Esecuzione solo in sessione interattiva locale; nessun accesso da Android/remoto | S | 11 | Listener operatore e client remoti non possono invocare i tool; test di bypass |
+| CUSE-05 | Integrazione tramite bridge MCP opzionale a DeskDive con versione/commit pinnati | S | 11 | Processo separato, niente provider key condivise, nessuna dipendenza obbligatoria del core; bridge disattivabile |
+| CUSE-06 | Matrice piattaforma esplicita e testata | S | 11 | Linux X11/XWayland prima; limiti Wayland documentati; Windows/macOS solo dopo test reali; nessun claim non verificato |
+| CUSE-07 | Policy, audit, rate limit, allowlist applicazioni e scadenza sessione | S | 11 | Azioni registrate senza screenshot nei log; sessione non infinita; app non consentite rifiutate |
+| CUSE-08 | Voce bidirezionale opzionale | C | 11+ | Solo dopo testo/visione; microfono opt-in, nessun audio persistente senza consenso |
+| CUSE-09 | Licenza e attribuzione dell'eventuale componente esterno | S | 11 | Licenze MIT/Apache-2.0 verificate e NOTICE aggiornato; nessun codice copiato senza attribuzione |
+
+**Fuori dall'MVP:** CUSE-01..09 non bloccano 0.1/1.0. Un eventuale POC può essere
+eseguito dopo la Fase 10 con un ADR dedicato e un threat model aggiornato.
+
 ## 3. Requisiti non funzionali
 
 | Area | Requisito | Verifica |
@@ -311,6 +338,8 @@ e controllo: potenza (tool, workflow, team, provider multipli) e controllo
 - Garanzia di sandbox VM per codice arbitrario: la sandbox è un obiettivo di
   sicurezza per Fase 6, non una promessa della v1.
 - Agenti che comunicano liberamente senza coordinamento e limiti di costo.
+- **Computer use desktop** (cattura schermo, input fisico, HUD): obiettivo
+  post-1.0, Fase 11, non parte di MVP/0.1/1.0. Vedi CUSE-01..09.
 
 ## 5. Criteri di accettazione
 

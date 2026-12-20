@@ -5,10 +5,16 @@
 > [`technology-and-platforms.md`](research/technology-and-platforms.md),
 > [`providers-and-credentials.md`](research/providers-and-credentials.md),
 > [`extensibility-and-protocols.md`](research/extensibility-and-protocols.md),
-> [`apicluster-analysis.md`](research/apicluster-analysis.md).
+> [`apicluster-analysis.md`](research/apicluster-analysis.md),
+> [`deskdive-v0.2.0.md`](research/deskdive-v0.2.0.md).
 
 ## 1. Principi architetturali
 
+- **Harness-first (ADR-0015).** mYagent è l'**agent harness**: possiede loop,
+  contesto, provider, tool, policy, sessioni, memoria, subagenti, workflow,
+  budget, audit ed eventi. Modelli, MCP, skill, plugin, agenti/framework esterni
+  e motori di computer use sono capacità sostituibili sotto il controllo
+  dell'harness, non il nuovo cervello del prodotto.
 1. **Backend-first, client sottili.** `myagentd` è l'unico proprietario di dati,
    segreti, run, memoria e strumenti. Desktop e Android non eseguono il runtime
    agentico e non conservano API key dei provider.
@@ -667,5 +673,10 @@ e sono opzionali/notturni.
   `2026-07-28` e alle estensioni Beta va pianificato dopo l'MVP.
 - **Sandbox cross-OS**: primitive diverse; un'interfaccia comune non garantisce
   isolamento equivalente. I test devono essere per OS.
+- **Computer use desktop (Fase 11, post-1.0)**: possibile bridge MCP opzionale
+  verso [DeskDive v0.2.0](https://github.com/lymvista/DeskDive/tree/v0.2.0),
+  processo separato e solo sessione locale, con policy R4/R5 e doppio gate
+  distruttivo. Vedi [ADR-0014](adr/0014-computer-use-late.md) e
+  [`research/deskdive-v0.2.0.md`](research/deskdive-v0.2.0.md).
 
 Queste questioni sono backlog, non scuse per rimandare la sicurezza di base.

@@ -517,3 +517,37 @@ isolamento.
 | Tailscale/ACL mal configurate | Configurazione utente | Guida con ACL minime, auth app, audit; niente Funnel di default |
 
 La sicurezza è un requisito di ogni fase, non un documento da rileggere alla fine.
+
+## 17. Computer use desktop — requisiti di sicurezza (Fase 11, non implementato)
+
+Questa sezione registra i vincoli di sicurezza del futuro obiettivo
+[ADR-0014](adr/0014-computer-use-late.md); non descrive funzionalità presenti.
+
+- **Solo locale e presidiato.** La cattura schermo e l'invio di input sono
+  consentiti esclusivamente in una sessione interattiva locale avviata
+  dall'utente. Listener operatore, API token, client Android/desktop remoti e
+  agenti delegati non possono avviare, riprendere o influenzare una sessione di
+  computer use. Nessuna esecuzione in background senza presenza umana.
+- **Dati dello schermo = R4.** Gli screenshot possono contenere segreti, email,
+  password, token o dati di terzi. Sono opt-in per applicazione/finestra,
+  cifrati a riposo, con retention configurabile, esclusi da log, audit e memoria
+  non cifrata; l'HUD di controllo è esclusa dalla cattura.
+- **Input = R5.** Click, digitazione, drag, scorciatoie e azioni semantiche
+  richiedono policy mYagent e conferma locale. Le azioni distruttive devono
+  superare un gate indipendente non aggirabile da agente, MCP o client remoto;
+  un timeout annulla, non esegue.
+- **Takeover e stop.** Movimento fisico del mouse o qualunque tasto riprendono
+  il controllo e rilasciano gli input sintetici; doppio Escape/Stop termina la
+  sessione; lo stop è disponibile anche durante un'azione in corso.
+- **Bridge non fidato.** Il processo DeskDive è isolato, con versione/commit
+  pinnati, env minimo e nessuna provider key condivisa; i tool MCP sono
+  sottoposti a pinning, allowlist e audit. Una versione non supportata o un
+  fingerprint/versione inatteso disattivano il bridge.
+- **Limiti piattaforma dichiarati.** Solo Linux X11/XWayland è il primo target;
+  Wayland nativo è accettato solo per le capacità realmente disponibili (niente
+  input/HUD se il backend non li fornisce). Windows/macOS richiedono test reali
+  prima di essere dichiarati supportati.
+- **Test di uscita:** tentativi di conferma remota del gate, prompt injection
+  verso click distruttivi, riavvio con input premuti, screenshot contenenti
+  segreti, disconnessione durante un'azione, aggiornamento del bridge e
+  comportamento multi-monitor. Senza questi test la funzione non è rilasciabile.

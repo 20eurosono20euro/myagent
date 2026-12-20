@@ -34,6 +34,7 @@
 | 3 — Design UI/UX | **Prima schermata fatta** | logo, token, dashboard React, screenshot; altre schermate specificate |
 | 4 — MVP desktop/backend | **Da iniziare** | nessun codice backend/Tauri/Android |
 | 5–10 | **Pianificate** | sotto |
+| 11 — Computer use desktop | **Obiettivo ultimo, post-1.0** | [DeskDive v0.2.0](research/deskdive-v0.2.0.md); bridge MCP opzionale, solo sessione locale |
 
 Nessuna voce della Fase 4 è "parzialmente completata" solo perché esiste un
 documento: il codice non c'è.
@@ -197,7 +198,48 @@ manuali documentati. Funzionalità principali equivalenti a Fedora.
 **Stima Fase 10:** ~10–11 settimane-uomo. **Criticità:** non chiedere a QA di
 scoprire alla fine problemi di sicurezza o packaging già evitabili.
 
-### Fasi future (post-v1)
+### Fase 11 — Computer use desktop (obiettivo ultimo, post-1.0)
+
+**Obiettivo:** dare a mYagent la capacità **opzionale** di osservare il desktop
+fisico e usare mouse/tastiera, con HUD, takeover umano, stop immediato e conferma
+locale delle azioni distruttive. Riferimento operativo:
+[DeskDive v0.2.0](https://github.com/lymvista/DeskDive/tree/v0.2.0), analisi in
+[`research/deskdive-v0.2.0.md`](research/deskdive-v0.2.0.md).
+
+**Perché è l'ultimo obiettivo:** è la funzionalità con il rischio più alto
+(screenshot di dati sensibili, input injection, azioni irreversibili), dipende
+dal compositor/OS e richiede che auth, policy, approvazioni e multipiattaforma
+siano già stabili. Non è richiesta per 0.1 o 1.0.
+
+**Harness:** il loop decisionale, il contesto, i provider, la policy, le
+approvazioni e l'audit restano di mYagent. DeskDive (se scelto) fornisce solo
+cattura e attuazione come motore sostituibile, dietro i tool dell'harness.
+
+| Attività | Stima | Uscita |
+|---|---|---|
+| POC bridge MCP opzionale verso DeskDive, pin di versione/commit, processo separato | L (2–3 sett.) | `desktop_observe`/`desktop_act`/`session_*` visibili come tool con policy mYagent |
+| Policy R4/R5, solo sessione locale, divieto per listener operatore/Android, audit | L (3 sett.) | Nessun client remoto può iniziare o confermare azioni desktop |
+| Doppio gate: policy mYagent + gate locale distruttivo; stop, takeover, envelope anti-stale | M (2 sett.) | Test di bypass superati; conferma locale non aggirabile via MCP/agente |
+| UI: stato sessione, stop/ripresa, richiesta di conferma locale, log redatti | M (2 sett.) | Schermata collegata, nessuno screenshot in chiaro nei log |
+| Matrice Linux X11/XWayland, limiti Wayland, test Windows/macOS | M (2–3 sett.) | Limiti dichiarati; nessun claim oltre il testato |
+| Threat model, prompt injection, audit, pen test | M (2 sett.) | Report e remediation |
+
+**Stima Fase 11:** ~11–13 settimane-uomo, da rivedere dopo il POC e con la
+versione di DeskDive scelta. **Non è un impegno né una data.**
+
+**Criterio di uscita:** un utente può abilitare esplicitamente la funzione solo
+in una sessione locale; un agente può osservare e proporre azioni; le azioni
+distruttive restano bloccate finché l'utente non conferma fisicamente; Stop e
+takeover interrompono; Android e i client remoti non possono avviare né
+influenzare la sessione; nessun provider key/screenshot segreto finisce in log
+o memoria non cifrata; la matrice di supporto è pubblicata e onesta.
+
+**Non-obiettivi della Fase 11:** uso remoto non presidiato, automazione in
+background senza utente, conferma remota del gate distruttivo, controllo di
+Wayland nativo dove input/HUD non sono disponibili, promessa di parità
+Windows/macOS senza test reali.
+
+### Fasi future (oltre la Fase 11)
 
 - Multi-utente/OIDC/PostgreSQL.
 - Marketplace firmato di plugin e workflow.
@@ -206,6 +248,7 @@ scoprire alla fine problemi di sicurezza o packaging già evitabili.
 - Provider/plugin dei provider.
 - iOS (solo se richiesto).
 - Web app opzionale (backend già API-first, ma auth/browser e CSP diversi).
+- Voce bidirezionale per computer use (dopo CUSE-01..07).
 
 ## 4. Percorso critico e parallelizzazione
 
@@ -228,6 +271,9 @@ flowchart LR
   K --> L
   L --> M[Fase 10: release]
 ```
+
+La **Fase 11 — Computer use desktop** è volutamente fuori da questo percorso:
+parte solo dopo la 1.0 stabile e non è necessaria per il rilascio.
 
 - **Inizio immediato, in parallelo:** POC Tauri su Fedora + misura memoria/tempo
   di build; POC Python packaging; definizione OpenAPI minima; design/implementazione

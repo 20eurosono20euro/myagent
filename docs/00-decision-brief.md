@@ -4,11 +4,16 @@
 
 ## 1. Tesi di prodotto
 
-mYagent è un **ambiente di lavoro agentico local-first**, non un chatbot. Un backend
-autonomo (`myagentd`) possiede dati, credenziali, memoria, strumenti e l'esecuzione
-degli agenti; desktop e Android sono client sottili che si collegano allo stesso
-workspace. Il backend nasce su Fedora come servizio utente, ma il core è
-indipendente dal sistema operativo e il contratto API è unico per tutti i client.
+mYagent è un **agent harness local-first**, non un chatbot e non un wrapper attorno
+a un agente di terzi. L'harness possiede il ciclo plan → act → observe → verify,
+il contesto, i provider, i tool, le policy, le sessioni, la memoria, i subagenti,
+i workflow, i costi e l'audit. Un backend autonomo (`myagentd`) possiede dati,
+credenziali, memoria, strumenti e l'esecuzione degli agenti; desktop e Android
+sono client sottili che si collegano allo stesso workspace. I modelli, MCP,
+skill, plugin, agenti esterni e motori di computer use sono capacità sostituibili
+sotto il controllo dell'harness (ADR-0015). Il backend nasce su Fedora come
+servizio utente, ma il core è indipendente dal sistema operativo e il contratto
+API è unico per tutti i client.
 
 Il vantaggio non sta nel numero di funzionalità. Sta nella **combinazione
 governata** di quattro capacità che oggi sono spesso separate:
@@ -124,6 +129,12 @@ Dettagli: [`docs/research/apicluster-analysis.md`](research/apicluster-analysis.
 - Editor visuale dei workflow, webhook, marketplace firmato, A2A/ACP, sandbox VM
   per codice non fidato, multi-utente, provider extra, sincronizzazione tra più
   server.
+- **Computer use desktop (Fase 11, post-1.0)**: cattura schermo e controllo
+  mouse/tastiera con HUD, takeover umano, stop e conferma locale delle azioni
+  distruttive. Prima opzione: bridge MCP opzionale a
+  [DeskDive v0.2.0](https://github.com/lymvista/DeskDive/tree/v0.2.0), mai
+  esposto a client remoti. Analisi in
+  [`research/deskdive-v0.2.0.md`](research/deskdive-v0.2.0.md).
 
 Non obiettivi di v1: SaaS multi-tenant, esposizione pubblica, iOS, provider key
 sui client, "compatibilità Claude Code totale". Vedi
