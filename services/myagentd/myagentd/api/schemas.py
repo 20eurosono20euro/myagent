@@ -70,6 +70,41 @@ class RefreshRequest(BaseModel):
     refresh_token: str = Field(min_length=1, max_length=512)
 
 
+QuotaGroupWindow = Literal["minute", "hour", "day", "month"]
+
+
+class QuotaGroupCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=100)
+    window: QuotaGroupWindow
+    rpm_limit: int | None = Field(default=None, ge=0)
+    tpm_limit: int | None = Field(default=None, ge=0)
+    budget: BudgetInput | None = None
+    reset_at: datetime | None = None
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class QuotaGroupUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    rpm_limit: int | None = Field(default=None, ge=0)
+    tpm_limit: int | None = Field(default=None, ge=0)
+    budget: BudgetInput | None = None
+    window: QuotaGroupWindow | None = None
+    reset_at: datetime | None = None
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class QuotaGroupResetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=1, max_length=500)
+    reset_counters: bool = True
+    clear_quarantine: bool = True
+
+
 # =========================================================================
 # Conversazioni, messaggi (B-07)
 # =========================================================================

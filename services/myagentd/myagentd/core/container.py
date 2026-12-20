@@ -16,6 +16,7 @@ from myagentd.db.engine import Database
 from myagentd.db.migrate import upgrade_to_head
 from myagentd.db.repositories import WorkspaceRepository
 from myagentd.policy.engine import PolicyEngine
+from myagentd.pool.manager import CredentialPool
 from myagentd.providers.admin_service import ProviderAdminService
 from myagentd.providers.registry import build_registry
 from myagentd.runtime.conversations import ConversationService
@@ -38,6 +39,7 @@ class AppContainer:
     providers: ProviderAdminService
     runtime: RuntimeService
     chats: ConversationService
+    pool: CredentialPool
     started_at: float = field(default_factory=time.monotonic)
 
     @property
@@ -107,12 +109,14 @@ def build_container(
     )
 
     adapter_registry = build_registry(enable_fake=settings.enable_fake_provider)
+    credential_pool = CredentialPool(settings=settings, vault=active_vault, redactor=active_redactor)
     providers_service = ProviderAdminService(
         settings=settings,
         vault=active_vault,
         registry=adapter_registry,
         redactor=active_redactor,
         http_transport=http_transport,
+        pool=credential_pool,
     )
     runtime_engine = RunEngine(
         settings=settings,
@@ -123,6 +127,7 @@ def build_container(
         policy=PolicyEngine(),
         redactor=active_redactor,
         http_transport=http_transport,
+        pool=credential_pool,
     )
     runtime_service = RuntimeService(
         settings=settings, db=db, engine=runtime_engine, redactor=active_redactor
@@ -148,6 +153,7 @@ def build_container(
         providers=providers_service,
         runtime=runtime_service,
         chats=chats_service,
+        pool=credential_pool,
     )
 
 

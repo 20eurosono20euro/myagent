@@ -46,6 +46,7 @@ from myagentd.db.models import (
     UsageEvent,
 )
 from myagentd.db.repositories import AuditRepository, CredentialRepository
+from myagentd.pool.manager import WINDOW_SECONDS, CredentialPool, quota_group_consumption
 from myagentd.providers.adapters import (
     AdapterCall,
     FakeAdapter,
@@ -116,12 +117,14 @@ class ProviderAdminService:
         registry: AdapterRegistry,
         redactor: Redactor | None = None,
         http_transport: Any = None,
+        pool: CredentialPool | None = None,
     ) -> None:
         self.settings = settings
         self.vault = vault
         self.registry = registry
         self.redactor = redactor or default_redactor
         self.http_transport = http_transport  # iniettabile nei test (httpx.MockTransport)
+        self.pool = pool
 
     # =====================================================================
     # Helper
@@ -215,6 +218,19 @@ class ProviderAdminService:
         if provider is None or provider.workspace_id != actor.workspace_id:
             raise not_found("Provider")
         return provider
+
+    def _require_no_lease(self, credential: Credential) -> None:
+        """Blocca rotazione/eliminazione se un run in corso tiene un lease sulla credenziale."""
+
+        if self.pool is None:
+            return
+        lease = self.pool.active_lease(credential.id)
+        if lease is not None:
+            raise AppError(
+                "conflict",
+                detail="Credenziale in uso da un run in corso (lease attivo): riprova a richiesta completata.",
+                action="Attendi la fine del run o riprova dopo la scadenza del lease.",
+            )
 
     def _get_credential(self, session: Session, provider: Provider, credential_id: str) -> Credential:
         credential = session.get(Credential, credential_id)
@@ -798,6 +814,7 @@ class ProviderAdminService:
     ) -> dict[str, Any]:
         provider = self._get_provider(session, actor, provider_id)
         credential = self._get_credential(session, provider, credential_id)
+        self._require_no_lease(credential)
         if not secret:
             raise validation_error("`secret` obbligatorio (write-only).")
         masked = mask_secret(secret)
@@ -880,6 +897,7 @@ class ProviderAdminService:
         provider = self._get_provider(session, actor, provider_id)
         credential = self._get_credential(session, provider, credential_id)
         self.check_if_match(credential.version, if_match)
+        self._require_no_lease(credential)
         repo = CredentialSecretRepository(session, self.vault)
 
         def _delete_secrets() -> None:
@@ -1379,6 +1397,292 @@ class ProviderAdminService:
             },
         )
         return {"refreshed_at": iso_z(now), "providers": results}
+
+    # =====================================================================
+    # Quota group (B-06): CRUD, consumo, reset
+    # =====================================================================
+    @staticmethod
+    def _window_name(seconds: int) -> str:
+        for name, value in WINDOW_SECONDS.items():
+            if value == int(seconds):
+                return name
+        return "minute"
+
+    @staticmethod
+    def _quota_group_credential_ids(session: Session, group: QuotaGroup) -> list[str]:
+        direct = list(session.scalars(select(Credential.id).where(Credential.quota_group_id == group.id)))
+        via_provider = list(
+            session.scalars(
+                select(Credential.id)
+                .join(Provider, Provider.id == Credential.provider_id)
+                .where(Provider.quota_group_id == group.id)
+            )
+        )
+        return sorted(set(direct) | set(via_provider))
+
+    def _get_quota_group(self, session: Session, actor: AuthContext, group_id: str) -> QuotaGroup:
+        group = session.get(QuotaGroup, group_id)
+        if group is None or group.workspace_id != actor.workspace_id:
+            raise not_found("Quota group")
+        return group
+
+    def quota_group_view(self, session: Session, group: QuotaGroup) -> dict[str, Any]:
+        consumption = quota_group_consumption(session, group)
+        window = self._window_name(group.window_seconds)
+        budget_window = window if window in ("day", "month") else "total"
+        return {
+            "id": group.id,
+            "name": group.name,
+            "notes": group.notes,
+            "rpm_limit": group.rpm_limit,
+            "tpm_limit": group.tpm_limit,
+            "budget": (
+                {"max_cost_usd": decimal_str(group.budget_usd), "window": budget_window}
+                if group.budget_usd is not None
+                else None
+            ),
+            "window": window,
+            "reset_at": iso_z(group.reset_at) if group.reset_at else None,
+            "consumption": {
+                "rpm_used": consumption["rpm_used"],
+                "tpm_used": consumption["tpm_used"],
+                "cost_usd": decimal_str(consumption["cost_usd"]),
+                "window_started_at": iso_z(consumption["window_started_at"]),
+                "resets_at": iso_z(consumption["resets_at"]),
+                "estimated": consumption["estimated"],
+            },
+            "credential_ids": self._quota_group_credential_ids(session, group),
+            "created_at": iso_z(group.created_at),
+            "updated_at": iso_z(group.updated_at),
+            "etag": self.etag_for(group.version),
+        }
+
+    def _apply_quota_group_fields(
+        self, session: Session, *, actor: AuthContext, group: QuotaGroup, data: dict[str, Any]
+    ) -> None:
+        if "name" in data and data["name"] is not None:
+            name = str(data["name"]).strip()
+            if not name:
+                raise validation_error("`name` non può essere vuoto.")
+            duplicate = session.scalar(
+                select(QuotaGroup).where(
+                    QuotaGroup.workspace_id == actor.workspace_id,
+                    QuotaGroup.name == name,
+                    QuotaGroup.id != group.id,
+                )
+            )
+            if duplicate is not None:
+                raise AppError("conflict", detail=f"Esiste già un quota group chiamato {name!r}.")
+            group.name = name
+        if "window" in data and data["window"] is not None:
+            window = str(data["window"])
+            if window not in WINDOW_SECONDS:
+                raise validation_error("`window` deve essere minute|hour|day|month.")
+            group.window_seconds = WINDOW_SECONDS[window]
+        if "rpm_limit" in data:
+            group.rpm_limit = data["rpm_limit"]
+        if "tpm_limit" in data:
+            group.tpm_limit = data["tpm_limit"]
+        if "budget" in data:
+            budget = data["budget"]
+            if budget is None:
+                group.budget_usd = None
+            else:
+                group.budget_usd = to_decimal(budget.get("max_cost_usd"))
+        if "reset_at" in data:
+            value = data["reset_at"]
+            if isinstance(value, str):
+                value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if value is not None and value.tzinfo is None:
+                value = value.replace(tzinfo=UTC)
+            group.reset_at = value.astimezone(UTC) if value is not None else None
+        if "notes" in data:
+            notes = data["notes"]
+            group.notes = str(notes).strip()[:500] if isinstance(notes, str) and notes.strip() else None
+
+    def list_quota_groups(
+        self, session: Session, *, actor: AuthContext, limit: int | None, after: str | None
+    ) -> dict[str, Any]:
+        page_size = clamp_limit(limit)
+        stmt = select(QuotaGroup).where(QuotaGroup.workspace_id == actor.workspace_id)
+        if after:
+            cursor_at, cursor_id = decode_cursor(after)
+            stmt = stmt.where(
+                or_(
+                    QuotaGroup.created_at < cursor_at,
+                    and_(QuotaGroup.created_at == cursor_at, QuotaGroup.id < cursor_id),
+                )
+            )
+        stmt = stmt.order_by(QuotaGroup.created_at.desc(), QuotaGroup.id.desc()).limit(page_size + 1)
+        rows = list(session.scalars(stmt))
+        has_more = len(rows) > page_size
+        visible = rows[:page_size]
+        next_cursor = encode_cursor(visible[-1].created_at, visible[-1].id) if has_more and visible else None
+        return {
+            "items": [self.quota_group_view(session, group) for group in visible],
+            "next_cursor": next_cursor,
+        }
+
+    def get_quota_group(self, session: Session, *, actor: AuthContext, group_id: str) -> dict[str, Any]:
+        return self.quota_group_view(session, self._get_quota_group(session, actor, group_id))
+
+    def create_quota_group(
+        self, session: Session, *, actor: AuthContext, data: dict[str, Any]
+    ) -> dict[str, Any]:
+        name = str(data.get("name") or "").strip()
+        if not name:
+            raise validation_error("`name` obbligatorio.")
+        window = str(data.get("window") or "minute")
+        if window not in WINDOW_SECONDS:
+            raise validation_error("`window` deve essere minute|hour|day|month.")
+        duplicate = session.scalar(
+            select(QuotaGroup).where(QuotaGroup.workspace_id == actor.workspace_id, QuotaGroup.name == name)
+        )
+        if duplicate is not None:
+            raise AppError("conflict", detail=f"Esiste già un quota group chiamato {name!r}.")
+        budget = data.get("budget")
+        reset_at = data.get("reset_at")
+        if isinstance(reset_at, str):
+            reset_at = datetime.fromisoformat(reset_at.replace("Z", "+00:00"))
+        if reset_at is not None and reset_at.tzinfo is None:
+            reset_at = reset_at.replace(tzinfo=UTC)
+        group = QuotaGroup(
+            id=new_id("qg"),
+            workspace_id=actor.workspace_id,
+            name=name,
+            rpm_limit=data.get("rpm_limit"),
+            tpm_limit=data.get("tpm_limit"),
+            budget_usd=to_decimal(budget.get("max_cost_usd")) if isinstance(budget, dict) else None,
+            window_seconds=WINDOW_SECONDS[window],
+            reset_at=reset_at.astimezone(UTC) if reset_at is not None else None,
+            notes=(
+                str(data["notes"]).strip()[:500]
+                if isinstance(data.get("notes"), str) and data["notes"].strip()
+                else None
+            ),
+            version=1,
+        )
+        session.add(group)
+        session.flush()
+        self._audit(
+            session,
+            actor=actor,
+            action="quota_group.created",
+            target_type="quota_group",
+            target_id=group.id,
+            details={"name": group.name, "window": window},
+        )
+        return self.quota_group_view(session, group)
+
+    def update_quota_group(
+        self,
+        session: Session,
+        *,
+        actor: AuthContext,
+        group_id: str,
+        data: dict[str, Any],
+        if_match: str | None,
+    ) -> dict[str, Any]:
+        group = self._get_quota_group(session, actor, group_id)
+        self.check_if_match(group.version, if_match)
+        self._apply_quota_group_fields(session, actor=actor, group=group, data=data)
+        group.version += 1
+        session.flush()
+        self._audit(
+            session,
+            actor=actor,
+            action="quota_group.updated",
+            target_type="quota_group",
+            target_id=group.id,
+            details={"fields": sorted(data)},
+        )
+        return self.quota_group_view(session, group)
+
+    def delete_quota_group(
+        self, session: Session, *, actor: AuthContext, group_id: str, if_match: str | None
+    ) -> None:
+        group = self._get_quota_group(session, actor, group_id)
+        self.check_if_match(group.version, if_match)
+        linked = self._quota_group_credential_ids(session, group)
+        linked_providers = list(
+            session.scalars(
+                select(Provider.id).where(
+                    Provider.workspace_id == actor.workspace_id, Provider.quota_group_id == group.id
+                )
+            )
+        )
+        if linked or linked_providers:
+            raise AppError(
+                "conflict",
+                detail="Quota group ancora collegato a credenziali/provider: scollega prima di eliminarlo.",
+                action="Imposta quota_group_id=null su credenziali/provider collegati e riprova.",
+            )
+        name = group.name
+        session.delete(group)
+        session.flush()
+        self._audit(
+            session,
+            actor=actor,
+            action="quota_group.deleted",
+            target_type="quota_group",
+            target_id=group_id,
+            details={"name": name},
+        )
+
+    def reset_quota_group(
+        self,
+        session: Session,
+        *,
+        actor: AuthContext,
+        group_id: str,
+        reason: str,
+        reset_counters: bool,
+        clear_quarantine: bool,
+    ) -> dict[str, Any]:
+        group = self._get_quota_group(session, actor, group_id)
+        if not reason or not reason.strip():
+            raise validation_error("`reason` obbligatorio per il reset.")
+        now = utc_now()
+        cleared = 0
+        if clear_quarantine:
+            credential_ids = self._quota_group_credential_ids(session, group)
+            if credential_ids:
+                credentials = list(
+                    session.scalars(select(Credential).where(Credential.id.in_(credential_ids)))
+                )
+                for credential in credentials:
+                    if credential.state in ("quarantined", "cooldown"):
+                        credential.state = "active" if credential.enabled else "disabled"
+                        credential.cooldown_until = None
+                        credential.last_error_class = None
+                        cleared += 1
+        if reset_counters:
+            group.reset_at = now
+        group.version += 1
+        session.flush()
+        self._audit(
+            session,
+            actor=actor,
+            action="quota_group.reset",
+            target_type="quota_group",
+            target_id=group.id,
+            details={
+                "reason": reason.strip()[:500],
+                "reset_counters": reset_counters,
+                "clear_quarantine": clear_quarantine,
+                "cleared_credentials": cleared,
+                "reset_at": iso_z(group.reset_at) if group.reset_at else None,
+            },
+        )
+        view = self.quota_group_view(session, group)
+        view["reset"] = {
+            "reason": reason.strip()[:500],
+            "reset_counters": reset_counters,
+            "clear_quarantine": clear_quarantine,
+            "cleared_credentials": cleared,
+            "reset_at": iso_z(group.reset_at) if group.reset_at else None,
+        }
+        return view
 
 
 __all__ = ["AUTH_SCHEMES", "STRATEGIES", "ProviderAdminService"]

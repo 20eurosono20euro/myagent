@@ -123,6 +123,14 @@ class Settings(BaseSettings):
     # Usage (B-07)
     usage_default_window_hours: int = Field(default=24, ge=1, le=24 * 90)
 
+    # Pool multi-chiave / quota / lease (B-06)
+    pool_lease_ttl_seconds: float = Field(default=60.0, gt=0.1, le=3600.0)
+    pool_max_attempts: int = Field(default=3, ge=1, le=10)
+    pool_circuit_failures: int = Field(default=3, ge=1, le=20)
+    pool_circuit_cooldown_seconds: int = Field(default=60, ge=1, le=3600)
+    pool_rate_limit_cooldown_seconds: int = Field(default=30, ge=1, le=3600)
+    pool_default_cooldown_seconds: int = Field(default=30, ge=1, le=3600)
+
     # Runtime agentico / harness (A-01..A-06)
     worker_enabled: bool = True
     worker_poll_seconds: float = Field(default=0.1, gt=0.01, le=10.0)

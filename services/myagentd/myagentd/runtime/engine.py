@@ -31,7 +31,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -59,6 +59,7 @@ from myagentd.db.models import (
 )
 from myagentd.db.repositories import AuditRepository, EventRepository
 from myagentd.policy.engine import Decision, PolicyEngine, approval_hash, canonical_arguments
+from myagentd.pool.manager import FAILOVER_CLASSES, CredentialPool, PoolUnavailable
 from myagentd.providers.adapters import AdapterCall
 from myagentd.providers.registry import AdapterRegistry
 from myagentd.providers.types import (
@@ -77,8 +78,6 @@ from myagentd.runtime.autoprompt import (
     task_prompt,
     verifier_messages,
 )
-from myagentd.secrets.errors import VaultError
-from myagentd.secrets.repository import CredentialSecretRepository
 from myagentd.secrets.vault import Vault
 from myagentd.tools.registry import ToolContext, ToolRegistry
 
@@ -112,6 +111,7 @@ class _Target:
     credential: Credential
     secret: str
     model: str
+    lease_id: str = ""
 
 
 class RunEngine:
@@ -126,6 +126,7 @@ class RunEngine:
         policy: PolicyEngine,
         redactor: Redactor | None = None,
         http_transport: Any = None,
+        pool: CredentialPool | None = None,
     ) -> None:
         self.settings = settings
         self.db = db
@@ -135,6 +136,7 @@ class RunEngine:
         self.policy = policy
         self.redactor = redactor or default_redactor
         self.http_transport = http_transport
+        self.pool = pool
         self.log = get_logger("myagentd.runtime", redactor=self.redactor)
 
     # =====================================================================
@@ -215,90 +217,32 @@ class RunEngine:
         return step
 
     # =====================================================================
-    # Selezione provider/credenziale/modello (selettore minimo; il pool B-06
-    # sostituirà questa scelta con priority/round-robin/sticky/quota/lease).
+    # Selezione provider/credenziale/modello: delegata al pool B-06
+    # (priorità, round-robin/weighted/least-used/sticky, lease, cooldown,
+    # quarantena, quota group, budget).
     # =====================================================================
-    def _resolve_secret(self, session: Session, provider: Provider, credential: Credential) -> str:
-        repo = CredentialSecretRepository(session, self.vault)
+    def _select_target(self, session: Session, run: Run, *, excluded: set[str] | None = None) -> _Target:
+        if self.pool is None:
+            raise _RunFailure("provider_unavailable", "Pool delle credenziali non configurato nel runtime.")
         try:
-            return repo.reveal(
-                workspace_id=credential.workspace_id,
-                provider_id=provider.id,
-                credential_id=credential.id,
-            )
-        except VaultError as exc:
-            raise _RunFailure(
-                "vault_locked",
-                "Il vault dei segreti non è disponibile: impossibile usare la credenziale del provider.",
-                retryable=False,
-            ) from exc
-        except LookupError as exc:
-            raise _RunFailure(
-                "credential_missing", "La credenziale selezionata non ha un segreto nel vault."
-            ) from exc
-
-    def _credential_eligible(self, credential: Credential, now: datetime) -> bool:
-        if not credential.enabled or credential.state in ("disabled", "quarantined"):
-            return False
-        if credential.cooldown_until is not None and credential.cooldown_until > now:
-            return False
-        return not (credential.expires_at is not None and credential.expires_at <= now)
-
-    def _select_target(self, session: Session, run: Run) -> _Target:
-        now = utc_now()
-        wanted_provider = run.input.get("provider_id") if isinstance(run.input, Mapping) else None
-        if wanted_provider:
-            provider = session.get(Provider, str(wanted_provider))
-            providers = (
-                [provider] if provider is not None and provider.workspace_id == run.workspace_id else []
-            )
-        else:
-            providers = list(
-                session.scalars(
-                    select(Provider)
-                    .where(Provider.workspace_id == run.workspace_id, Provider.enabled.is_(True))
-                    .order_by(Provider.created_at.asc())
-                )
-            )
-        for provider in providers:
-            if provider is None or not provider.enabled:
-                continue
-            credentials = list(
-                session.scalars(
-                    select(Credential)
-                    .where(Credential.provider_id == provider.id, Credential.workspace_id == run.workspace_id)
-                    .order_by(Credential.priority.asc(), Credential.created_at.asc())
-                )
-            )
-            chosen = next((cred for cred in credentials if self._credential_eligible(cred, now)), None)
-            if chosen is None:
-                continue
-            requested_model = run.input.get("model") if isinstance(run.input, Mapping) else None
-            model = (
-                str(requested_model).strip()
-                if isinstance(requested_model, str) and requested_model.strip()
-                else None
-            )
-            if model is None:
-                model = provider.default_model
-            if model is None and provider.kind == "fake":
-                specs = (provider.adapter_options or {}).get("models")
-                first = (
-                    specs[0].get("id")
-                    if isinstance(specs, list) and specs and isinstance(specs[0], dict)
-                    else None
-                )
-                model = str(first) if first else "fake-chat"
-            if model is None:
-                raise _RunFailure(
-                    "model_required",
-                    "Nessun modello specificato: indica `input.model` o imposta `default_model` sul provider.",
-                )
-            secret = self._resolve_secret(session, provider, chosen)
-            return _Target(provider=provider, credential=chosen, secret=secret, model=model)
-        raise _RunFailure(
-            "provider_unavailable",
-            "Nessun provider abilitato con una credenziale utilizzabile (attiva e non in cooldown).",
+            chosen = self.pool.select_target(session, run, excluded=excluded)
+        except PoolUnavailable as exc:
+            reason = exc.reason
+            if reason.startswith("model_required"):
+                code = "model_required"
+            elif reason.startswith("vault_locked"):
+                code = "vault_locked"
+            elif reason.startswith("credential_missing"):
+                code = "credential_missing"
+            else:
+                code = "provider_unavailable"
+            raise _RunFailure(code, reason, retryable=False) from exc
+        return _Target(
+            provider=chosen.provider,
+            credential=chosen.credential,
+            secret=chosen.secret,
+            model=chosen.model,
+            lease_id=chosen.lease_id,
         )
 
     def _call_for(self, target: _Target) -> AdapterCall:
@@ -580,71 +524,191 @@ class RunEngine:
     # =====================================================================
     # Step LLM e piano
     # =====================================================================
+    def _complete_with_failover(
+        self,
+        session: Session,
+        run: Run,
+        *,
+        kind: str,
+        purpose: str,
+        round_no: int | None,
+        messages: list[dict[str, Any]],
+        tools: tuple[Any, ...],
+        checkpoint: dict[str, Any] | None,
+        limits: dict[str, Any] | None,
+    ) -> tuple[str, tuple[ToolCall, ...], RunStep, Any]:
+        """Chiama il modello con failover tra credenziali/provider (pre-stream).
+
+        Selezione dal pool → lease → chiamata; su errore della chiave/provider:
+        `record_failure` (cooldown/quarantena/circuit breaker), rilascio lease,
+        esclusione della credenziale e nuovo tentativo con la successiva, fino a
+        `pool_max_attempts`. `invalid_request`/`unknown` non fanno failover.
+        Ogni tentativo crea il proprio step; `iteration` conta i tentativi.
+        """
+
+        attempts = max(1, self.settings.pool_max_attempts)
+        excluded: set[str] = set()
+        last_error: ProviderError | None = None
+        for attempt in range(attempts):
+            if checkpoint is not None and limits is not None:
+                self._guard_budget(run, checkpoint, limits)
+            try:
+                target = self._select_target(session, run, excluded=excluded)
+            except _RunFailure:
+                if last_error is None:
+                    raise
+                break
+            adapter = self._adapter_for(target)
+            request = CompletionRequest(
+                model=target.model,
+                messages=tuple(self._to_chat(message) for message in messages),
+                tools=tools,
+                options={"purpose": purpose, "round": round_no or 1},
+            )
+            input_data: dict[str, Any] = {
+                "model": target.model,
+                "messages": len(messages),
+                "tools": [tool.name for tool in tools],
+                "attempt": attempt + 1,
+                "provider_id": target.provider.id,
+                "credential_id": target.credential.id,
+            }
+            if checkpoint is not None:
+                input_data.update({"purpose": purpose, "round": round_no or 1})
+            step = self._new_step(session, run, kind=kind, input_data=input_data)
+            # Rilascia il lock di scrittura durante la chiamata di rete.
+            session.commit()
+            # Budget ledger: prenotazione del costo stimato (se l'adapter sa stimarlo)
+            # durante la chiamata, rilasciata e riconciliata con l'usage reale dopo.
+            reserved = to_decimal(0)
+            group_id = target.credential.quota_group_id or target.provider.quota_group_id
+            estimate_fn = getattr(adapter, "estimate_cost", None)
+            if callable(estimate_fn) and self.pool is not None:
+                try:
+                    estimate = estimate_fn(self._call_for(target), request)
+                except Exception:
+                    estimate = None
+                if estimate is not None and to_decimal(estimate) > 0:
+                    reserved = to_decimal(estimate)
+                    self.pool.reserve_pending(
+                        credential_id=target.credential.id, group_id=group_id, amount=reserved
+                    )
+            try:
+                result = adapter.complete(self._call_for(target), request)
+            except ProviderError as exc:
+                if reserved > 0 and self.pool is not None:
+                    self.pool.release_pending(
+                        credential_id=target.credential.id, group_id=group_id, amount=reserved
+                    )
+                step.status = "failed"
+                step.output = {
+                    "error_class": exc.error_class.value,
+                    "message": self.redactor.redact_text(exc.message),
+                    "attempt": attempt + 1,
+                    "provider_id": target.provider.id,
+                    "credential_id": target.credential.id,
+                }
+                if checkpoint is not None:
+                    step.output.update({"purpose": purpose, "round": round_no or 1})
+                step.finished_at = utc_now()
+                if self.pool is not None:
+                    self.pool.record_failure(session, target.credential, exc)
+                    self.pool.release_lease(target.lease_id)
+                if checkpoint is not None:
+                    checkpoint["iteration"] = int(checkpoint.get("iteration") or 0) + 1
+                    run.checkpoint = copy.deepcopy(checkpoint)
+                session.flush()
+                excluded.add(target.credential.id)
+                last_error = exc
+                if exc.error_class not in FAILOVER_CLASSES:
+                    raise _RunFailure(
+                        "provider_error",
+                        exc.message,
+                        retryable=exc.retryable,
+                        error_class=exc.error_class.value,
+                    ) from exc
+                self.audit(
+                    session,
+                    workspace_id=run.workspace_id,
+                    actor_type="runtime",
+                    actor_id="runtime",
+                    action="run.failover",
+                    target_type="run",
+                    target_id=run.id,
+                    details={
+                        "attempt": attempt + 1,
+                        "error_class": exc.error_class.value,
+                        "provider_id": target.provider.id,
+                        "credential_id": target.credential.id,
+                    },
+                )
+                session.flush()
+                continue
+            if reserved > 0 and self.pool is not None:
+                self.pool.release_pending(
+                    credential_id=target.credential.id, group_id=group_id, amount=reserved
+                )
+            step.status = "completed"
+            step.output = {
+                "text": self.redactor.redact_text(result.text[:4000]),
+                "tool_calls": [{"id": call.id, "name": call.name} for call in result.tool_calls],
+                "usage": result.usage.to_dict(),
+                "model": result.model,
+                "attempt": attempt + 1,
+                "provider_id": target.provider.id,
+                "credential_id": target.credential.id,
+            }
+            if checkpoint is not None:
+                step.output.update({"purpose": purpose, "round": round_no or 1})
+            step.finished_at = utc_now()
+            if self.pool is not None:
+                self.pool.record_success(session, target.credential)
+                self.pool.release_lease(target.lease_id)
+            self._record_usage(
+                session,
+                run,
+                target,
+                result.usage,
+                cost=result.cost_usd,
+                step_id=step.id,
+                estimated=True,
+            )
+            if checkpoint is not None:
+                checkpoint["iteration"] = int(checkpoint.get("iteration") or 0) + 1
+                checkpoint["provider_id"] = target.provider.id
+                checkpoint["credential_id"] = target.credential.id
+                checkpoint["model"] = target.model
+                run.checkpoint = copy.deepcopy(checkpoint)
+            session.flush()
+            return result.text, result.tool_calls, step, result
+        assert last_error is not None
+        raise _RunFailure(
+            "provider_error",
+            last_error.message,
+            retryable=last_error.retryable,
+            error_class=last_error.error_class.value,
+        )
+
     def _llm_call(
         self,
         session: Session,
         run: Run,
-        target: _Target,
         messages: list[dict[str, Any]],
         *,
         tools: tuple[Any, ...],
+        checkpoint: dict[str, Any] | None = None,
     ) -> tuple[str, tuple[ToolCall, ...], RunStep, Any]:
-        adapter = self._adapter_for(target)
-        request = CompletionRequest(
-            model=target.model,
-            messages=tuple(self._to_chat(message) for message in messages),
-            tools=tools,
-        )
-        step = self._new_step(
+        return self._complete_with_failover(
             session,
             run,
             kind="llm",
-            input_data={
-                "model": target.model,
-                "messages": len(messages),
-                "tools": [tool.name for tool in tools],
-            },
+            purpose="task",
+            round_no=None,
+            messages=messages,
+            tools=tools,
+            checkpoint=checkpoint,
+            limits=None,
         )
-        # Rilascia il lock di scrittura durante la chiamata di rete: cancel/pause
-        # dall'API possono essere scritti mentre il modello risponde.
-        session.commit()
-        started = datetime.now(UTC)
-        try:
-            result = adapter.complete(self._call_for(target), request)
-        except ProviderError as exc:
-            step.status = "failed"
-            step.output = {
-                "error_class": exc.error_class.value,
-                "message": self.redactor.redact_text(exc.message),
-            }
-            step.finished_at = utc_now()
-            session.flush()
-            raise _RunFailure(
-                "provider_error",
-                exc.message,
-                retryable=exc.retryable,
-                error_class=exc.error_class.value,
-            ) from exc
-        step.status = "completed"
-        step.output = {
-            "text": self.redactor.redact_text(result.text[:4000]),
-            "tool_calls": [{"id": call.id, "name": call.name} for call in result.tool_calls],
-            "usage": result.usage.to_dict(),
-            "model": result.model,
-        }
-        step.finished_at = utc_now()
-        self._record_usage(
-            session,
-            run,
-            target,
-            result.usage,
-            cost=result.cost_usd,
-            step_id=step.id,
-            estimated=result.cost_usd is None,
-        )
-        _ = started
-        session.flush()
-        return result.text, result.tool_calls, step, result
 
     def _limits(self, run: Run) -> dict[str, Any]:
         budget = dict(run.budget or {})
@@ -693,7 +757,6 @@ class RunEngine:
         self,
         session: Session,
         run: Run,
-        target: _Target,
         checkpoint: dict[str, Any],
         messages: list[dict[str, Any]],
         *,
@@ -703,70 +766,19 @@ class RunEngine:
         limits: dict[str, Any],
         tools: tuple[Any, ...] = (),
     ) -> tuple[str, tuple[ToolCall, ...], RunStep, Any]:
-        """Una chiamata LLM del loop Auto Prompting (plan/task/verify); conta su max_iterations."""
+        """Una chiamata LLM del loop Auto Prompting (plan/task/verify) con failover."""
 
-        self._guard_budget(run, checkpoint, limits)
-        adapter = self._adapter_for(target)
-        request = CompletionRequest(
-            model=target.model,
-            messages=tuple(self._to_chat(message) for message in messages),
-            tools=tools,
-            options={"purpose": purpose, "round": round_no},
-        )
-        step = self._new_step(
+        return self._complete_with_failover(
             session,
             run,
             kind=kind,
-            input_data={
-                "model": target.model,
-                "messages": len(messages),
-                "tools": [tool.name for tool in tools],
-                "purpose": purpose,
-                "round": round_no,
-            },
+            purpose=purpose,
+            round_no=round_no,
+            messages=messages,
+            tools=tools,
+            checkpoint=checkpoint,
+            limits=limits,
         )
-        session.commit()
-        try:
-            result = adapter.complete(self._call_for(target), request)
-        except ProviderError as exc:
-            step.status = "failed"
-            step.output = {
-                "error_class": exc.error_class.value,
-                "message": self.redactor.redact_text(exc.message),
-                "purpose": purpose,
-                "round": round_no,
-            }
-            step.finished_at = utc_now()
-            session.flush()
-            raise _RunFailure(
-                "provider_error", exc.message, retryable=exc.retryable, error_class=exc.error_class.value
-            ) from exc
-        step.status = "completed"
-        step.output = {
-            "text": self.redactor.redact_text(result.text[:4000]),
-            "tool_calls": [{"id": call.id, "name": call.name} for call in result.tool_calls],
-            "usage": result.usage.to_dict(),
-            "model": result.model,
-            "purpose": purpose,
-            "round": round_no,
-        }
-        step.finished_at = utc_now()
-        self._record_usage(
-            session,
-            run,
-            target,
-            result.usage,
-            cost=result.cost_usd,
-            step_id=step.id,
-            estimated=True,
-        )
-        checkpoint["iteration"] = int(checkpoint.get("iteration") or 0) + 1
-        checkpoint["provider_id"] = target.provider.id
-        checkpoint["credential_id"] = target.credential.id
-        checkpoint["model"] = target.model
-        run.checkpoint = copy.deepcopy(checkpoint)
-        session.flush()
-        return result.text, result.tool_calls, step, result
 
     # =====================================================================
     # Tool: esecuzione e gestione approvazioni
@@ -1209,7 +1221,6 @@ class RunEngine:
         session: Session,
         run: Run,
         checkpoint: dict[str, Any],
-        target: _Target,
         project: Project | None,
         root: Path,
         limits: dict[str, Any],
@@ -1254,7 +1265,6 @@ class RunEngine:
                     text, _tc, _step, _res = self._auto_llm(
                         session,
                         run,
-                        target,
                         checkpoint,
                         [
                             {"role": "system", "content": PLAN_SYSTEM_PROMPT},
@@ -1387,7 +1397,6 @@ class RunEngine:
                         text, tool_calls, _step, _res = self._auto_llm(
                             session,
                             run,
-                            target,
                             checkpoint,
                             messages,
                             kind="llm",
@@ -1521,7 +1530,6 @@ class RunEngine:
                     vtext, _vtc, _vstep, _vres = self._auto_llm(
                         session,
                         run,
-                        target,
                         checkpoint,
                         verify_messages,
                         kind="verify",
@@ -1641,7 +1649,7 @@ class RunEngine:
                 run,
                 status="complete",
                 text=final_text,
-                model=target.model,
+                model=str(checkpoint.get("model") or ""),
                 usage=dict(run.usage or {}),
             )
             assistant_message_id = (
@@ -1765,7 +1773,6 @@ class RunEngine:
         auto_prompt = bool(run.input.get("auto_prompt")) if isinstance(run.input, Mapping) else False
         first = not checkpoint.get("started") and not checkpoint.get("messages")
         if first:
-            target = self._select_target(session, run)
             instructions = self._load_instructions(project)
             task = str(run.input.get("task") or "") if isinstance(run.input, Mapping) else ""
             system = self._build_system_prompt(run, project, instructions)
@@ -1777,9 +1784,9 @@ class RunEngine:
                 "iteration": 0,
                 "tool_calls_used": 0,
                 "pending": None,
-                "provider_id": target.provider.id,
-                "credential_id": target.credential.id,
-                "model": target.model,
+                "provider_id": None,
+                "credential_id": None,
+                "model": run.input.get("model") if isinstance(run.input, Mapping) else None,
                 "auto_prompt": auto_prompt,
                 "loop_rounds": 1,
                 "replans": 0,
@@ -1806,21 +1813,9 @@ class RunEngine:
             )
             session.flush()
         else:
-            # Ripristino: provider/credenziale/modello dal checkpoint
-            provider = session.get(Provider, str(checkpoint.get("provider_id")))
-            credential = session.get(Credential, str(checkpoint.get("credential_id")))
-            if provider is None or credential is None:
-                raise _RunFailure(
-                    "provider_unavailable", "Provider o credenziale del checkpoint non più disponibili."
-                )
-            target = _Target(
-                provider=provider,
-                credential=credential,
-                secret=self._resolve_secret(session, provider, credential),
-                model=str(checkpoint.get("model") or provider.default_model or ""),
-            )
-            if not target.model:
-                raise _RunFailure("model_required", "Modello mancante nel checkpoint.")
+            # Resume: la selezione provider/credenziale avviene a ogni chiamata nel
+            # pool (può essere cambiata la disponibilità della chiave da quando il
+            # run è stato messo in pausa); qui si ripristina solo lo stato del run.
             if run.status != "running":
                 self._set_status(session, run, "running", reason="resume")
             run.pause_reason = None
@@ -1831,7 +1826,7 @@ class RunEngine:
         # Auto Prompting v2: loop annidato round → task → tool (incluso resume da
         # approvazione/pausa; il pending è gestito lì dentro).
         if auto_prompt:
-            self._execute_auto_prompt(session, run, checkpoint, target, project, root, self._limits(run))
+            self._execute_auto_prompt(session, run, checkpoint, project, root, self._limits(run))
             return
         # 1) Pending da prima (resume da approvazione o pausa)
         if checkpoint.get("pending"):
@@ -1875,9 +1870,9 @@ class RunEngine:
                     status="budget_exhausted",
                 )
             tools = tuple(self.tools.model_tools()) if run.mode != "chat" else ()
-            text, tool_calls, _step, _result = self._llm_call(session, run, target, messages, tools=tools)
-            iteration += 1
-            checkpoint["iteration"] = iteration
+            text, tool_calls, _step, _result = self._llm_call(
+                session, run, messages, tools=tools, checkpoint=checkpoint
+            )
             assistant = {
                 "role": "assistant",
                 "content": text,
@@ -1895,7 +1890,7 @@ class RunEngine:
                     run,
                     status="complete",
                     text=text,
-                    model=target.model,
+                    model=str(checkpoint.get("model") or ""),
                     usage=dict(run.usage or {}),
                 )
                 assistant_message_id = (

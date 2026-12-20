@@ -10,7 +10,11 @@
 > Prompting, budget, trace, worker) e **B-07**: conversazioni/messaggi chat e
 > agent, ricerca FTS5, SSE `GET /events` con `id: <seq>`/`Last-Event-ID`/`after`,
 > ticket monouso `POST /events/ticket`, `GET /usage/events|summary`.
-> **Mancano**: pool multi-chiave B-06 (selettore minimo), streaming token-per-token
+> **B-06 fatto**: pool multi-chiave (priorità, round-robin, weighted, least-used,
+> sticky), lease, cooldown/quarantena/circuit breaker, failover pre-stream tra
+> credenziali/provider, quota group CRUD + reset, budget ledger (prenotazione
+> stimata dove l'adapter sa stimarla).
+> **Mancano**: streaming token-per-token
 > del modello (oggi `message.delta` porta il testo finale completo), verifica
 > automatica (`verification` resta `unverified`), memoria/RAG completa, team,
 > workflow, sandbox (R2 sempre ask), tool di rete, API token/push/logs,
@@ -80,6 +84,7 @@ Vedi [`myagentd/core/settings.py`](myagentd/core/settings.py) per l'elenco compl
 | Step-up admin locale: `myagentd admin-token` (file runtime `admin-token.json` 0600, monouso, TTL 120s) + `POST /auth/step-up` (admin listener; 403 `reauth_token_invalid` uniforme) | fatto | `auth/service.py`, `cli/main.py`, `api/routers/auth.py` |
 | B-07: conversazioni (`/conversations*`), messaggi (`/conversations/{id}/messages`, chat/agent, `client_message_id` + `Idempotency-Key`), FTS5, SSE `/events` + ticket, usage (`/usage/events|summary`) | fatto | `runtime/conversations.py`, `core/fts.py`, `api/routers/chat.py` |
 | Auto Prompting v2: loop annidati round → task → tool, piano JSON strutturato, verifier `model_self_review`, replan, `max_loop_rounds`, eventi plan/loop/verification, checkpoint per round/task | fatto | `runtime/autoprompt.py`, `runtime/engine.py` |
+| B-06: pool multi-chiave (strategie, lease, cooldown/circuit breaker, failover pre-stream), quota group CRUD+reset, budget ledger | fatto | `pool/manager.py`, `runtime/engine.py`, `providers/admin_service.py`, `api/routers/providers.py` |
 | B-05: adapter canonici (`openai_chat`, `openai_responses`, `openai_compatible`, `anthropic_messages`, `gemini`, `ollama`, `lmstudio`, `fake`), error mapping, SSRF base; CRUD provider/credenziali (secret write-only nel vault, masked/fingerprint, ETag/If-Match, rotazione, kill switch); test/probe con consenso; catalogo modelli | fatto | `myagentd/providers/`, `api/routers/providers.py`, `core/netguard.py` |
 | B-13 audience: route admin solo sul listener admin (404 sull'operatore); `/status`, `/openapi.json` autenticati | fatto | `api/app.py`, `api/deps.py`, `api/routers/system.py` |
 | Rate limit auth/pairing in memoria + `Retry-After`/`X-RateLimit-*` | fatto (per-processo) | `auth/rate_limit.py` |
@@ -139,6 +144,85 @@ body `{"reauth_token": "..."}`: token mancante/invalido/scaduto/riusato → 403
 famiglia, invalida il token (monouso) e risponde
 `{reauthenticated: true, authenticated_at, admin_recent_until}`. Il refresh da
 solo NON rinnova la freschezza. Sul listener operatore la rotta non esiste (404).
+
+## B-06: pool multi-chiave, quota group, lease e budget
+
+- **Selezione** (`pool/manager.py`): provider abilitati in ordine di creazione
+  (o `input.provider_id`); per ogni provider, credenziali con `enabled=true`,
+  stato `active` (o `cooldown` con `cooldown_until` scaduto), non scadute
+  (`expires_at`), modello ammesso (`models` vuoto/null = tutti), nessun lease
+  attivo di un altro holder, limiti RPM/TPM della credenziale (finestra 60s su
+  `usage_events`) e budget della credenziale (finestra `day`/`month`/`total`),
+  limiti del quota group effettivo (RPM/TPM 60s, budget nella finestra del
+  gruppo) con pending del ledger. Vince la priorità più bassa (numero minore);
+  dentro la stessa priorità: `priority` (prima per creazione), `round_robin`,
+  `weighted_round_robin` (smooth, weight ≥1; 0 trattato come 1), `least_used`
+  (usi in memoria, tie per creazione), `sticky` (affinità
+  conversazione+provider finché la credenziale è eleggibile; viene aggiornata
+  anche quando resta un solo candidato). `model` = `input.model` →
+  `provider.default_model` → primo modello fake (`fake-chat`); altrimenti
+  `model_required`.
+- **Lease**: acquisito dal pool alla selezione (`pool_lease_ttl_seconds`=60s,
+  holder = run.id), rilasciato dopo la chiamata; un lease di altro holder
+  esclude la credenziale; lease scaduti ignorati. `DELETE`/`rotate` di una
+  credenziale con lease attivo → **409 `conflict`** (detail con "lease");
+  `update`/`enable`/`disable` non bloccati.
+- **Cooldown / quarantena / circuit breaker** (`record_failure`): `auth`/
+  `quota`/`budget` → `state=quarantined` (nessun cooldown automatico);
+  `rate_limit` → `state=cooldown` con `Retry-After` o
+  `pool_rate_limit_cooldown_seconds` (30s); `server`/`timeout`/`network`/
+  `unavailable` → `state=cooldown` con `Retry-After` o
+  `pool_default_cooldown_seconds` (30s) e **circuit breaker**: dopo
+  `pool_circuit_failures` (3) fallimenti consecutivi → cooldown di
+  `pool_circuit_cooldown_seconds` (60s, campo `circuit_open` nell'audit);
+  `invalid_request`/`unknown` → nessun cambio di stato, solo
+  `last_error_class` (audit `credential.error`). `record_success` riporta
+  `state=active` (se `enabled`), azzera `last_error_class`/`cooldown_until` e
+  il contatore del circuit breaker. Audit: `credential.cooldown`,
+  `credential.quarantined`, `credential.error`.
+- **Failover pre-stream** (in `_complete_with_failover`): fino a
+  `pool_max_attempts` (3) tentativi; ogni tentativo è uno step separato
+  (`llm`/`plan`/`verify`) con `input.attempt`, `provider_id`, `credential_id`,
+  `purpose`/`round` per Auto Prompting; su errore della chiave/provider si
+  registra il fallimento, si rilascia il lease, si esclude la credenziale
+  (`excluded`) e si richiama la selezione; `auth`/`quota`/`budget`/
+  `rate_limit`/`server`/`timeout`/`network`/`unavailable` fanno failover;
+  `invalid_request`/`unknown` **no** (errore del client/provider). Audit
+  `run.failover` per ogni cambio; se non ci sono più credenziali eleggibili →
+  `provider_error` con l'ultima `error_class`/`retryable`; se nessuna
+  credenziale è eleggibile già al primo tentativo → `provider_unavailable`
+  (senza step). Ogni tentativo incrementa `iteration` (conta su
+  `max_iterations`). `model_required`/`vault_locked`/`credential_missing` →
+  errori dedicati del run. Il modello/credenziale usato è salvato in
+  `checkpoint.provider_id/credential_id/model` a ogni chiamata; sul resume la
+  selezione è rifatta dal pool.
+- **Budget ledger**: il pool espone prenotazioni in memoria
+  (`reserve_pending`/`release_pending`, incluse nei controlli di budget di
+  credenziale/gruppo); il motore prenota la stima di costo quando l'adapter
+  espone `estimate_cost` (oggi il fake; gli adapter reali non stimano → 0) e la
+  rilascia dopo la chiamata; la spesa effettiva resta su `usage_events`
+  (contatori coerenti in sequenza: un solo worker per processo).
+- **Quota group** (`/quota-groups`, solo listener admin, `require_admin`):
+  `POST` (201 + ETag + Location; nome univoco → 409 `conflict`),
+  `GET` lista (cursore opaco) e dettaglio (ETag), `PATCH` (If-Match
+  obbligatorio → 412), `DELETE` (If-Match; 204; 409 se credenziali o provider
+  sono collegati), `POST /{id}/reset` con body
+  `{reason, reset_counters=true, clear_quarantine=true}` (reason obbligatorio;
+  `reset_counters` imposta `reset_at=now` e i contatori considerano solo gli
+  eventi successivi; `clear_quarantine` riporta `active`/`disabled` le
+  credenziali del gruppo in `quarantined`/`cooldown`). Vista: `id, name,
+  notes, rpm_limit, tpm_limit, budget {max_cost_usd, window}, window
+  (minute|hour|day|month), reset_at, consumption {rpm_used, tpm_used, cost_usd,
+  window_started_at, resets_at, estimated}, credential_ids (dirette + via
+  provider), created_at, updated_at, etag`. `budget` è `null` se il gruppo non
+  ha tetto di costo; `budget.window` è `day`/`month` se la finestra del gruppo
+  è tale, altrimenti `total` (la finestra reale è `window`). Il reset aggiunge
+  nel body un oggetto `reset {reason, reset_counters, clear_quarantine,
+  cleared_credentials, reset_at}` e ETag aggiornato. Audit
+  `quota_group.created/updated/deleted/reset`.
+- **Setting** `MYAGENTD_POOL_*`: `pool_lease_ttl_seconds`, `pool_max_attempts`,
+  `pool_circuit_failures`, `pool_circuit_cooldown_seconds`,
+  `pool_rate_limit_cooldown_seconds`, `pool_default_cooldown_seconds`.
 
 ## Auto Prompting v2 (loop annidati)
 

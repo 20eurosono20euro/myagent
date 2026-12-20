@@ -23,6 +23,9 @@ from myagentd.api.schemas import (
     ProviderCreate,
     ProviderTestRequest,
     ProviderUpdate,
+    QuotaGroupCreate,
+    QuotaGroupResetRequest,
+    QuotaGroupUpdate,
 )
 from myagentd.auth.tokens import AuthContext
 from myagentd.core.errors import validation_error
@@ -375,6 +378,100 @@ def probe_credential(
             model=payload.model,
             consent=payload.consent,
         )
+
+
+# =========================================================================
+# Quota group (B-06, solo listener admin)
+# =========================================================================
+@admin_router.post("/quota-groups", status_code=201, summary="Crea un quota group")
+def create_quota_group(
+    request: Request, body: QuotaGroupCreate, actor: AuthContext = Depends(require_admin)
+) -> Response:
+    container = get_container(request)
+    with container.db.session() as session:
+        view = container.providers.create_quota_group(session, actor=actor, data=body.model_dump())
+    return _json(
+        view,
+        status=201,
+        etag=view["etag"],
+        location=f"{API_PREFIX}/quota-groups/{view['id']}",
+    )
+
+
+@admin_router.get("/quota-groups", summary="Elenco quota group")
+def list_quota_groups(
+    request: Request,
+    limit: int | None = Query(default=None, ge=1, le=200),
+    after: str | None = Query(default=None, max_length=512),
+    actor: AuthContext = Depends(require_admin),
+) -> dict[str, Any]:
+    container = get_container(request)
+    with container.db.session() as session:
+        return container.providers.list_quota_groups(session, actor=actor, limit=limit, after=after)
+
+
+@admin_router.get("/quota-groups/{group_id}", summary="Dettaglio quota group (consumo incluso)")
+def get_quota_group(request: Request, group_id: str, actor: AuthContext = Depends(require_admin)) -> Response:
+    container = get_container(request)
+    with container.db.session() as session:
+        view = container.providers.get_quota_group(session, actor=actor, group_id=group_id)
+    return _json(view, etag=view["etag"])
+
+
+@admin_router.patch("/quota-groups/{group_id}", summary="Modifica quota group (If-Match)")
+def update_quota_group(
+    request: Request,
+    group_id: str,
+    body: QuotaGroupUpdate,
+    if_match: str | None = Header(default=None, alias="If-Match"),
+    actor: AuthContext = Depends(require_admin),
+) -> Response:
+    container = get_container(request)
+    with container.db.session() as session:
+        view = container.providers.update_quota_group(
+            session,
+            actor=actor,
+            group_id=group_id,
+            data=body.model_dump(exclude_unset=True),
+            if_match=if_match,
+        )
+    return _json(view, etag=view["etag"])
+
+
+@admin_router.delete("/quota-groups/{group_id}", status_code=204, summary="Elimina quota group (If-Match)")
+def delete_quota_group(
+    request: Request,
+    group_id: str,
+    if_match: str | None = Header(default=None, alias="If-Match"),
+    actor: AuthContext = Depends(require_admin),
+) -> Response:
+    container = get_container(request)
+    with container.db.session() as session:
+        container.providers.delete_quota_group(session, actor=actor, group_id=group_id, if_match=if_match)
+    return Response(status_code=204)
+
+
+@admin_router.post(
+    "/quota-groups/{group_id}/reset",
+    summary="Reset amministrativo: azzera contatori e/o quarantena del gruppo",
+)
+def reset_quota_group(
+    request: Request,
+    group_id: str,
+    body: QuotaGroupResetRequest,
+    actor: AuthContext = Depends(require_admin),
+) -> Response:
+    container = get_container(request)
+    with container.db.session() as session:
+        view = container.providers.reset_quota_group(
+            session,
+            actor=actor,
+            group_id=group_id,
+            reason=body.reason,
+            reset_counters=body.reset_counters,
+            clear_quarantine=body.clear_quarantine,
+        )
+    return _json(view, etag=view["etag"])
 
 
 __all__ = ["CAPABILITIES", "admin_router", "catalog_router"]
