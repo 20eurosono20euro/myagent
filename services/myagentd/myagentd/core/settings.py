@@ -128,6 +128,7 @@ class Settings(BaseSettings):
     worker_poll_seconds: float = Field(default=0.1, gt=0.01, le=10.0)
     approval_ttl_seconds: int = Field(default=600, ge=30, le=86400)
     max_agent_iterations: int = Field(default=8, ge=1, le=100)
+    max_loop_rounds_cap: int = Field(default=5, ge=1, le=20)
     max_tool_calls: int = Field(default=16, ge=1, le=500)
     run_timeout_seconds: int = Field(default=300, ge=5, le=3600)
     tool_max_output_bytes: int = Field(default=65536, ge=1024, le=4_000_000)

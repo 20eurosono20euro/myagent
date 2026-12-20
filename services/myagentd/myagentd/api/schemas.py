@@ -125,6 +125,7 @@ class RunBudget(BaseModel):
     max_concurrency: int | None = Field(default=None, ge=1)
     max_tokens_per_step: int | None = Field(default=None, ge=0)
     max_tool_calls: int | None = Field(default=None, ge=0)
+    max_loop_rounds: int | None = Field(default=None, ge=1)
 
 
 class RunCreateRequest(BaseModel):

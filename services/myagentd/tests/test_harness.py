@@ -189,6 +189,9 @@ def test_agent_run_with_tools_completes(tmp_path: Path) -> None:
             "llm_calls": 3,
             "approvals_requested": 0,
             "approvals_pending": 0,
+            "loop_rounds": 1,
+            "replans": 0,
+            "tasks_completed": 0,
         }
         assert run["usage"]["tokens_in"] > 0 and run["usage"]["tokens_out"] > 0
         assert float(run["usage"]["cost_usd"]) > 0
@@ -554,6 +557,8 @@ def test_budget_exhausted_and_retry_creates_new_run(tmp_path: Path) -> None:
 
 
 def test_auto_prompt_creates_plan_then_executes(tmp_path: Path) -> None:
+    """Auto Prompting v2 senza plan_json: piano fallback esplicito, mai "verified"."""
+
     with _env(tmp_path) as (_container, admin, operator, headers, ws):
         project = _make_project(operator, headers, ws)
         _make_fake_provider(
@@ -570,16 +575,31 @@ def test_auto_prompt_creates_plan_then_executes(tmp_path: Path) -> None:
             project["id"],
             task="Leggi notes.txt",
             extra_input={"auto_prompt": True},
+            budget={"max_loop_rounds": 1, "max_iterations": 8},
         )
         run = _wait(operator, headers, run_id)
         assert run["status"] == "completed", run
         assert run["plan"] is not None
         assert run["plan_version"] == 1
-        assert run["plan"]["tasks"] == []
         assert run["plan"]["summary"].startswith("fake:fake-chat:")
-        assert [step["type"] for step in run["steps"]] == ["plan", "llm", "tool", "llm"]
-        assert run["result"] == {"text": "Nota letta."}
-        assert run["plan"]["tasks"] == [] and "assumptions" in run["plan"]
+        assert any("piano fallback" in item for item in run["plan"]["assumptions"])
+        assert len(run["plan"]["tasks"]) == 1
+        assert run["plan"]["tasks"][0]["title"] == "Esegui l'obiettivo"
+        assert run["plan"]["tasks"][0]["status"] == "done"
+        # Il verifier non ha restituito JSON valido → unverified; il piano fallback non è mai verified
+        assert run["verification"]["status"] == "unverified"
+        assert run["verification"]["verifier"] == "model_self_review"
+        assert [step["type"] for step in run["steps"]] == ["plan", "llm", "tool", "llm", "verify"]
+        assert run["counters"]["loop_rounds"] == 1
+        assert run["counters"]["replans"] == 0
+        assert run["counters"]["tasks_completed"] == 1
+        assert run["counters"]["tool_calls"] == 1
+        assert run["counters"]["iterations"] == 4
+        result_text = run["result"]["text"]
+        assert "Nota letta." in result_text
+        assert "Verifica (unverified)" in result_text
+        assert "Verifica (verified)" not in result_text
+        assert "piano fallback" in result_text
 
 
 # ===================================================================== sicurezza tool

@@ -321,8 +321,24 @@ class FakeAdapter(ProviderAdapter):
                 raw_id="fake-final",
                 cost_usd=cost,
             )
-        if request.options.get("purpose") == "plan":
-            text = f"fake:{request.model}:{prompt[:200]}"
+        purpose = request.options.get("purpose")
+        round_no = int(request.options.get("round") or 1)
+        if purpose == "plan":
+            payload = call.options.get("plan_json")
+            if round_no > 1 and call.options.get("replan_json") is not None:
+                payload = call.options.get("replan_json")
+            if payload is not None:
+                text = json.dumps(payload, ensure_ascii=False)
+            else:
+                text = f"fake:{request.model}:{prompt[:200]}"
+        elif purpose == "verify":
+            payload = call.options.get("verify_json")
+            if isinstance(payload, list):
+                payload = payload[min(round_no - 1, len(payload) - 1)] if payload else None
+            if payload is not None:
+                text = json.dumps(payload, ensure_ascii=False)
+            else:
+                text = str(call.options.get("final_text") or f"fake:{request.model}:{prompt[:200]}")
         else:
             text = str(call.options.get("final_text") or f"fake:{request.model}:{prompt[:200]}")
         tokens_in = max(1, len(prompt) // 4)

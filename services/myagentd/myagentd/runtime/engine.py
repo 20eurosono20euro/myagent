@@ -68,6 +68,15 @@ from myagentd.providers.types import (
     ToolCall,
     Usage,
 )
+from myagentd.runtime.autoprompt import (
+    PLAN_SYSTEM_PROMPT,
+    build_final_text,
+    parse_plan,
+    parse_verification,
+    plan_prompt,
+    task_prompt,
+    verifier_messages,
+)
 from myagentd.secrets.errors import VaultError
 from myagentd.secrets.repository import CredentialSecretRepository
 from myagentd.secrets.vault import Vault
@@ -637,28 +646,86 @@ class RunEngine:
         session.flush()
         return result.text, result.tool_calls, step, result
 
-    def _run_auto_prompt(
+    def _limits(self, run: Run) -> dict[str, Any]:
+        budget = dict(run.budget or {})
+        return {
+            "budget": budget,
+            "max_iterations": int(budget.get("max_iterations") or self.settings.max_agent_iterations),
+            "max_seconds": int(budget.get("max_seconds") or self.settings.run_timeout_seconds),
+            "max_tokens": budget.get("max_tokens"),
+            "max_cost": to_decimal(budget["max_cost_usd"])
+            if budget.get("max_cost_usd") is not None
+            else None,
+        }
+
+    def _guard_budget(self, run: Run, checkpoint: dict[str, Any], limits: dict[str, Any]) -> None:
+        now = utc_now()
+        max_seconds = int(limits["max_seconds"])
+        elapsed = (now - (run.started_at or now)).total_seconds()
+        if elapsed > max_seconds:
+            raise _RunFailure(
+                "budget_exhausted", f"Limite di tempo ({max_seconds}s) superato.", status="budget_exhausted"
+            )
+        iteration = int(checkpoint.get("iteration") or 0)
+        if iteration >= int(limits["max_iterations"]):
+            raise _RunFailure(
+                "budget_exhausted",
+                f"Limite di iterazioni ({limits['max_iterations']}) raggiunto.",
+                status="budget_exhausted",
+            )
+        usage_now = dict(run.usage or {})
+        max_tokens = limits["max_tokens"]
+        if max_tokens is not None and (
+            int(usage_now.get("tokens_in") or 0) + int(usage_now.get("tokens_out") or 0)
+        ) >= int(max_tokens):
+            raise _RunFailure(
+                "budget_exhausted", "Limite di token del run raggiunto.", status="budget_exhausted"
+            )
+        max_cost = limits["max_cost"]
+        if max_cost is not None and to_decimal(usage_now.get("cost_usd")) >= max_cost:
+            raise _RunFailure(
+                "budget_exhausted",
+                "Limite di costo (max_cost_usd) del run raggiunto.",
+                status="budget_exhausted",
+            )
+
+    def _auto_llm(
         self,
         session: Session,
         run: Run,
         target: _Target,
         checkpoint: dict[str, Any],
         messages: list[dict[str, Any]],
-    ) -> None:
-        plan_prompt = (
-            "Prima di agire, produci un piano sintetico (3-6 passi numerati) per raggiungere l'obiettivo "
-            "usando i tool disponibili. Non eseguire tool in questo passo: rispondi solo con il piano."
-        )
-        step = self._new_step(session, run, kind="plan", input_data={"instruction": plan_prompt})
-        session.commit()
+        *,
+        kind: str,
+        purpose: str,
+        round_no: int,
+        limits: dict[str, Any],
+        tools: tuple[Any, ...] = (),
+    ) -> tuple[str, tuple[ToolCall, ...], RunStep, Any]:
+        """Una chiamata LLM del loop Auto Prompting (plan/task/verify); conta su max_iterations."""
+
+        self._guard_budget(run, checkpoint, limits)
         adapter = self._adapter_for(target)
         request = CompletionRequest(
             model=target.model,
-            messages=tuple(
-                self._to_chat(message) for message in [*messages, {"role": "user", "content": plan_prompt}]
-            ),
-            options={"purpose": "plan"},
+            messages=tuple(self._to_chat(message) for message in messages),
+            tools=tools,
+            options={"purpose": purpose, "round": round_no},
         )
+        step = self._new_step(
+            session,
+            run,
+            kind=kind,
+            input_data={
+                "model": target.model,
+                "messages": len(messages),
+                "tools": [tool.name for tool in tools],
+                "purpose": purpose,
+                "round": round_no,
+            },
+        )
+        session.commit()
         try:
             result = adapter.complete(self._call_for(target), request)
         except ProviderError as exc:
@@ -666,6 +733,8 @@ class RunEngine:
             step.output = {
                 "error_class": exc.error_class.value,
                 "message": self.redactor.redact_text(exc.message),
+                "purpose": purpose,
+                "round": round_no,
             }
             step.finished_at = utc_now()
             session.flush()
@@ -673,7 +742,14 @@ class RunEngine:
                 "provider_error", exc.message, retryable=exc.retryable, error_class=exc.error_class.value
             ) from exc
         step.status = "completed"
-        step.output = {"plan": self.redactor.redact_text(result.text[:4000]), "usage": result.usage.to_dict()}
+        step.output = {
+            "text": self.redactor.redact_text(result.text[:4000]),
+            "tool_calls": [{"id": call.id, "name": call.name} for call in result.tool_calls],
+            "usage": result.usage.to_dict(),
+            "model": result.model,
+            "purpose": purpose,
+            "round": round_no,
+        }
         step.finished_at = utc_now()
         self._record_usage(
             session,
@@ -682,25 +758,15 @@ class RunEngine:
             result.usage,
             cost=result.cost_usd,
             step_id=step.id,
-            estimated=result.cost_usd is None,
+            estimated=True,
         )
-        plan_text = result.text.strip() or "(piano vuoto)"
-        run.plan = {"summary": plan_text, "tasks": [], "assumptions": [], "updated_at": iso_z(utc_now())}
-        run.plan_version = 1
-        checkpoint["planned"] = True
-        checkpoint["plan"] = plan_text
+        checkpoint["iteration"] = int(checkpoint.get("iteration") or 0) + 1
+        checkpoint["provider_id"] = target.provider.id
+        checkpoint["credential_id"] = target.credential.id
+        checkpoint["model"] = target.model
         run.checkpoint = copy.deepcopy(checkpoint)
-        self.audit(
-            session,
-            workspace_id=run.workspace_id,
-            actor_type="runtime",
-            actor_id="runtime",
-            action="run.plan.created",
-            target_type="run",
-            target_id=run.id,
-            details={"plan_version": 1},
-        )
         session.flush()
+        return result.text, result.tool_calls, step, result
 
     # =====================================================================
     # Tool: esecuzione e gestione approvazioni
@@ -1120,6 +1186,522 @@ class RunEngine:
             return "blocked"
 
     # =====================================================================
+    # Auto Prompting v2: loop annidati round → task → tool
+    # =====================================================================
+    def _emit_round_finished(
+        self, session: Session, run: Run, checkpoint: dict[str, Any], *, round_no: int, outcome: str
+    ) -> None:
+        self.emit(
+            session,
+            workspace_id=run.workspace_id,
+            type="loop.round.finished",
+            run=run,
+            data={
+                "run_id": run.id,
+                "round": round_no,
+                "outcome": outcome,
+                "plan_version": int(checkpoint.get("plan_version") or 0),
+            },
+        )
+
+    def _execute_auto_prompt(
+        self,
+        session: Session,
+        run: Run,
+        checkpoint: dict[str, Any],
+        target: _Target,
+        project: Project | None,
+        root: Path,
+        limits: dict[str, Any],
+    ) -> None:
+        """Esegue (o riprende) il loop annidato: round (plan/replan → task → verify) → task → tool."""
+
+        settings = self.settings
+        budget = dict(run.budget or {})
+        requested_rounds = int(budget.get("max_loop_rounds") or 2)
+        max_rounds = max(1, min(requested_rounds, settings.max_loop_rounds_cap))
+        task_text = str(run.input.get("task") or "") if isinstance(run.input, Mapping) else ""
+        plan_raw = checkpoint.get("plan")
+        plan: dict[str, Any] | None = plan_raw if isinstance(plan_raw, dict) else None
+        phase = str(checkpoint.get("phase") or ("plan" if plan is None else "task"))
+        if phase not in ("plan", "task", "verify", "finalize"):
+            phase = "plan"
+        if checkpoint.get("pending"):
+            outcome = self._advance_pending(session, run, checkpoint, project, root)
+            if outcome == "blocked":
+                return
+            checkpoint["pending"] = None
+            phase = str(checkpoint.get("phase") or phase)
+            run.checkpoint = copy.deepcopy(checkpoint)
+            session.flush()
+
+        while True:
+            session.refresh(run)
+            if run.status in ("cancelled", "paused"):
+                return
+            if phase == "plan":
+                round_no = int(checkpoint.get("round") or 1)
+                reason = "initial" if round_no <= 1 else "replan"
+                previous_plan = checkpoint.get("plan") if reason == "replan" else None
+                prompt = plan_prompt(
+                    round_no=round_no,
+                    max_rounds=max_rounds,
+                    task_text=task_text,
+                    previous_plan=previous_plan if isinstance(previous_plan, Mapping) else None,
+                    feedback=str(checkpoint.get("last_feedback") or "") or None,
+                )
+                try:
+                    text, _tc, _step, _res = self._auto_llm(
+                        session,
+                        run,
+                        target,
+                        checkpoint,
+                        [
+                            {"role": "system", "content": PLAN_SYSTEM_PROMPT},
+                            {"role": "user", "content": prompt},
+                        ],
+                        kind="plan",
+                        purpose="plan",
+                        round_no=round_no,
+                        limits=limits,
+                    )
+                except _RunFailure as failure:
+                    if failure.status == "budget_exhausted":
+                        self._emit_round_finished(
+                            session, run, checkpoint, round_no=round_no, outcome="budget"
+                        )
+                        session.flush()
+                    raise
+                new_plan, source = parse_plan(
+                    text, task_text=task_text, plan_version=int(checkpoint.get("plan_version") or 0) + 1
+                )
+                version = int(checkpoint.get("plan_version") or 0) + 1
+                if reason == "replan":
+                    checkpoint["replans"] = int(checkpoint.get("replans") or 0) + 1
+                checkpoint["plan_version"] = version
+                checkpoint["plan_source"] = source
+                checkpoint["plan"] = new_plan
+                checkpoint["phase"] = "task"
+                checkpoint["task_index"] = 0
+                checkpoint["messages"] = []
+                checkpoint["round"] = round_no
+                checkpoint["loop_rounds"] = max(int(checkpoint.get("loop_rounds") or 1), round_no)
+                run.plan = copy.deepcopy(new_plan)
+                run.plan_version = version
+                run.checkpoint = copy.deepcopy(checkpoint)
+                session.flush()
+                self.emit(
+                    session,
+                    workspace_id=run.workspace_id,
+                    type="plan.updated",
+                    run=run,
+                    data={
+                        "run_id": run.id,
+                        "plan_version": version,
+                        "reason": reason,
+                        "task_count": len(new_plan["tasks"]),
+                        "summary": str(new_plan.get("summary") or "")[:300],
+                    },
+                )
+                self.emit(
+                    session,
+                    workspace_id=run.workspace_id,
+                    type="loop.round.started",
+                    run=run,
+                    data={"run_id": run.id, "round": round_no, "max_rounds": max_rounds},
+                )
+                self.audit(
+                    session,
+                    workspace_id=run.workspace_id,
+                    actor_type="runtime",
+                    actor_id="runtime",
+                    action="run.plan.updated",
+                    target_type="run",
+                    target_id=run.id,
+                    details={
+                        "plan_version": version,
+                        "reason": reason,
+                        "source": source,
+                        "task_count": len(new_plan["tasks"]),
+                        "round": round_no,
+                    },
+                )
+                session.flush()
+                phase = "task"
+                continue
+
+            if phase == "task":
+                tasks = list((checkpoint.get("plan") or {}).get("tasks") or [])
+                task_index = int(checkpoint.get("task_index") or 0)
+                if task_index >= len(tasks):
+                    phase = "verify"
+                    checkpoint["phase"] = "verify"
+                    run.checkpoint = copy.deepcopy(checkpoint)
+                    session.flush()
+                    continue
+                round_no = int(checkpoint.get("round") or 1)
+                task = tasks[task_index]
+                messages = list(checkpoint.get("messages") or [])
+                if not messages:
+                    plan_view = dict(checkpoint.get("plan") or {})
+                    plan_view["plan_version"] = int(checkpoint.get("plan_version") or 0)
+                    instructions = self._load_instructions(project)
+                    system = self._build_system_prompt(run, project, instructions)
+                    internal = task_prompt(
+                        task_text=task_text,
+                        round_no=round_no,
+                        max_rounds=max_rounds,
+                        plan=plan_view,
+                        task_index=task_index,
+                        task_history=list(checkpoint.get("task_history") or []),
+                        autonomy=run.autonomy,
+                        budget=budget,
+                    )
+                    messages = [{"role": "system", "content": system}, {"role": "user", "content": internal}]
+                    checkpoint["messages"] = messages
+                    task["status"] = "running"
+                    run.plan = copy.deepcopy(checkpoint.get("plan"))
+                    run.checkpoint = copy.deepcopy(checkpoint)
+                    checkpoint["phase"] = "task"
+                    session.flush()
+                    self.emit(
+                        session,
+                        workspace_id=run.workspace_id,
+                        type="plan.task.started",
+                        run=run,
+                        data={
+                            "run_id": run.id,
+                            "round": round_no,
+                            "task_id": task.get("id"),
+                            "title": task.get("title"),
+                        },
+                    )
+                    session.flush()
+                # TOOL LOOP del task corrente (budget globale, policy, approvazioni)
+                while True:
+                    session.refresh(run)
+                    if run.status in ("cancelled", "paused"):
+                        return
+                    tools = tuple(self.tools.model_tools())
+                    try:
+                        text, tool_calls, _step, _res = self._auto_llm(
+                            session,
+                            run,
+                            target,
+                            checkpoint,
+                            messages,
+                            kind="llm",
+                            purpose="task",
+                            round_no=round_no,
+                            limits=limits,
+                            tools=tools,
+                        )
+                    except _RunFailure as failure:
+                        if failure.status == "budget_exhausted":
+                            task["status"] = "blocked"
+                            run.plan = copy.deepcopy(checkpoint.get("plan"))
+                            run.checkpoint = copy.deepcopy(checkpoint)
+                            self.emit(
+                                session,
+                                workspace_id=run.workspace_id,
+                                type="plan.task.finished",
+                                run=run,
+                                data={
+                                    "run_id": run.id,
+                                    "round": round_no,
+                                    "task_id": task.get("id"),
+                                    "status": "blocked",
+                                    "summary": failure.message[:300],
+                                },
+                            )
+                            self._emit_round_finished(
+                                session, run, checkpoint, round_no=round_no, outcome="budget"
+                            )
+                            session.flush()
+                        raise
+                    assistant = {
+                        "role": "assistant",
+                        "content": text,
+                        "tool_calls": [
+                            {"id": call.id, "name": call.name, "arguments": call.arguments}
+                            for call in tool_calls
+                        ],
+                    }
+                    messages.append(assistant)
+                    checkpoint["messages"] = messages
+                    run.checkpoint = copy.deepcopy(checkpoint)
+                    session.flush()
+                    if not tool_calls:
+                        summary = text.strip()[:500] or "(nessun output)"
+                        task["status"] = "done"
+                        checkpoint["tasks_completed"] = int(checkpoint.get("tasks_completed") or 0) + 1
+                        history = list(checkpoint.get("task_history") or [])
+                        history.append(
+                            {
+                                "round": round_no,
+                                "task_id": task.get("id"),
+                                "title": task.get("title"),
+                                "status": "done",
+                                "summary": summary,
+                            }
+                        )
+                        checkpoint["task_history"] = history
+                        checkpoint["task_index"] = task_index + 1
+                        checkpoint["messages"] = []
+                        checkpoint["phase"] = "task"
+                        run.plan = copy.deepcopy(checkpoint.get("plan"))
+                        run.checkpoint = copy.deepcopy(checkpoint)
+                        session.flush()
+                        self.emit(
+                            session,
+                            workspace_id=run.workspace_id,
+                            type="plan.task.finished",
+                            run=run,
+                            data={
+                                "run_id": run.id,
+                                "round": round_no,
+                                "task_id": task.get("id"),
+                                "status": "done",
+                                "summary": summary[:300],
+                            },
+                        )
+                        self.audit(
+                            session,
+                            workspace_id=run.workspace_id,
+                            actor_type="runtime",
+                            actor_id="runtime",
+                            action="run.task.finished",
+                            target_type="run",
+                            target_id=run.id,
+                            details={
+                                "round": round_no,
+                                "task_id": task.get("id"),
+                                "task_index": task_index,
+                                "summary": summary[:200],
+                            },
+                        )
+                        session.flush()
+                        break
+                    # tool call → gestione approvazioni/checkpoint; ASK ⇒ pausa
+                    checkpoint["pending"] = {
+                        "approval_id": None,
+                        "current": None,
+                        "remaining": [
+                            {"id": call.id, "name": call.name, "arguments": dict(call.arguments)}
+                            for call in tool_calls
+                        ],
+                    }
+                    checkpoint["phase"] = "task"
+                    run.checkpoint = copy.deepcopy(checkpoint)
+                    session.flush()
+                    outcome = self._advance_pending(session, run, checkpoint, project, root)
+                    if outcome == "blocked":
+                        return
+                    messages = list(checkpoint.get("messages") or [])
+                    checkpoint["messages"] = messages
+                    checkpoint["phase"] = "task"
+                    run.checkpoint = copy.deepcopy(checkpoint)
+                    session.flush()
+                task_index = int(checkpoint.get("task_index") or 0)
+                continue
+
+            if phase == "verify":
+                round_no = int(checkpoint.get("round") or 1)
+                plan_dict = dict(checkpoint.get("plan") or {})
+                history = list(checkpoint.get("task_history") or [])
+                verify_messages = verifier_messages(
+                    task_text=task_text,
+                    plan=plan_dict,
+                    task_history=history,
+                    verification_criteria=list(plan_dict.get("verification_criteria") or []),
+                    round_no=round_no,
+                )
+                verifier_error: str | None = None
+                try:
+                    vtext, _vtc, _vstep, _vres = self._auto_llm(
+                        session,
+                        run,
+                        target,
+                        checkpoint,
+                        verify_messages,
+                        kind="verify",
+                        purpose="verify",
+                        round_no=round_no,
+                        limits=limits,
+                    )
+                    verification = parse_verification(vtext, round_no=round_no)
+                    if checkpoint.get("plan_source") != "model":
+                        # Piano fallback: non si dichiara mai "verified".
+                        if verification["status"] == "verified":
+                            verification["status"] = "unverified"
+                        verification["summary"] = (
+                            str(verification.get("summary") or "")
+                            + " — piano fallback: verifica non affidabile"
+                        ).strip()
+                except _RunFailure as failure:
+                    if failure.status == "budget_exhausted":
+                        self._emit_round_finished(
+                            session, run, checkpoint, round_no=round_no, outcome="budget"
+                        )
+                        session.flush()
+                        raise
+                    if failure.code != "provider_error":
+                        raise
+                    verifier_error = failure.message
+                    verification = {
+                        "status": "unverified",
+                        "evidence": [],
+                        "verifier": "model_self_review",
+                        "checked_at": iso_z(utc_now()),
+                        "round": round_no,
+                        "summary": "Verifica non riuscita (errore del verifier).",
+                        "feedback": f"verifier error: {self.redactor.redact_text(failure.message)[:400]}",
+                    }
+                run.verification = copy.deepcopy(verification)
+                verified = verification["status"] == "verified"
+                outcome = "verified" if verified else ("error" if verifier_error else "needs_work")
+                self.emit(
+                    session,
+                    workspace_id=run.workspace_id,
+                    type="verification.updated",
+                    run=run,
+                    data={
+                        "run_id": run.id,
+                        "status": verification["status"],
+                        "evidence_count": len(verification.get("evidence") or []),
+                        "verifier": "model_self_review",
+                        "round": round_no,
+                    },
+                )
+                self.audit(
+                    session,
+                    workspace_id=run.workspace_id,
+                    actor_type="runtime",
+                    actor_id="runtime",
+                    action="run.verification.updated",
+                    target_type="run",
+                    target_id=run.id,
+                    details={
+                        "round": round_no,
+                        "status": verification["status"],
+                        "evidence_count": len(verification.get("evidence") or []),
+                        "verifier": "model_self_review",
+                    },
+                )
+                self._emit_round_finished(session, run, checkpoint, round_no=round_no, outcome=outcome)
+                checkpoint["last_verification"] = verification
+                run.checkpoint = copy.deepcopy(checkpoint)
+                session.flush()
+                if verified:
+                    phase = "finalize"
+                    checkpoint["phase"] = "finalize"
+                    run.checkpoint = copy.deepcopy(checkpoint)
+                    session.flush()
+                    continue
+                if round_no < max_rounds:
+                    next_round = round_no + 1
+                    checkpoint["round"] = next_round
+                    checkpoint["loop_rounds"] = max(int(checkpoint.get("loop_rounds") or 1), next_round)
+                    checkpoint["phase"] = "plan"
+                    checkpoint["messages"] = []
+                    checkpoint["task_index"] = 0
+                    checkpoint["last_feedback"] = (
+                        verification.get("feedback") or verification.get("summary") or "verifica non superata"
+                    )
+                    run.checkpoint = copy.deepcopy(checkpoint)
+                    session.flush()
+                    phase = "plan"
+                    continue
+                phase = "finalize"
+                checkpoint["phase"] = "finalize"
+                run.checkpoint = copy.deepcopy(checkpoint)
+                session.flush()
+                continue
+
+            # phase == "finalize"
+            plan_dict = dict(checkpoint.get("plan") or {})
+            history = list(checkpoint.get("task_history") or [])
+            verification_raw = checkpoint.get("last_verification") or run.verification
+            if isinstance(verification_raw, Mapping):
+                verification = dict(verification_raw)
+            else:
+                verification = {
+                    "status": "unverified",
+                    "evidence": [],
+                    "verifier": "model_self_review",
+                    "checked_at": iso_z(utc_now()),
+                    "round": int(checkpoint.get("round") or 1),
+                    "summary": "Nessuna verifica eseguita.",
+                    "feedback": None,
+                }
+            final_text = build_final_text(plan_dict, history, verification)
+            run.verification = copy.deepcopy(verification)
+            self.finalize_assistant_message(
+                session,
+                run,
+                status="complete",
+                text=final_text,
+                model=target.model,
+                usage=dict(run.usage or {}),
+            )
+            assistant_message_id = (
+                run.input.get("assistant_message_id") if isinstance(run.input, Mapping) else None
+            )
+            if isinstance(assistant_message_id, str) and assistant_message_id:
+                self.emit(
+                    session,
+                    workspace_id=run.workspace_id,
+                    type="message.delta",
+                    run=run,
+                    data={"message_id": assistant_message_id, "delta": final_text, "kind": "text"},
+                )
+            run.finished_at = utc_now()
+            previous = run.status
+            run.status = "completed"
+            checkpoint["phase"] = "done"
+            checkpoint["final_text"] = final_text
+            run.checkpoint = copy.deepcopy(checkpoint)
+            self.emit(
+                session,
+                workspace_id=run.workspace_id,
+                type="run.status",
+                run=run,
+                data={"status": "completed", "previous_status": previous, "reason": None},
+            )
+            self.emit(
+                session,
+                workspace_id=run.workspace_id,
+                type="run.completed",
+                run=run,
+                data={
+                    "status": "completed",
+                    "summary": self.redactor.redact_text(final_text[:500]),
+                    "artifacts": [],
+                    "usage": run.usage,
+                },
+            )
+            self.audit(
+                session,
+                workspace_id=run.workspace_id,
+                actor_type="runtime",
+                actor_id="runtime",
+                action="run.completed",
+                target_type="run",
+                target_id=run.id,
+                details={
+                    "iterations": int(checkpoint.get("iteration") or 0),
+                    "tool_calls": int(checkpoint.get("tool_calls_used") or 0),
+                    "plan_version": int(checkpoint.get("plan_version") or 0),
+                    "loop_rounds": int(checkpoint.get("loop_rounds") or 0),
+                    "replans": int(checkpoint.get("replans") or 0),
+                    "tasks_completed": int(checkpoint.get("tasks_completed") or 0),
+                    "verification_status": verification.get("status"),
+                },
+            )
+            session.flush()
+            return
+
+    # =====================================================================
     # Esecuzione del run (chiamata dal worker)
     # =====================================================================
     def execute(self, run_id: str) -> None:
@@ -1180,24 +1762,34 @@ class RunEngine:
         max_cost = to_decimal(budget["max_cost_usd"]) if budget.get("max_cost_usd") is not None else None
         if run.started_at is None:
             run.started_at = now
-        first = not checkpoint.get("messages")
+        auto_prompt = bool(run.input.get("auto_prompt")) if isinstance(run.input, Mapping) else False
+        first = not checkpoint.get("started") and not checkpoint.get("messages")
         if first:
             target = self._select_target(session, run)
             instructions = self._load_instructions(project)
             task = str(run.input.get("task") or "") if isinstance(run.input, Mapping) else ""
             system = self._build_system_prompt(run, project, instructions)
             checkpoint = {
-                "messages": [{"role": "system", "content": system}, {"role": "user", "content": task}],
+                "started": True,
+                "messages": []
+                if auto_prompt
+                else [{"role": "system", "content": system}, {"role": "user", "content": task}],
                 "iteration": 0,
                 "tool_calls_used": 0,
                 "pending": None,
                 "provider_id": target.provider.id,
                 "credential_id": target.credential.id,
                 "model": target.model,
-                "auto_prompt": bool(run.input.get("auto_prompt"))
-                if isinstance(run.input, Mapping)
-                else False,
-                "planned": not bool(run.input.get("auto_prompt")) if isinstance(run.input, Mapping) else True,
+                "auto_prompt": auto_prompt,
+                "loop_rounds": 1,
+                "replans": 0,
+                "tasks_completed": 0,
+                "phase": "plan" if auto_prompt else None,
+                "round": 1,
+                "task_index": 0,
+                "plan": None,
+                "plan_version": 0,
+                "task_history": [],
             }
             run.checkpoint = copy.deepcopy(checkpoint)
             if run.status != "running":
@@ -1236,6 +1828,11 @@ class RunEngine:
         messages: list[dict[str, Any]] = list(checkpoint.get("messages") or [])
         # Chiamata di rete/approvazioni senza lock: le decisioni API devono passare.
         session.commit()
+        # Auto Prompting v2: loop annidato round → task → tool (incluso resume da
+        # approvazione/pausa; il pending è gestito lì dentro).
+        if auto_prompt:
+            self._execute_auto_prompt(session, run, checkpoint, target, project, root, self._limits(run))
+            return
         # 1) Pending da prima (resume da approvazione o pausa)
         if checkpoint.get("pending"):
             outcome = self._advance_pending(session, run, checkpoint, project, root)
@@ -1245,11 +1842,7 @@ class RunEngine:
             run.checkpoint = copy.deepcopy(checkpoint)
             messages = list(checkpoint.get("messages") or [])
             session.flush()
-        # 2) Auto Prompting: piano prima del loop
-        if run.mode != "chat" and checkpoint.get("auto_prompt") and not checkpoint.get("planned"):
-            self._run_auto_prompt(session, run, target, checkpoint, messages)
-            session.commit()
-        # 3) Loop agente
+        # 2) Loop agente (non-auto-prompt)
         while True:
             session.refresh(run)
             if run.status in ("cancelled", "paused"):

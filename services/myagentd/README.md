@@ -79,6 +79,7 @@ Vedi [`myagentd/core/settings.py`](myagentd/core/settings.py) per l'elenco compl
 | Auth B-04: bootstrap, pairing con conferma (start/complete/confirm/claim/cancel), refresh rotante con revoca famiglia su riuso, logout, `/auth/me`, dispositivi (lista/revoca) | fatto | `myagentd/auth/`, `api/routers/auth.py` |
 | Step-up admin locale: `myagentd admin-token` (file runtime `admin-token.json` 0600, monouso, TTL 120s) + `POST /auth/step-up` (admin listener; 403 `reauth_token_invalid` uniforme) | fatto | `auth/service.py`, `cli/main.py`, `api/routers/auth.py` |
 | B-07: conversazioni (`/conversations*`), messaggi (`/conversations/{id}/messages`, chat/agent, `client_message_id` + `Idempotency-Key`), FTS5, SSE `/events` + ticket, usage (`/usage/events|summary`) | fatto | `runtime/conversations.py`, `core/fts.py`, `api/routers/chat.py` |
+| Auto Prompting v2: loop annidati round → task → tool, piano JSON strutturato, verifier `model_self_review`, replan, `max_loop_rounds`, eventi plan/loop/verification, checkpoint per round/task | fatto | `runtime/autoprompt.py`, `runtime/engine.py` |
 | B-05: adapter canonici (`openai_chat`, `openai_responses`, `openai_compatible`, `anthropic_messages`, `gemini`, `ollama`, `lmstudio`, `fake`), error mapping, SSRF base; CRUD provider/credenziali (secret write-only nel vault, masked/fingerprint, ETag/If-Match, rotazione, kill switch); test/probe con consenso; catalogo modelli | fatto | `myagentd/providers/`, `api/routers/providers.py`, `core/netguard.py` |
 | B-13 audience: route admin solo sul listener admin (404 sull'operatore); `/status`, `/openapi.json` autenticati | fatto | `api/app.py`, `api/deps.py`, `api/routers/system.py` |
 | Rate limit auth/pairing in memoria + `Retry-After`/`X-RateLimit-*` | fatto (per-processo) | `auth/rate_limit.py` |
@@ -138,6 +139,81 @@ body `{"reauth_token": "..."}`: token mancante/invalido/scaduto/riusato → 403
 famiglia, invalida il token (monouso) e risponde
 `{reauthenticated: true, authenticated_at, admin_recent_until}`. Il refresh da
 solo NON rinnova la freschezza. Sul listener operatore la rotta non esiste (404).
+
+## Auto Prompting v2 (loop annidati)
+
+Attivato da `input.auto_prompt=true` in un run `agent` (via `POST /runs`). Tre livelli:
+
+1. **Round loop** (esterno): per `round = 1..max_loop_rounds` → plan (round 1) /
+   refine-plan (round > 1, con feedback del verifier) → task loop → verifica →
+   se non `verified` e restano round → replan; altrimenti finalizza.
+2. **Task loop** (medio): per ogni task del piano, in ordine, il runtime genera
+   un prompt interno **deterministico** (obiettivo, summary/assunzioni/criteri,
+   task/descrizione/acceptance/dipendenze, risultati dei task precedenti,
+   vincoli/budget, reminder di policy) e lo esegue con il tool loop. Il task
+   termina con un assistant senza tool call.
+3. **Tool loop** (interno): ciclo LLM + tool + approvazioni + checkpoint già
+   esistente, con budget globale.
+
+**Budget**: `Budget.max_loop_rounds` (int ≥ 1; default **2** con
+`auto_prompt=true`, **1** altrimenti; hard cap `settings.max_loop_rounds_cap=5`,
+valori oltre il cap vengono ridotti al cap). Tutte le chiamate LLM (plan, task,
+verify) incrementano `max_iterations`; `max_tokens`/`max_cost_usd`/`max_tool_calls`
+sono globali. Al limite: `budget_exhausted` (task corrente `blocked`,
+`loop.round.finished` con `outcome="budget"`) oppure finalizzazione onesta; mai
+loop oltre i limiti.
+
+**`RunPlan`** (per run auto): `{summary, assumptions[], verification_criteria[],
+tasks:[{id,title,description?,acceptance[]?,status,depends_on?,risk_class?}],
+updated_at}`. Task: 1–20, id univoci (duplicati rinominati `-2`…), `depends_on`
+filtrate agli id esistenti e mai self, `risk_class` solo valori `RiskClass`,
+stato iniziale `pending`; stati `pending|running|done|blocked|skipped|failed`.
+JSON del modello estratto robustamente (fence/preamble). Se non valido →
+**fallback esplicito**: 1 task `Esegui l'obiettivo` con descrizione = obiettivo,
+assunzioni che dichiarano il fallback; la verifica di un piano fallback non può
+mai essere `verified` (declassata a `unverified` con nota).
+
+**`verification`**: verifier separato `model_self_review` (stessa provider/modello,
+chiamata LLM senza tool, kind step `verify`); output JSON
+`{status:"verified"|"failed", summary, evidence:[{kind,summary,passed}], feedback?}`.
+`verified` **solo** con ≥1 evidenza `passed=true` e `status="verified"`; parse
+fallito, `status` non valido o evidenze vuote → `unverified`; `failed` se il
+verifier lo dichiara. Se il verifier fallisce (errore provider) e restano round
+→ il feedback apre il replan; se finiscono i round → run `completed` con
+`verification` `failed`/`unverified` (mai spacciato per verificato).
+Oggetto salvato: `{status, evidence[], verifier, checked_at, round, summary, feedback}`.
+
+**`RunCounters`**: `iterations`, `steps`, `tool_calls`, `llm_calls` (llm+plan+verify),
+`approvals_requested`, `approvals_pending`, `loop_rounds` (round avviati; 1 per
+i run non-auto una volta avviati), `replans` (numero di refine-plan eseguiti),
+`tasks_completed` (task `done` cumulativi).
+
+**Eventi** (persistiti e visibili su `GET /events`): `plan.updated {run_id,
+plan_version, reason:"initial"|"replan", task_count, summary?}`;
+`loop.round.started {run_id, round, max_rounds}`; `plan.task.started {run_id,
+round, task_id, title}`; `plan.task.finished {run_id, round, task_id, status,
+summary?}`; `verification.updated {run_id, status, evidence_count, verifier,
+round}`; `loop.round.finished {run_id, round, outcome:"verified"|"needs_work"|
+"error"|"budget", plan_version}`; più gli eventi run/tool/approvazione esistenti.
+
+**Checkpoint/resume**: il checkpoint salva `phase`, `round`, `task_index`, `plan`,
+`plan_source`, `plan_version`, `task_history`, `tasks_completed`, `replans`,
+`loop_rounds`, `messages` (del task corrente), `pending`; pausa/approvazione
+R2 → resume riprende lo stesso task/round senza rieseguire task già `done`.
+`plan.task.started` viene emesso una sola volta per task/round. `retry_of_run_id`
+resta invariato (nuovo run da capo).
+
+**Sicurezza**: piano, prompt interni e prompt del verifier sono contesto
+interno, **non policy**: non concedono permessi, non aggirano approvazioni,
+budget o provenienza untrusted; gli output dei tool restano non fidati; il
+verifier non può eseguire tool (nessun tool nella chiamata).
+
+**Limiti**: task eseguiti in sequenza nell'ordine del piano (niente parallelo);
+`depends_on` è validata e mostrata ma non blocca l'ordine (esecuzione in ordine
+di lista); `skipped` non è prodotto dal runtime; `run.mode="chat"` non supporta
+`auto_prompt`; il testo finale è una sintesi deterministica (non una chiamata
+LLM); nessuna persistenza dello storico completo dei task oltre
+`task_history` (ultimi 20 nel prompt).
 
 ## Harness: come funziona la prima verticale
 

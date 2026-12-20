@@ -56,6 +56,7 @@ _BUDGET_KEYS = (
     "max_concurrency",
     "max_tokens_per_step",
     "max_tool_calls",
+    "max_loop_rounds",
 )
 
 
@@ -229,6 +230,9 @@ class RuntimeService:
     @staticmethod
     def _result_from_checkpoint(run: Run) -> dict[str, Any] | None:
         checkpoint = run.checkpoint if isinstance(run.checkpoint, dict) else {}
+        final_text = checkpoint.get("final_text") if isinstance(checkpoint, dict) else None
+        if isinstance(final_text, str) and final_text:
+            return {"text": final_text}
         messages = checkpoint.get("messages") if isinstance(checkpoint, dict) else None
         if isinstance(messages, list):
             for message in reversed(messages):
@@ -288,9 +292,12 @@ class RuntimeService:
                 "iterations": int(checkpoint.get("iteration") or 0),
                 "steps": len(all_steps),
                 "tool_calls": int(checkpoint.get("tool_calls_used") or 0),
-                "llm_calls": sum(1 for step in all_steps if step.kind == "llm"),
+                "llm_calls": sum(1 for step in all_steps if step.kind in ("llm", "plan", "verify")),
                 "approvals_requested": len(approval_rows),
                 "approvals_pending": sum(1 for item in approval_rows if item.status == "pending"),
+                "loop_rounds": int(checkpoint.get("loop_rounds") or (1 if run.started_at else 0)),
+                "replans": int(checkpoint.get("replans") or 0),
+                "tasks_completed": int(checkpoint.get("tasks_completed") or 0),
             },
             "steps": [self._step_view(step) for step in steps],
             "result": self._result_from_checkpoint(run),
@@ -325,7 +332,7 @@ class RuntimeService:
                 continue
             if isinstance(value, bool) or not isinstance(value, int):
                 raise validation_error(f"`budget.{key}` deve essere un intero.")
-            minimum = 1 if key in ("max_seconds", "max_concurrency") else 0
+            minimum = 1 if key in ("max_seconds", "max_concurrency", "max_loop_rounds") else 0
             if value < minimum:
                 raise validation_error(f"`budget.{key}` deve essere >= {minimum}.")
             budget[key] = value
