@@ -14,6 +14,11 @@
 > sticky), lease, cooldown/quarantena/circuit breaker, failover pre-stream tra
 > credenziali/provider, quota group CRUD + reset, budget ledger (prenotazione
 > stimata dove l'adapter sa stimarla).
+> **Plan Review fatto**: con `input.plan_review=true` (solo `auto_prompt`, solo
+> agent) il run si mette in pausa (`pause_reason=plan_review`) dopo il piano
+> iniziale e prima di ogni task/tool; `POST /runs/{id}/plan/approve` e
+> `PATCH /runs/{id}/plan` (If-Match su `plan_version`) gestiscono revisione e
+> approvazione. I replan dei round successivi restano automatici.
 > **Mancano**: streaming token-per-token
 > del modello (oggi `message.delta` porta il testo finale completo), verifica
 > automatica (`verification` resta `unverified`), memoria/RAG completa, team,
@@ -85,6 +90,7 @@ Vedi [`myagentd/core/settings.py`](myagentd/core/settings.py) per l'elenco compl
 | B-07: conversazioni (`/conversations*`), messaggi (`/conversations/{id}/messages`, chat/agent, `client_message_id` + `Idempotency-Key`), FTS5, SSE `/events` + ticket, usage (`/usage/events|summary`) | fatto | `runtime/conversations.py`, `core/fts.py`, `api/routers/chat.py` |
 | Auto Prompting v2: loop annidati round → task → tool, piano JSON strutturato, verifier `model_self_review`, replan, `max_loop_rounds`, eventi plan/loop/verification, checkpoint per round/task | fatto | `runtime/autoprompt.py`, `runtime/engine.py` |
 | B-06: pool multi-chiave (strategie, lease, cooldown/circuit breaker, failover pre-stream), quota group CRUD+reset, budget ledger | fatto | `pool/manager.py`, `runtime/engine.py`, `providers/admin_service.py`, `api/routers/providers.py` |
+| Plan Review: `input.plan_review`/`MessageCreateRequest.plan_review`, pausa `pause_reason=plan_review` prima dei task, `POST /runs/{id}/plan/approve`, `PATCH /runs/{id}/plan` (If-Match), eventi `plan.review.requested`/`plan.approved`, `plan.updated.reason=manual` | fatto | `runtime/engine.py`, `runtime/service.py`, `runtime/autoprompt.py`, `api/routers/runs.py` |
 | B-05: adapter canonici (`openai_chat`, `openai_responses`, `openai_compatible`, `anthropic_messages`, `gemini`, `ollama`, `lmstudio`, `fake`), error mapping, SSRF base; CRUD provider/credenziali (secret write-only nel vault, masked/fingerprint, ETag/If-Match, rotazione, kill switch); test/probe con consenso; catalogo modelli | fatto | `myagentd/providers/`, `api/routers/providers.py`, `core/netguard.py` |
 | B-13 audience: route admin solo sul listener admin (404 sull'operatore); `/status`, `/openapi.json` autenticati | fatto | `api/app.py`, `api/deps.py`, `api/routers/system.py` |
 | Rate limit auth/pairing in memoria + `Retry-After`/`X-RateLimit-*` | fatto (per-processo) | `auth/rate_limit.py` |
@@ -223,6 +229,70 @@ solo NON rinnova la freschezza. Sul listener operatore la rotta non esiste (404)
 - **Setting** `MYAGENTD_POOL_*`: `pool_lease_ttl_seconds`, `pool_max_attempts`,
   `pool_circuit_failures`, `pool_circuit_cooldown_seconds`,
   `pool_rate_limit_cooldown_seconds`, `pool_default_cooldown_seconds`.
+
+## Plan Review (pianifica prima, esegui dopo approvazione)
+
+- **Attivazione**: `input.plan_review=true` in un run `agent` con
+  `input.auto_prompt=true` (via `POST /runs`) oppure
+  `MessageCreateRequest.plan_review=true` in `mode="agent"` con
+  `auto_prompt=true`. `plan_review=true` senza `auto_prompt` → **400
+  `validation_error`**; in `mode="chat"` `plan_review=true` → 400. Il turno da
+  conversazione propaga `input.plan_review`; per la chat il campo non viene
+  passato al run.
+- **Comportamento**: dopo il piano iniziale (round 1) e **prima di qualsiasi
+  task/tool**, il run va in `paused` con `pause_reason="plan_review"`; emette
+  `plan.updated` (initial), `loop.round.started`, `plan.review.requested
+  {run_id, plan_version, task_count}` e `run.status` paused (reason
+  `plan_review`); audit `run.paused` (details `reason=plan_review`,
+  `plan_version`, `task_count`). Step eseguiti: solo `plan`; nessun
+  `plan.task.started`, tool o usage di task. Checkpoint:
+  `plan_review_required`, `plan_ready=false`, `phase="plan_review"`.
+  `POST /runs/{id}/resume` su un run in review → **409 `invalid_state`** (serve
+  approvare o annullare). `cancel` resta la via per rifiutare.
+- **`POST /runs/{run_id}/plan/approve`** body `{plan_version: int ≥1, note?}`,
+  auth come pause/resume (`require_auth`, scope write; non admin-only):
+  richiede `paused` + `pause_reason=plan_review` → altrimenti **409
+  `invalid_state`**; `plan_version` diversa da quella corrente → **409
+  `plan_version_conflict`**; approva: `plan_ready=true`, `phase="task"`,
+  pulisce `pause_reason`, emette `plan.approved {run_id, plan_version,
+  approved_by}` (approved_by = `device_id` dell'attore) e `run.status`
+  **`queued`** con reason `plan_approved`; il worker riparte dallo stesso
+  task/round ed emette `run.status` running. Audit `run.plan.approved`
+  (plan_version, note, approved_by). L'approvazione del piano **non** sostituisce
+  le approvazioni dei tool: R2+/R1-manuale restano soggetti a policy.
+  L'endpoint non è idempotente: una seconda chiamata dopo l'approvazione → 409
+  `invalid_state`.
+- **`PATCH /runs/{run_id}/plan`** body `RunPlanUpdate {plan, reason?}`,
+  `If-Match` obbligatorio sulla `plan_version`: header mancante → **412
+  `precondition_failed`**; header presente ma diverso dalla versione corrente →
+  **409 `plan_version_conflict`**; formato accettato `"N"`, `N`, `W/"N"`, `*`.
+  Consentito solo in stato `planning` (non prodotto oggi dal runtime) o
+  `paused` + `pause_reason=plan_review`; altrimenti **409 `invalid_state`**.
+  Validazione: schema Pydantic (1–20 task, `status` in
+  pending|running|done|blocked|skipped|failed, acceptance/criteria/dipendenze
+  liste di stringhe, risk_class ammesso) + normalizzazione (`id` unici → 400,
+  `depends_on` verso task inesistenti o self → 400, titoli obbligatori, `summary`
+  stringa o null). Sostituisce il piano, incrementa `plan_version` di 1,
+  `plan_source="manual"` (la verifica non viene declassata), azzera
+  `task_index`/`task_history`/`messages`, `plan_ready=false` (serve nuova
+  approvazione), `phase="plan_review"`; non cambia lo stato del run. Emette
+  `plan.updated {run_id, plan_version, reason:"manual", task_count, summary}`;
+  audit `run.plan.updated` (plan_version, reason manual, note=body.reason,
+  source manual). Dopo un PATCH l'approvazione deve usare la nuova versione.
+- **Replan successivi**: solo il piano iniziale (round 1) richiede
+  approvazione; i round di replan automatici di Auto Prompting non si fermano.
+- **Eventi**: `plan.review.requested {run_id, plan_version, task_count}`,
+  `plan.approved {run_id, plan_version, approved_by}`; `plan.updated.reason`
+  include `manual`. Ordine tipico: `run.status` queued → `run.status` running →
+  `usage.updated` → `plan.updated` → `loop.round.started` →
+  `plan.review.requested` → `run.status` paused → (approve) `plan.approved` →
+  `run.status` queued → `run.status` running → `plan.task.started` → …
+- **Limiti**: il piano in review può essere incompleto (es. fallback senza
+  acceptance/criteria): viene mostrato così com'è; un piano fallback resta
+  declassato a `unverified` anche dopo l'approvazione. Nessun endpoint di
+  reject dedicato (usare `/cancel`). `PATCH` non cambia lo stato; nessun
+  `plan_review_every_round`. Un run paused per `plan_review` non è riprendibile
+  con `/resume`; `retry` invariato.
 
 ## Auto Prompting v2 (loop annidati)
 

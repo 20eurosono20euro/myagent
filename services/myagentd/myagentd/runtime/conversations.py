@@ -410,10 +410,13 @@ class ConversationService:
         model = model.strip() if isinstance(model, str) else (conversation.default_model or None)
         auto_prompt = bool(data.get("auto_prompt") or False)
         max_loop_rounds = data.get("max_loop_rounds")
-        if mode == "chat" and (auto_prompt or max_loop_rounds is not None):
+        plan_review = bool(data.get("plan_review") or False)
+        if mode == "chat" and (auto_prompt or max_loop_rounds is not None or plan_review):
             raise validation_error(
-                '`auto_prompt` e `max_loop_rounds` sono supportati solo con `mode="agent"`.'
+                '`auto_prompt`, `max_loop_rounds` e `plan_review` sono supportati solo con `mode="agent"`.'
             )
+        if plan_review and not auto_prompt:
+            raise validation_error("`plan_review` richiede `auto_prompt=true`.")
         if max_loop_rounds is not None and (
             not isinstance(max_loop_rounds, int) or isinstance(max_loop_rounds, bool) or max_loop_rounds < 1
         ):
@@ -480,6 +483,7 @@ class ConversationService:
             run_input["model"] = model
         if mode == "agent":
             run_input["auto_prompt"] = auto_prompt
+            run_input["plan_review"] = plan_review
         run_budget: dict[str, Any] = {}
         if max_loop_rounds is not None:
             run_budget["max_loop_rounds"] = max_loop_rounds

@@ -35,6 +35,7 @@ from myagentd.tools.registry import RiskClass
 
 MAX_PLAN_TASKS = 20
 PLAN_RISK_CLASSES = frozenset(member.value for member in RiskClass)
+MANUAL_TASK_STATUSES = ("pending", "running", "done", "blocked", "skipped", "failed")
 
 PLAN_SYSTEM_PROMPT = (
     "Sei il pianificatore di un harness agentico locale. Rispondi SOLO con un oggetto JSON valido, "
@@ -457,6 +458,94 @@ def build_final_text(
     return "\n".join(lines)
 
 
+def validate_manual_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
+    """Valida un piano inviato da PATCH /runs/{id}/plan (1-20 task, id unici, status validi).
+
+    Solleva `ValueError` con un messaggio leggibile; ritorna il piano normalizzato con
+    `updated_at` impostato a ora. `depends_on` deve riferire id esistenti (mai se stesso).
+    """
+
+    if not isinstance(plan, Mapping):
+        raise ValueError("`plan` deve essere un oggetto.")
+    raw_tasks = plan.get("tasks")
+    if not isinstance(raw_tasks, list) or not raw_tasks:
+        raise ValueError("`plan.tasks` deve essere una lista non vuota (1-20 task).")
+    if len(raw_tasks) > MAX_PLAN_TASKS:
+        raise ValueError(f"`plan.tasks` può contenere al massimo {MAX_PLAN_TASKS} task.")
+    tasks: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for index, item in enumerate(raw_tasks):
+        if not isinstance(item, Mapping):
+            raise ValueError(f"`plan.tasks[{index}]` deve essere un oggetto.")
+        raw_id = item.get("id")
+        if not isinstance(raw_id, str) or not raw_id.strip():
+            raise ValueError(f"`plan.tasks[{index}].id` obbligatorio.")
+        task_id = raw_id.strip()[:80]
+        if task_id in seen:
+            raise ValueError(f"`plan.tasks[{index}].id` duplicato: {task_id}.")
+        seen.add(task_id)
+        title = item.get("title")
+        if not isinstance(title, str) or not title.strip():
+            raise ValueError(f"`plan.tasks[{index}].title` obbligatorio.")
+        status = item.get("status", "pending")
+        if status not in MANUAL_TASK_STATUSES:
+            raise ValueError(f"`plan.tasks[{index}].status` non valido: {status!r}.")
+        description = item.get("description")
+        if description is not None and not isinstance(description, str):
+            raise ValueError(f"`plan.tasks[{index}].description` deve essere una stringa o null.")
+        acceptance = item.get("acceptance", [])
+        if not isinstance(acceptance, list) or any(not isinstance(entry, str) for entry in acceptance):
+            raise ValueError(f"`plan.tasks[{index}].acceptance` deve essere una lista di stringhe.")
+        depends_on = item.get("depends_on") or []
+        if not isinstance(depends_on, list) or any(not isinstance(entry, str) for entry in depends_on):
+            raise ValueError(f"`plan.tasks[{index}].depends_on` deve essere una lista di stringhe.")
+        risk_class = item.get("risk_class")
+        if risk_class is not None and (
+            not isinstance(risk_class, str) or risk_class not in PLAN_RISK_CLASSES
+        ):
+            raise ValueError(f"`plan.tasks[{index}].risk_class` non valido: {risk_class!r}.")
+        tasks.append(
+            {
+                "id": task_id,
+                "title": title.strip()[:300],
+                "description": description.strip()[:4000] if isinstance(description, str) else None,
+                "acceptance": [entry.strip()[:500] for entry in acceptance if entry.strip()],
+                "depends_on": [],
+                "risk_class": risk_class,
+                "status": status,
+            }
+        )
+    id_set = {task["id"] for task in tasks}
+    for task, item in zip(tasks, raw_tasks, strict=True):
+        deps = item.get("depends_on") or []
+        for dep in deps:
+            dep_id = dep.strip()
+            if dep_id not in id_set:
+                raise ValueError(
+                    f"`plan.tasks[{task['id']}].depends_on` referenzia un task inesistente: {dep_id}."
+                )
+            if dep_id == task["id"]:
+                raise ValueError(f"`plan.tasks[{task['id']}].depends_on` non può referenziare se stesso.")
+            if dep_id not in task["depends_on"]:
+                task["depends_on"].append(dep_id)
+    summary = plan.get("summary")
+    if summary is not None and not isinstance(summary, str):
+        raise ValueError("`plan.summary` deve essere una stringa o null.")
+    lists: dict[str, list[str]] = {}
+    for name in ("assumptions", "verification_criteria"):
+        value = plan.get(name, [])
+        if not isinstance(value, list) or any(not isinstance(entry, str) for entry in value):
+            raise ValueError(f"`plan.{name}` deve essere una lista di stringhe.")
+        lists[name] = [entry.strip()[:500] for entry in value if entry.strip()]
+    return {
+        "summary": summary.strip()[:2000] if isinstance(summary, str) and summary.strip() else "",
+        "assumptions": lists["assumptions"],
+        "verification_criteria": lists["verification_criteria"],
+        "tasks": tasks,
+        "updated_at": iso_z(utc_now()),
+    }
+
+
 __all__ = [
     "MAX_PLAN_TASKS",
     "PLAN_SYSTEM_PROMPT",
@@ -468,5 +557,6 @@ __all__ = [
     "parse_verification",
     "plan_prompt",
     "task_prompt",
+    "validate_manual_plan",
     "verifier_messages",
 ]

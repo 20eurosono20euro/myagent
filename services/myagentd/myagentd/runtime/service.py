@@ -11,6 +11,7 @@ all'hash degli argomenti. Rifiuto o scadenza di un'approvazione mettono il run i
 
 from __future__ import annotations
 
+import copy
 import threading
 from collections.abc import Mapping
 from pathlib import Path
@@ -30,6 +31,7 @@ from myagentd.db.engine import Database
 from myagentd.db.models import Approval, Project, Run, RunStep
 from myagentd.db.repositories import AuditRepository
 from myagentd.policy.engine import normalize_autonomy
+from myagentd.runtime.autoprompt import validate_manual_plan
 from myagentd.runtime.engine import RunEngine
 
 TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled", "budget_exhausted"})
@@ -351,6 +353,12 @@ class RuntimeService:
         task = input_data.get("task")
         if not isinstance(task, str) or not task.strip():
             raise validation_error("`input.task` obbligatorio (obiettivo del run).")
+        auto_prompt = input_data.get("auto_prompt") is True
+        plan_review_raw = input_data.get("plan_review")
+        if plan_review_raw is not None and not isinstance(plan_review_raw, bool):
+            raise validation_error("`input.plan_review` deve essere booleano.")
+        if plan_review_raw is True and not auto_prompt:
+            raise validation_error("`input.plan_review` richiede `input.auto_prompt=true`.")
         project_id = data.get("project_id")
         if not isinstance(project_id, str) or not project_id:
             raise validation_error(
@@ -542,6 +550,12 @@ class RuntimeService:
 
     def resume_run(self, session: Session, *, actor: AuthContext, run_id: str) -> dict[str, Any]:
         run = self._get_run(session, actor, run_id)
+        if run.status == "paused" and run.pause_reason == "plan_review":
+            raise AppError(
+                "invalid_state",
+                detail="Run in attesa di revisione del piano: non riprendibile con /resume senza approvazione.",
+                action="Approva o modifica il piano con POST /runs/{run_id}/plan/approve o PATCH /runs/{run_id}/plan; per rifiutare usa /cancel.",
+            )
         if run.status not in ("paused", "interrupted"):
             raise AppError(
                 "invalid_state", detail=f"Run non riprendibile nello stato attuale ({run.status})."
@@ -557,6 +571,184 @@ class RuntimeService:
             action="run.resumed",
             target_type="run",
             target_id=run.id,
+        )
+        session.flush()
+        return self.run_view(session, run)
+
+    # =====================================================================
+    # Plan Review: approvazione e modifica manuale del piano
+    # =====================================================================
+    def approve_plan(
+        self,
+        session: Session,
+        *,
+        actor: AuthContext,
+        run_id: str,
+        plan_version: int,
+        note: str | None,
+    ) -> dict[str, Any]:
+        """Approva il piano di un run in pausa per revisione (`pause_reason=plan_review`)."""
+
+        run = self._get_run(session, actor, run_id)
+        if run.status != "paused" or run.pause_reason != "plan_review":
+            raise AppError(
+                "invalid_state",
+                detail=(
+                    f"Il run non è in attesa di revisione del piano (status={run.status}, "
+                    f"pause_reason={run.pause_reason})."
+                ),
+                action="L'approvazione del piano è possibile solo con run paused e pause_reason=plan_review.",
+            )
+        current_version = int(run.plan_version or 0)
+        if int(plan_version) != current_version:
+            raise AppError(
+                "plan_version_conflict",
+                detail=f"Versione del piano non aggiornata: richiesta {plan_version}, corrente {current_version}.",
+                action="Ricarica il run (GET /runs/{run_id}) e approva la plan_version corrente.",
+                errors=[
+                    {
+                        "field": "body.plan_version",
+                        "message": f"atteso {current_version}",
+                        "type": "mismatch",
+                    }
+                ],
+            )
+        now = utc_now()
+        checkpoint = dict(run.checkpoint or {})
+        checkpoint["plan_review_required"] = True
+        checkpoint["plan_ready"] = True
+        checkpoint["phase"] = "task"
+        checkpoint["approved_plan_version"] = current_version
+        checkpoint["plan_approved_by"] = actor.device_id
+        checkpoint["plan_approved_at"] = iso_z(now)
+        run.checkpoint = copy.deepcopy(checkpoint)
+        run.pause_reason = None
+        run.finished_at = None
+        run.error = None
+        self.engine.emit(
+            session,
+            workspace_id=run.workspace_id,
+            type="plan.approved",
+            run=run,
+            data={
+                "run_id": run.id,
+                "plan_version": current_version,
+                "approved_by": actor.device_id,
+            },
+        )
+        # Il run torna in coda; il worker emette run.status running all'avvio effettivo.
+        self._status_event(session, run, "queued", reason="plan_approved")
+        self._audit(
+            session,
+            actor=actor,
+            workspace_id=run.workspace_id,
+            action="run.plan.approved",
+            target_type="run",
+            target_id=run.id,
+            details={"plan_version": current_version, "note": note, "approved_by": actor.device_id},
+        )
+        session.flush()
+        return self.run_view(session, run)
+
+    def update_plan(
+        self,
+        session: Session,
+        *,
+        actor: AuthContext,
+        run_id: str,
+        plan: Mapping[str, Any],
+        reason: str | None,
+        if_match: str | None,
+    ) -> dict[str, Any]:
+        """Sostituisce il piano (If-Match su plan_version), in planning o plan_review."""
+
+        run = self._get_run(session, actor, run_id)
+        allowed = run.status == "planning" or (run.status == "paused" and run.pause_reason == "plan_review")
+        if not allowed:
+            raise AppError(
+                "invalid_state",
+                detail=(
+                    "Il piano è modificabile solo in stato planning oppure in pausa per revisione "
+                    f"(status={run.status}, pause_reason={run.pause_reason})."
+                ),
+                action="Attendi il plan review (paused + plan_review) o annulla/riprendi il run.",
+            )
+        current_version = int(run.plan_version or 0)
+        if if_match is None or not str(if_match).strip():
+            raise AppError(
+                "precondition_failed",
+                status=412,
+                detail="Header If-Match obbligatorio per modificare il piano.",
+                action='Invia If-Match con la plan_version corrente (es. "1" o 1).',
+                errors=[{"field": "header.If-Match", "message": "obbligatorio", "type": "missing"}],
+            )
+        tokens = [part.strip() for part in str(if_match).split(",")]
+        accepted = {
+            f'"{current_version}"',
+            str(current_version),
+            f'W/"{current_version}"',
+        }
+        if "*" not in tokens and not any(token in accepted for token in tokens):
+            raise AppError(
+                "plan_version_conflict",
+                detail=(
+                    f"Versione del piano non aggiornata: If-Match {if_match.strip()} != plan_version "
+                    f"corrente {current_version}."
+                ),
+                action="Ricarica il run (GET /runs/{run_id}) e ripeti la PATCH con la plan_version corrente.",
+                errors=[
+                    {
+                        "field": "header.If-Match",
+                        "message": f"atteso {current_version}",
+                        "type": "mismatch",
+                    }
+                ],
+            )
+        try:
+            new_plan = validate_manual_plan(plan)
+        except ValueError as exc:
+            raise validation_error(str(exc)) from exc
+        new_version = current_version + 1
+        run.plan = copy.deepcopy(new_plan)
+        run.plan_version = new_version
+        checkpoint = dict(run.checkpoint or {})
+        checkpoint["plan"] = copy.deepcopy(new_plan)
+        checkpoint["plan_version"] = new_version
+        checkpoint["plan_source"] = "manual"
+        checkpoint["plan_ready"] = False
+        checkpoint["task_index"] = 0
+        checkpoint["task_history"] = []
+        checkpoint["messages"] = []
+        if run.status == "paused":
+            checkpoint["phase"] = "plan_review"
+        run.checkpoint = copy.deepcopy(checkpoint)
+        self.engine.emit(
+            session,
+            workspace_id=run.workspace_id,
+            type="plan.updated",
+            run=run,
+            data={
+                "run_id": run.id,
+                "plan_version": new_version,
+                "reason": "manual",
+                "task_count": len(new_plan["tasks"]),
+                "summary": str(new_plan.get("summary") or "")[:300],
+            },
+        )
+        self._audit(
+            session,
+            actor=actor,
+            workspace_id=run.workspace_id,
+            action="run.plan.updated",
+            target_type="run",
+            target_id=run.id,
+            details={
+                "plan_version": new_version,
+                "reason": "manual",
+                "note": reason,
+                "task_count": len(new_plan["tasks"]),
+                "source": "manual",
+            },
         )
         session.flush()
         return self.run_view(session, run)

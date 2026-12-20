@@ -5,26 +5,30 @@ stessi scope `read/write/approve` di un dispositivo operatore o admin):
 - `POST /projects`, `GET /projects`, `GET /projects/{id}`;
 - `POST /runs` (202, accoda), `GET /runs`, `GET /runs/{id}`,
   `GET /runs/{id}/trace`, `POST /runs/{id}/cancel|pause|resume|retry`;
+- Plan Review: `POST /runs/{id}/plan/approve` (approva il piano in
+  `paused + pause_reason=plan_review`) e `PATCH /runs/{id}/plan` (If-Match su
+  `plan_version`, in `planning` o `paused + plan_review`);
 - `GET /approvals`, `GET /approvals/{id}`, `POST /approvals/{id}/decision`.
 
 Non ancora esposti (prossimi blocchi): `/runs/{id}/input` (waiting_input),
-`PATCH /runs/{id}/plan`, `/runs/{id}/audit|artifacts`, `/events` SSE,
-`/conversations`.
+`/runs/{id}/audit|artifacts`, `/runs/{id}/input`, export/import.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from myagentd.api.deps import get_container, require_auth, run_action
 from myagentd.api.schemas import (
     ApprovalDecisionRequest,
+    PlanApprovalRequest,
     ProjectCreate,
     RunCancelRequest,
     RunCreateRequest,
+    RunPlanUpdate,
 )
 from myagentd.auth.tokens import AuthContext
 from myagentd.core.version import API_PREFIX
@@ -175,6 +179,46 @@ def resume_run(request: Request, run_id: str, actor: AuthContext = Depends(requi
     container = get_container(request)
     with container.db.session() as session:
         return container.runtime.resume_run(session, actor=actor, run_id=run_id)
+
+
+@runs_router.post(
+    "/runs/{run_id}/plan/approve",
+    summary="Approva il piano in revisione (paused + pause_reason=plan_review)",
+)
+def approve_plan(
+    request: Request,
+    run_id: str,
+    body: PlanApprovalRequest,
+    actor: AuthContext = Depends(require_auth),
+) -> dict[str, Any]:
+    container = get_container(request)
+    with container.db.session() as session:
+        return container.runtime.approve_plan(
+            session, actor=actor, run_id=run_id, plan_version=body.plan_version, note=body.note
+        )
+
+
+@runs_router.patch(
+    "/runs/{run_id}/plan",
+    summary="Sostituisce il piano (If-Match su plan_version; planning o plan_review)",
+)
+def update_plan(
+    request: Request,
+    run_id: str,
+    body: RunPlanUpdate,
+    if_match: str | None = Header(default=None, alias="If-Match"),
+    actor: AuthContext = Depends(require_auth),
+) -> dict[str, Any]:
+    container = get_container(request)
+    with container.db.session() as session:
+        return container.runtime.update_plan(
+            session,
+            actor=actor,
+            run_id=run_id,
+            plan=body.plan.model_dump(),
+            reason=body.reason,
+            if_match=if_match,
+        )
 
 
 @runs_router.post("/runs/{run_id}/retry", status_code=202, summary="Crea un nuovo run per riprovare")

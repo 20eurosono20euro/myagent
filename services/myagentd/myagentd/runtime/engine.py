@@ -1235,7 +1235,7 @@ class RunEngine:
         plan_raw = checkpoint.get("plan")
         plan: dict[str, Any] | None = plan_raw if isinstance(plan_raw, dict) else None
         phase = str(checkpoint.get("phase") or ("plan" if plan is None else "task"))
-        if phase not in ("plan", "task", "verify", "finalize"):
+        if phase not in ("plan", "task", "verify", "finalize", "plan_review"):
             phase = "plan"
         if checkpoint.get("pending"):
             outcome = self._advance_pending(session, run, checkpoint, project, root)
@@ -1245,6 +1245,30 @@ class RunEngine:
             phase = str(checkpoint.get("phase") or phase)
             run.checkpoint = copy.deepcopy(checkpoint)
             session.flush()
+        if phase == "plan_review":
+            if checkpoint.get("plan_ready"):
+                # Piano approvato (POST /plan/approve): si procede con i task.
+                phase = "task"
+                checkpoint["phase"] = "task"
+                run.checkpoint = copy.deepcopy(checkpoint)
+                session.flush()
+            else:
+                # Difensivo: senza approvazione non si esegue alcun task (via API il
+                # resume è rifiutato con 409; serve /plan/approve o /plan PATCH).
+                previous = run.status
+                run.pause_reason = "plan_review"
+                if run.status != "paused":
+                    run.status = "paused"
+                    self.emit(
+                        session,
+                        workspace_id=run.workspace_id,
+                        type="run.status",
+                        run=run,
+                        data={"status": "paused", "previous_status": previous, "reason": "plan_review"},
+                    )
+                run.checkpoint = copy.deepcopy(checkpoint)
+                session.flush()
+                return
 
         while True:
             session.refresh(run)
@@ -1337,6 +1361,51 @@ class RunEngine:
                     },
                 )
                 session.flush()
+                if (
+                    round_no <= 1
+                    and checkpoint.get("plan_review_required")
+                    and not checkpoint.get("plan_ready")
+                ):
+                    # Plan Review: il piano iniziale va approvato prima di ogni task/tool.
+                    checkpoint["phase"] = "plan_review"
+                    run.checkpoint = copy.deepcopy(checkpoint)
+                    previous = run.status
+                    run.status = "paused"
+                    run.pause_reason = "plan_review"
+                    self.emit(
+                        session,
+                        workspace_id=run.workspace_id,
+                        type="plan.review.requested",
+                        run=run,
+                        data={
+                            "run_id": run.id,
+                            "plan_version": version,
+                            "task_count": len(new_plan["tasks"]),
+                        },
+                    )
+                    self.emit(
+                        session,
+                        workspace_id=run.workspace_id,
+                        type="run.status",
+                        run=run,
+                        data={"status": "paused", "previous_status": previous, "reason": "plan_review"},
+                    )
+                    self.audit(
+                        session,
+                        workspace_id=run.workspace_id,
+                        actor_type="runtime",
+                        actor_id="runtime",
+                        action="run.paused",
+                        target_type="run",
+                        target_id=run.id,
+                        details={
+                            "reason": "plan_review",
+                            "plan_version": version,
+                            "task_count": len(new_plan["tasks"]),
+                        },
+                    )
+                    session.flush()
+                    return
                 phase = "task"
                 continue
 
@@ -1538,7 +1607,7 @@ class RunEngine:
                         limits=limits,
                     )
                     verification = parse_verification(vtext, round_no=round_no)
-                    if checkpoint.get("plan_source") != "model":
+                    if checkpoint.get("plan_source") not in ("model", "manual"):
                         # Piano fallback: non si dichiara mai "verified".
                         if verification["status"] == "verified":
                             verification["status"] = "unverified"
@@ -1771,6 +1840,9 @@ class RunEngine:
         if run.started_at is None:
             run.started_at = now
         auto_prompt = bool(run.input.get("auto_prompt")) if isinstance(run.input, Mapping) else False
+        plan_review = (
+            bool(run.input.get("plan_review")) if isinstance(run.input, Mapping) and auto_prompt else False
+        )
         first = not checkpoint.get("started") and not checkpoint.get("messages")
         if first:
             instructions = self._load_instructions(project)
@@ -1788,6 +1860,8 @@ class RunEngine:
                 "credential_id": None,
                 "model": run.input.get("model") if isinstance(run.input, Mapping) else None,
                 "auto_prompt": auto_prompt,
+                "plan_review_required": plan_review,
+                "plan_ready": False,
                 "loop_rounds": 1,
                 "replans": 0,
                 "tasks_completed": 0,

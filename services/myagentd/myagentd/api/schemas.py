@@ -139,6 +139,7 @@ class MessageCreateRequest(BaseModel):
     context_options: dict[str, Any] | None = None
     auto_prompt: bool = False
     max_loop_rounds: int | None = Field(default=None, ge=1)
+    plan_review: bool = False
 
 
 # =========================================================================
@@ -184,6 +185,42 @@ class RunCancelRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     reason: str | None = Field(default=None, max_length=500)
+
+
+class PlanTaskInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=80)
+    title: str = Field(min_length=1, max_length=300)
+    status: Literal["pending", "running", "done", "blocked", "skipped", "failed"] = "pending"
+    description: str | None = Field(default=None, max_length=4000)
+    acceptance: list[str] = Field(default_factory=list)
+    depends_on: list[str] | None = None
+    risk_class: str | None = Field(default=None, max_length=40)
+
+
+class RunPlanInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    summary: str | None = Field(default=None, max_length=2000)
+    tasks: list[PlanTaskInput] = Field(min_length=1, max_length=20)
+    assumptions: list[str] = Field(default_factory=list)
+    verification_criteria: list[str] = Field(default_factory=list)
+    updated_at: str | None = Field(default=None, max_length=64)
+
+
+class RunPlanUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    plan: RunPlanInput
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class PlanApprovalRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    plan_version: int = Field(ge=1)
+    note: str | None = Field(default=None, max_length=500)
 
 
 class ApprovalDecisionRequest(BaseModel):
@@ -310,6 +347,8 @@ __all__ = [
     "PairingClaimRequest",
     "PairingCompleteRequest",
     "PairingStartRequest",
+    "PlanApprovalRequest",
+    "PlanTaskInput",
     "ProjectCreate",
     "ProviderCreate",
     "ProviderStrategy",
@@ -319,5 +358,7 @@ __all__ = [
     "RunBudget",
     "RunCancelRequest",
     "RunCreateRequest",
+    "RunPlanInput",
+    "RunPlanUpdate",
     "StepUpRequest",
 ]
