@@ -568,6 +568,25 @@ Windows/macOS; la sandbox non è una garanzia di VM. `MYAGENTD_SANDBOX_MODE=auto
 `MYAGENTD_SANDBOX_BWRAP_PATH`, `MYAGENTD_SHELL_ALLOWLIST`; `tool.executed` audit
 e output dello step riportano `sandboxed`.
 
+**Tool `http.fetch` (R3, TOOL-05).** Solo `GET`/`HEAD`, nessun header, cookie
+o credenziale inviata, redirect non seguiti (`3xx` restituito con
+`redirect_not_followed`). L'URL è validato contro SSRF con risoluzione DNS e
+verifica di **tutti** gli indirizzi: metadata/link-local/CGNAT/riservati sempre
+rifiutati; loopback/privati ammessi solo se l'host è in allowlist esplicita
+oppure se quell'URL è stato approvato manualmente (l'approvazione è legata
+all'hash degli argomenti). `http` in chiaro è ammesso solo per host in
+allowlist; per gli altri serve `https`. Policy R3: Manuale `ask`; Assistita e
+Autonoma `allow` solo per `http.fetch` verso host in allowlist, altrimenti
+`ask`. Parametri `{url, method?, max_bytes?, timeout_seconds?}` (cap 1 MiB e
+60s); l'output è testo troncato con `truncated`, `content_type`, `http_status`,
+`http_bytes`, `http_host`; contenuto non fidato. `MYAGENTD_HTTP_ALLOWLIST`
+(domini separati da virgola/spazio, match esatto o suffisso `.dominio`, niente
+wildcard/IP), `MYAGENTD_HTTP_TIMEOUT_SECONDS`, `MYAGENTD_HTTP_MAX_BYTES`.
+Audit `tool.executed` e `tool_call.start` riportano host/status/byte e
+l'anteprima dell'URL **senza query**; il contenuto scaricato non entra in
+audit/log. Limite dichiarato: tra validazione DNS e connessione resta una
+finestra di rebinding (nessun pinning TLS in v1).
+
 ### 7.4 Profili di permesso, grant e anteprima
 
 | Metodo e path | Descrizione |

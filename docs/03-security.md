@@ -355,6 +355,17 @@ comando approvato viene eseguito in sandbox se disponibile; se la sandbox non è
 disponibile, l'esecuzione automatica è negata. Il test di sandbox reale viene
 eseguito dove `bwrap` è utilizzabile e saltato altrimenti.
 
+Stato Fase 5 (implementato): il tool `http.fetch` (R3) esegue solo GET/HEAD,
+non invia header/cookie/credenziali, non segue redirect, valida l'URL contro
+SSRF risolvendo il DNS e verificando tutti gli indirizzi (metadata/link-local/
+CGNAT/riservati sempre rifiutati; loopback/privati solo con allowlist esplicita
+o approvazione manuale legata all'hash), usa https per gli host non in
+allowlist. La allowlist è `MYAGENTD_HTTP_ALLOWLIST`; l'auto-allow R3 vale solo
+in Assistita/Autonoma e solo verso host in allowlist; in Manuale è sempre `ask`.
+Il contenuto è non fidato e non entra in audit/log (solo host, status e byte;
+l'anteprima dell'URL omette la query). Limite: tra risoluzione DNS e connessione
+resta una finestra di rebinding, senza pinning TLS in v1.
+
 ### 8.3 Rete in uscita
 
 - Allowlist di domini; blocco di IP privati/link-local/metadata e redirect verso

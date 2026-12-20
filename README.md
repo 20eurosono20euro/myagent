@@ -14,7 +14,7 @@ funzionante (settings, SQLite/Alembic, vault, auth/pairing, provider adapter,
 tool registry, policy, approvazioni, runtime agentico minimale, conversazioni,
 SSE, usage, Auto Prompting v2 con loop annidati, Plan Review, checkpoint/rewind
 del workspace, subagenti read-only, chiarimenti `ask`, streaming token-per-token
-v1, verifier con evidenze reali e sandbox R2 con bubblewrap) con test automatici. Il verifier è
+v1, verifier con evidenze reali, sandbox R2 con bubblewrap e `http.fetch` con allowlist) con test automatici. Il verifier è
 `model_self_review` (stessa famiglia del modello, non indipendente), i task del
 piano sono sequenziali, Plan Review non include ancora l'esplorazione read-only,
 il rewind non annulla shell/rete/DB, i subagenti v1 sono sincroni/read-only e lo
@@ -57,6 +57,8 @@ Non un altro chatbot. Un ambiente che combina, sotto policy e budget:
   `command`) e non può dichiarare `verified` senza di esse.
 - **Sandbox R2**: in autonomia, shell solo con allowlist e bubblewrap; sistema in
   sola lettura, root progetto in scrittura, niente rete. Solo Linux in questa fetta.
+- **Rete controllata**: `http.fetch` in classe R3, allowlist di domini, SSRF via
+  DNS, redirect non seguiti, contenuto non fidato e query omessa da log/audit.
 - **Team di agenti governati**: coordinatore, task DAG, mailbox, contesti
   separati, budget e ownership dei file.
 - **Workflow durevoli**: YAML versionato e testabile, con checkpoint, retry,
@@ -174,7 +176,7 @@ repository; l'analisi e le raccomandazioni di riuso sono in
 | Logo provvisorio, design token, componenti React | Implementati |
 | Dashboard, Usage e Conversazione compilate con screenshot reali | Implementati (demo) |
 | Test frontend, typecheck, build | Eseguiti (13 test Vitest nella UI) |
-| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, pool multi-chiave, tool/policy/approvazioni, sandbox R2, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, verifier con evidenze reali; 244 test |
+| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, pool multi-chiave, tool/policy/approvazioni, sandbox R2, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, verifier con evidenze reali, `http.fetch`; 253 test |
 | Tauri, Android, packaging, release installabile | **Non implementati** |
 | CI/CD multi-piattaforma, firme, SBOM | Struttura iniziale; da completare |
 | Collegamento UI ↔ backend reale | **Non ancora**: le schermate usano fixture demo |
