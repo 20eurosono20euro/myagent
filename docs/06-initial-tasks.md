@@ -1,7 +1,7 @@
 # Backlog iniziale e preparazione allo sviluppo
 
 > **Stato:** task di Fase 3–4. Il backlog non è ancora riconciliato voce per
-> voce dopo il primo nucleo backend (commit `c37198f`): vedi
+> voce dopo il primo nucleo backend (commit `32e18f9`): vedi
 > [`services/myagentd/README.md`](../services/myagentd/README.md) per ciò che è
 > realmente implementato e testato. Tauri, Android e collegamento UI↔API non sono
 > completati. Le stime sono in giorni-uomo indicativi.
@@ -97,7 +97,7 @@ ancora. T-03, T-04, T-06 e T-07 restano aperti.
 | A-03 | Shell e sandbox | Argv, allowlist, cwd/env/timeout, process tree, sandbox adapter (bubblewrap); fallback fail-safe | A-02 | 4 g |
 | A-04 | Policy engine e approvazioni | Profili di permesso, grant, classi R0–R6, anteprima, hash argomenti, TTL, audit, modalità | A-02 | 5,5 g |
 | A-05 | Loop agente e planner | Intake, clarify, plan JSON, execute, verify con evidenze, replan, retry, budget e concorrenza | A-01, B-05, A-02 | 6,5 g |
-| A-06 | Auto Prompting | Prompt interni per task, assunzioni, verifica, limiti; test su task reale | A-05 | 4 g |
+| A-06 | Auto Prompting v2 + loop annidati | Piano strutturato, prompt interni per task, loop round → task → tool, verifier self-review, replan con feedback, budget/checkpoint/eventi; test su task reale | A-05 | 6 g |
 | A-07 | Memoria e isolamento progetto | Progetti separati (MEM-01), `AGENTS.md`/`CLAUDE.md` con precedenza, fatti con provenienza, FTS, compact, delete/export; test no-leak | A-01, B-02 | 4,5 g |
 | A-08 | Prompt injection e provenienza | Marking contenuti, triade letale conservativa, test corpus | A-04 | 3 g |
 | A-10 | Test chaos/sicurezza | Crash tra checkpoint, stream interrotto, DB lock, bypass policy | A-04–A-08 | 3 g |

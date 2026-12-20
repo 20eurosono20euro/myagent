@@ -32,7 +32,7 @@
 | 1 — Ricerca | **Completata** | [`docs/research/`](research/README.md) |
 | 2 — Architettura e specifica | **Completata come documento** | [`01-requirements.md`](01-requirements.md), [`02-architecture.md`](02-architecture.md), [`03-security.md`](03-security.md), [`docs/api/contract.md`](api/contract.md), ADR |
 | 3 — Design UI/UX | **Prima schermata fatta** | logo, token, dashboard React, screenshot; altre schermate specificate |
-| 4 — MVP desktop/backend | **In corso** | `myagentd` primo nucleo (`c37198f`, 156 test); UI demo; Tauri/Android non ancora |
+| 4 — MVP desktop/backend | **In corso** | `myagentd` primo nucleo (`32e18f9`, 169 test); UI demo; Tauri/Android non ancora |
 | 5–10 | **Pianificate** | sotto |
 | 11 — Computer use desktop | **Obiettivo ultimo, post-1.0** | [DeskDive v0.2.0](research/deskdive-v0.2.0.md); bridge MCP opzionale, solo sessione locale |
 
@@ -48,8 +48,9 @@ completa finché UI e backend non sono collegati e impacchettati.
 più chiavi; un utente può usarlo ogni giorno per conversazioni e run semplici.
 
 **Stato al 20 dicembre 2026:** `myagentd` ha scheletro, DB, vault, auth/pairing,
-provider adapter, tool/policy/approvazioni e runtime minimale (commit
-`c37198f`); restano pool, conversazioni/SSE, collegamento UI, Tauri e packaging.
+step-up, provider adapter, tool/policy/approvazioni, runtime minimale,
+conversazioni/SSE e usage (commit `32e18f9`); Auto Prompting v2/loop annidati in
+corso; restano pool, collegamento UI, Tauri e packaging.
 
 | Attività | Stima | Dipendenze | Uscita |
 |---|---|---|---|
@@ -85,7 +86,7 @@ approvazioni, si ferma e riprende.
 | Modello run/step/eventi, scheduler durevole, checkpoint | L (2,5 sett.) | test crash/resume |
 | Tool base: fs read/write, shell, git, http, documenti, memoria, ask | L (2,5 sett.) | test permessi/path/SSRF |
 | Policy engine, classi di rischio, approvazioni con hash, grant | L (2 sett.) | test bypass e prompt injection |
-| Ciclo agente, planner, verifier, Auto Prompting, budget | L (3 sett.) | task reale completato con evidenze |
+| Ciclo agente, planner, verifier, Auto Prompting v2, loop annidati, budget | L (4 sett.) | task reale completato con evidenze; replan tracciato |
 | Memoria progetto, istruzioni `AGENTS.md`, FTS, compact | M (2 sett.) | test isolamento e cancellazione |
 | Trace, audit, cost ledger, UI attività/run/approvazioni | M (2 sett.) | timeline e costo per run |
 | Test sicurezza, chaos, E2E | M (1,5 sett.) | gate |

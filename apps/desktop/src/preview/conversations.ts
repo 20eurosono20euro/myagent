@@ -9,6 +9,8 @@ export type ConversationTone = "active" | "waiting" | "queued" | "done";
 export type ToolCallKind = "plan" | "shell" | "file";
 export type ToolCallStatus = "done" | "running" | "queued";
 export type PlanStepState = "done" | "active" | "queued";
+export type LoopPhase = "planning" | "executing" | "verifying" | "paused" | "done";
+export type LoopVerification = "unverified" | "verified" | "failed";
 
 export interface ConversationSummary {
   id: string;
@@ -52,6 +54,17 @@ export interface ConversationPreview extends ConversationSummary {
   agent: string;
   messages: ConversationMessage[];
   plan: PlanStep[];
+  loop: {
+    round: number;
+    maxRounds: number;
+    phase: LoopPhase;
+    taskIndex: number | null;
+    innerIteration: number;
+    maxInnerIterations: number;
+    replans: number;
+    verifier: "model_self_review";
+    verificationStatus: LoopVerification;
+  };
   budget: {
     tokensUsed: number;
     tokensLimit: number;
@@ -151,6 +164,17 @@ export const conversations: [
     tone: "active",
     modelId: "claude-sonnet-5-5",
     agent: "Developer",
+    loop: {
+      round: 1,
+      maxRounds: 2,
+      phase: "executing",
+      taskIndex: 2,
+      innerIteration: 3,
+      maxInnerIterations: 8,
+      replans: 0,
+      verifier: "model_self_review",
+      verificationStatus: "unverified",
+    },
     messages: [
       {
         id: "msg-user-1",
@@ -167,9 +191,9 @@ export const conversations: [
           {
             id: "call-plan-1",
             kind: "plan",
-            title: "Piano attività",
+            title: "Auto Prompting · piano",
             status: "running",
-            meta: "3 passi · 1 in corso",
+            meta: "3 task · round 1/2",
             open: true,
             steps: sharedPlan,
           },
@@ -214,6 +238,17 @@ export const conversations: [
     tone: "done",
     modelId: "gpt-6-2-sol",
     agent: "Researcher",
+    loop: {
+      round: 1,
+      maxRounds: 1,
+      phase: "done",
+      taskIndex: null,
+      innerIteration: 4,
+      maxInnerIterations: 8,
+      replans: 0,
+      verifier: "model_self_review",
+      verificationStatus: "verified",
+    },
     messages: [
       {
         id: "msg-user-2",
@@ -230,9 +265,9 @@ export const conversations: [
           {
             id: "call-plan-2",
             kind: "plan",
-            title: "Piano attività",
+            title: "Auto Prompting · piano",
             status: "done",
-            meta: "2 passi · completati",
+            meta: "2 task · verificato dal modello",
             steps: [
               {
                 id: "licenses",
@@ -293,6 +328,17 @@ export const conversations: [
     tone: "waiting",
     modelId: "deepseek-v4-1-flash",
     agent: "Developer",
+    loop: {
+      round: 1,
+      maxRounds: 2,
+      phase: "paused",
+      taskIndex: 2,
+      innerIteration: 2,
+      maxInnerIterations: 8,
+      replans: 0,
+      verifier: "model_self_review",
+      verificationStatus: "unverified",
+    },
     messages: [
       {
         id: "msg-user-3",

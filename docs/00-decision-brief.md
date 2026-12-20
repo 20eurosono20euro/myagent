@@ -1,6 +1,6 @@
 # mYagent — Decision brief
 
-> **Data:** 20 dicembre 2026 · **Fase:** 4 in corso · **Stato:** documenti, anteprima UI demo e primo nucleo backend `myagentd` integrato e testato; desktop Tauri, Android e collegamento UI↔API non ancora.
+> **Data:** 20 dicembre 2026 · **Fase:** 4 in corso · **Stato:** documenti, anteprima UI demo e backend `myagentd` integrato e testato; Auto Prompting v2/loop annidati in corso; desktop Tauri, Android e collegamento UI↔API non ancora.
 
 ## 1. Tesi di prodotto
 
@@ -81,12 +81,12 @@ cambiano le decisioni di progetto:
 
 - Repository Git mYagent su `main`, con `apicluster/` escluso dalla storia e
   dalle dipendenze.
-- `services/myagentd/` (commit `c37198f`): primo nucleo backend con settings,
-  SQLite/Alembic, Problem Details, logging redatto, vault envelope, auth/pairing
-  a due listener, provider adapter e CRUD credenziali, tool registry, policy,
-  approvazioni, budget, worker e run agentici minimali. `./scripts/check.sh`:
-  ruff, format, mypy e **156 pytest** verdi; 12 test del harness con provider
-  finto deterministico.
+- `services/myagentd/` (commit `32e18f9`): backend con settings, SQLite/Alembic,
+  Problem Details, logging redatto, vault envelope, auth/pairing a due listener,
+  step-up locale, provider adapter e CRUD credenziali, tool registry, policy,
+  approvazioni, budget, worker, run agentici minimali, conversazioni/messaggi,
+  SSE `/events`, usage summary/events. `./scripts/check.sh`: ruff, format, mypy
+  e **169 pytest** verdi; fake provider deterministico.
 - `apicluster` è un proxy multi-router OpenAI/Anthropic maturo, MIT, con 1.414
   test raccolti, console web e un modello di pool di chiavi molto curato. È un
   **riferimento e una sorgente di idee**, non va copiato in blocco: gestisce
@@ -111,8 +111,9 @@ Dettagli: [`docs/research/apicluster-analysis.md`](research/apicluster-analysis.
   LM Studio; modello con più chiavi e `quota_group`.
 - Chat streaming, conversazioni, storico, modello/provider selector, slash
   commands di base, costi e token.
-- Runtime agente: piano, tool, checkpoint, stop/riavvio, budget, modalità
-  manuale/assistita/autonoma, approvazioni.
+- Runtime agente: piano strutturato, tool, checkpoint, stop/riavvio, budget,
+  modalità manuale/assistita/autonoma, approvazioni; Auto Prompting v2 con loop
+  annidati (round → task → tool), verifier etichettato e replan.
 - Tool iniziali Must: filesystem nel workspace, shell con approvazione, git,
   HTTP allowlist, memoria locale, richieste all'utente.
 - Desktop Tauri Fedora RPM con tray, notifiche, collegamento al daemon.
@@ -156,7 +157,7 @@ sui client, "compatibilità Claude Code totale". Vedi
 | Requisiti, architettura, sicurezza, API, design system, roadmap | Completata | [`docs/`](README.md) |
 | Logo e design token | Completati | [`apps/desktop/public/brand/mark.svg`](../apps/desktop/public/brand/mark.svg), [`docs/04-design-system.md`](04-design-system.md) |
 | Dashboard, Usage e Conversazione (anteprima) | Completate e compilate | [`apps/desktop`](../apps/desktop), screenshot [`01-dashboard-preview.png`](screenshots/01-dashboard-preview.png), [`02-settings-usage-preview.png`](screenshots/02-settings-usage-preview.png), [`03-conversation-preview.png`](screenshots/03-conversation-preview.png) |
-| Backend `myagentd` — primo nucleo | In corso, integrato e testato | [`services/myagentd`](../services/myagentd), commit `c37198f`; 156 test |
+| Backend `myagentd` — primo nucleo | In corso, integrato e testato | [`services/myagentd`](../services/myagentd), commit `32e18f9`; 169 test |
 | Tauri, Android, packaging, collegamento UI↔backend | **Non iniziati** | Fase 4–8; nessuna funzionalità finta |
 | Repository Git mYagent (main) | Fatto | `apicluster` escluso; storia e licenza separate |
 

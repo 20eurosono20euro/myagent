@@ -320,8 +320,11 @@ identità.
 - **Stop**: il pulsante Ferma/Riprendi cambia stato locally e mostra un toast
   che dichiara di non fermare processi reali. Il toast, in questa schermata, è
   sollevato sopra il composer per non coprire i pulsanti di azione.
-- **Inspector**: run id demo, budget token/costo con progressbar, piano,
-  contesto, permessi R0/R1/R2 e ultimi eventi; l'inspector scorre da solo.
+- **Inspector**: run id demo, budget token/costo con progressbar, contesto,
+  permessi R0/R1/R2, eventi e **Loop annidati**: round Auto Prompting
+  (`x/y`), task loop con i task del piano, tool loop (`iterazioni/max`),
+  verifier `model_self_review` e conteggio replan. La gerarchia è resa con
+  rientri e bordi, non solo con testo. L'inspector scorre da solo.
 - **Onestà**: badge `demo`, disclaimer del composer, footer "nessun server
   collegato"; fixture in
   [`apps/desktop/src/preview/conversations.ts`](../apps/desktop/src/preview/conversations.ts).

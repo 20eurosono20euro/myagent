@@ -560,3 +560,32 @@ Questa sezione registra i vincoli di sicurezza del futuro obiettivo
   verso click distruttivi, riavvio con input premuti, screenshot contenenti
   segreti, disconnessione durante un'azione, aggiornamento del bridge e
   comportamento multi-monitor. Senza questi test la funzione non è rilasciabile.
+
+## 18. Auto Prompting e loop annidati — vincoli di sicurezza (Fase 5)
+
+Vincoli di [ADR-0016](adr/0016-autoprompt-nested-loops.md) per il runtime con
+`input.auto_prompt=true`:
+
+- **Self-prompt ≠ permesso.** Piano, prompt per task e feedback del verifier sono
+  contesto interno generato dall'harness; non concedono scope, non cambiano
+  l'autonomia e non aggirano policy, approvazioni, sandbox o budget.
+- **Budget condiviso.** Piano, loop per task e chiamate del verifier contano
+  tutti su `max_iterations`, token, costo e tool call. `max_loop_rounds` limita i
+  round esterni, con hard cap; nessun loop "fino a riuscire".
+- **Verifica onesta.** Il verifier è `model_self_review` (stessa famiglia di
+  modello, senza tool) e non è una verifica indipendente. `verified` richiede
+  almeno un'evidenza con `passed=true`; parse fallito, evidenza vuota o verdetto
+  negativo danno `unverified`/`failed`. Un task "done" non implica verifica
+  superata. Il run non può dichiarare `verified` senza evidenza.
+- **Contenuti non fidati.** Output dei tool e contenuti esterni restano marcati
+  `untrusted` e delimitati; il prompt del task o del verifier non può
+  trasformarli in istruzioni. Il verifier non esegue tool e non può creare
+  approvazioni o grant.
+- **Checkpoint e ripresa.** Round, task, piano, feedback e pending sono nel
+  checkpoint. Dopo un crash o una pausa, la ripresa continua lo stesso task e
+  non riesegue task già confermati; un'approssimazione che perde questo stato è
+  un difetto bloccante.
+- **Limiti piattaforma.** Finché il verifier non usa test/lint/schema reali o un
+  reviewer indipendente, la UI e l'API devono mostrare `model_self_review` e
+  distinguere `verified`, `unverified` e `failed`. Nessuna promessa di
+  correttezza del risultato.

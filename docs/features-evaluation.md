@@ -57,7 +57,7 @@
 | **Capability Passport per plugin/skill** | L'utente non sa cosa può fare un'estensione | Manifest leggibile: file, rete, segreti, processi, hook; permessi effettivi e audit | M | P1 | 6 |
 | **Offline-first mobile inbox** | Il telefono perde notifiche o non ha rete | Cache conversazioni, coda comandi, stato "non inviato", push wake; nessuna esecuzione locale | M | P1 | 8 |
 | **Local-only mode verificabile** | Privacy dichiarata ma non dimostrata | Comando/diagnostica che mostra provider configurati, chiamate di rete recenti, telemetria off, dipendenze locali | S | P1 | 6 |
-| **Task templates + autoprompt** | L'utente non sa scrivere un prompt da agente | Obiettivi → piano → prompt interni, con assunzioni visibili e checklist di verifica | M | P1 | 5 |
+| **Task templates + autoprompt v2** | L'utente non sa scrivere un prompt da agente | Obiettivi → piano strutturato → prompt per task → tool loop → verifier → replan; loop annidati con round/task/tool, budget, checkpoint e checklist di verifica | L | P1 | 5 |
 | **Human-in-the-loop inbox** | Approvazioni perse tra desktop e telefono | Coda approvazioni unica, scadenza, notifica, decisione idempotente, audit | M | P0 | 5/8 |
 | **Report di compatibilità** | Claim "compatibile Claude" non verificabili | Import dry-run con tabella supportato/adattato/non supportato e motivazioni | S | P1 | 6 |
 | **Budget guard cross-provider** | Fallback o team bruciano più del previsto | Prenotazione budget transazionale per run/team/giorno, kill switch e notifica | M | P0 | 5 |

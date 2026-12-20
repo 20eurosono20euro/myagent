@@ -229,6 +229,11 @@ x-listeners:
   admin: http://127.0.0.1:8766/api/v1
 x-event-data:
   run.status: '#/components/schemas/RunStatusEventData'
+  plan.updated: '#/components/schemas/PlanUpdatedEventData'
+  plan.task.started: '#/components/schemas/PlanTaskStartedEventData'
+  plan.task.finished: '#/components/schemas/PlanTaskFinishedEventData'
+  loop.round.started: '#/components/schemas/LoopRoundStartedEventData'
+  loop.round.finished: '#/components/schemas/LoopRoundFinishedEventData'
   message.delta: '#/components/schemas/MessageDeltaEventData'
   reasoning.delta: '#/components/schemas/MessageDeltaEventData'
   tool_call.start: '#/components/schemas/ToolCallStartEventData'
@@ -8385,7 +8390,16 @@ components:
         max_iterations:
           type: integer
           minimum: 0
-          description: Numero massimo di iterazioni del ciclo agentico.
+          description: >-
+            Numero massimo di iterazioni del ciclo agentico. Con Auto Prompting
+            v2 conta tutte le chiamate LLM (piano, task loop, verifier).
+        max_loop_rounds:
+          type: integer
+          minimum: 1
+          description: >-
+            Numero massimo di round esterni del loop Auto Prompting (plan/refine
+            -> task -> verify -> replan). Default 2 con `input.auto_prompt=true`,
+            1 altrimenti; hard cap di settings. Ignorato in chat.
         max_seconds:
           type: integer
           minimum: 1
@@ -8429,13 +8443,21 @@ components:
           description: True se il costo e' stimato (prezzo snapshot) e non misurato.
     PlanTask:
       type: object
-      description: Attivita' del piano del run.
+      description: Attivita' del piano strutturato del run (Auto Prompting v2).
       required: [id, title, status]
       properties:
         id:
           type: string
         title:
           type: string
+        description:
+          type: [string, "null"]
+          description: Istruzioni operative per l'attivita' (prompt interno mirato).
+        acceptance:
+          type: array
+          description: Criteri di accettazione specifici del task.
+          items:
+            type: string
         status:
           type: string
           enum: [pending, running, done, blocked, skipped, failed]
@@ -8447,7 +8469,7 @@ components:
           $ref: '#/components/schemas/RiskClass'
     RunPlan:
       type: object
-      description: Piano visibile del run (attivita', assunzioni); forma da confermare.
+      description: Piano visibile del run; con Auto Prompting v2 e' strutturato e versionato.
       required: [tasks]
       properties:
         summary:
@@ -8461,6 +8483,11 @@ components:
           description: Assunzioni esplicite del piano.
           items:
             type: string
+        verification_criteria:
+          type: array
+          description: Criteri con cui il verifier giudica il risultato.
+          items:
+            type: string
         updated_at:
           type: [string, "null"]
           format: date-time
@@ -8471,6 +8498,18 @@ components:
         iterations:
           type: integer
           minimum: 0
+        loop_rounds:
+          type: integer
+          minimum: 0
+          description: Round esterni di Auto Prompting avviati (0 se disattivato).
+        replans:
+          type: integer
+          minimum: 0
+          description: Round di replan eseguiti dopo una verifica non superata.
+        tasks_completed:
+          type: integer
+          minimum: 0
+          description: Task del piano portati a done.
         steps:
           type: integer
           minimum: 0
@@ -8547,6 +8586,11 @@ components:
         verifier:
           type: [string, "null"]
           description: 'Verificatore (es. test-runner, lint, reviewer, agente); da confermare.'
+        feedback:
+          type: [string, "null"]
+          description: >-
+            Motivo per cui la verifica non e' superata; usato dal replan.
+            Nessun segreto.
         checked_at:
           type: string
           format: date-time
@@ -8709,7 +8753,8 @@ components:
         `agent_id` vanno coerenti con `kind` (da confermare la validazione
         incrociata). `idempotency` e' il campo citato dal contratto nel body;
         preferire l'header `Idempotency-Key` (la semantica del campo e' da
-        confermare).
+        confermare). `input.auto_prompt=true` abilita Auto Prompting v2 con loop
+        annidati (round -> task -> tool) e verifier `model_self_review`.
       required: [kind, input]
       properties:
         kind:
@@ -8899,6 +8944,11 @@ components:
           description: Tipo dell'evento; coincide con `event:` del frame SSE.
           enum:
             - run.status
+            - plan.updated
+            - plan.task.started
+            - plan.task.finished
+            - loop.round.started
+            - loop.round.finished
             - message.delta
             - reasoning.delta
             - artifact.created
@@ -9226,6 +9276,90 @@ components:
         verifier:
           type: [string, "null"]
           description: 'Verificatore (es. test-runner, reviewer); da confermare.'
+        round:
+          type: integer
+          minimum: 1
+          description: Round Auto Prompting che ha prodotto la verifica, se applicabile.
+    PlanUpdatedEventData:
+      type: object
+      description: Payload di `plan.updated` (piano iniziale o replan Auto Prompting).
+      required: [run_id, plan_version, reason, task_count]
+      properties:
+        run_id:
+          type: string
+        plan_version:
+          type: integer
+          minimum: 1
+        reason:
+          type: string
+          enum: [initial, replan]
+        task_count:
+          type: integer
+          minimum: 0
+        summary:
+          type: [string, "null"]
+          description: Sintesi redatta del piano; il piano completo e' in Run.plan.
+    PlanTaskStartedEventData:
+      type: object
+      description: Payload di `plan.task.started`.
+      required: [run_id, round, task_id, title]
+      properties:
+        run_id:
+          type: string
+        round:
+          type: integer
+          minimum: 1
+        task_id:
+          type: string
+        title:
+          type: string
+    PlanTaskFinishedEventData:
+      type: object
+      description: Payload di `plan.task.finished`.
+      required: [run_id, round, task_id, status]
+      properties:
+        run_id:
+          type: string
+        round:
+          type: integer
+          minimum: 1
+        task_id:
+          type: string
+        status:
+          type: string
+          enum: [pending, running, done, blocked, skipped, failed]
+        summary:
+          type: [string, "null"]
+          description: Sintesi redatta dell'esito del task; nessun segreto.
+    LoopRoundStartedEventData:
+      type: object
+      description: Payload di `loop.round.started`.
+      required: [run_id, round, max_rounds]
+      properties:
+        run_id:
+          type: string
+        round:
+          type: integer
+          minimum: 1
+        max_rounds:
+          type: integer
+          minimum: 1
+    LoopRoundFinishedEventData:
+      type: object
+      description: Payload di `loop.round.finished`.
+      required: [run_id, round, outcome, plan_version]
+      properties:
+        run_id:
+          type: string
+        round:
+          type: integer
+          minimum: 1
+        outcome:
+          type: string
+          enum: [verified, needs_work, budget, error]
+        plan_version:
+          type: integer
+          minimum: 1
     StreamTicket:
       type: object
       description: Ticket monouso per aprire lo stream SSE via EventSource (query `ticket`).

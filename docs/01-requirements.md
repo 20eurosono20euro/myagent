@@ -126,12 +126,14 @@ prodotto.
 | AGENT-04 | Approvazioni con scope, hash degli argomenti e scadenza | M | 5 | L'approvazione di A non autorizza B; modifica argomenti invalida |
 | AGENT-05 | Pausa, ripresa, stop e nuova assegnazione | M | 5 | Run riparte dal checkpoint; nessuna riesecuzione di side effect già confermati |
 | AGENT-06 | Retry controllati e recupero errori | M | 5 | Solo errori transitori; backoff con jitter; budget rispettato |
-| AGENT-07 | Limiti configurabili: iterazioni, tempo, token, costo, concorrenza | M | 5 | Al limite il run si ferma con stato esplicito e report |
-| AGENT-08 | Auto Prompting: chiarificazione, piano, prompt interni per attività, verifica | S | 5 | Flusso dimostrato su task reale; domande solo se ambiguità bloccante; assunzioni visibili |
-| AGENT-09 | Verifica dei risultati con prove (test, lint, schema, reviewer) | M | 5 | Il risultato finale distingue "verificato" da "da verificare" |
+| AGENT-07 | Limiti configurabili: iterazioni, round di loop, tempo, token, costo, concorrenza | M | 5 | Al limite il run si ferma con stato esplicito e report |
+| AGENT-08 | Auto Prompting: piano strutturato con task e criteri di verifica, prompt interni mirati per attività, verifica e replan | S | 5 | Flusso dimostrato su task reale; domande solo se ambiguità bloccante; assunzioni e criteri visibili |
+| AGENT-09 | Verifica dei risultati con prove (test, lint, schema, reviewer); il verifier modello è etichettato e non è una verifica indipendente | M | 5 | "verified" solo con almeno un'evidenza passed; parse/evidenza mancante ⇒ unverified/failed; il risultato finale distingue i casi |
 | AGENT-10 | Salvataggio e ripristino dopo crash/riavvio | M | 5 | Run interrotto risulta `interrupted` e riprendibile senza duplicare tool |
 | AGENT-11 | Budget e costo propagati a step, agente, team e run | M | 5 | Nessuno step parte se il budget residuo è insufficiente; ledger coerente |
 | AGENT-12 | Risposta "chat" diretta senza tool e run agentico sono distinguibili | M | 4–5 | UI e API mostrano modalità; nessun tool eseguito in chat pura |
+| AGENT-13 | Loop annidati: round esterno (plan/verify/replan) → task loop → tool loop | S | 5 | `max_loop_rounds`; eventi per round/task; ogni round e task sono nel checkpoint; resume dopo approvazione continua lo stesso task |
+| AGENT-14 | Replan con feedback del verifier entro budget | S | 5 | Il feedback guida il piano successivo; `plan_version` incrementa; a fine round il run non dichiara "verified" senza evidenza; nessun loop oltre i limiti |
 
 ### 2.6 Strumenti (`TOOL`)
 

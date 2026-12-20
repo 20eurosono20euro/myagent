@@ -11,8 +11,9 @@ use sono capacità/client collegati all'harness, non il prodotto.
 
 **Stato: Fase 1–3 completata, Fase 4 in corso.** `myagentd` ha un primo nucleo
 funzionante (settings, SQLite/Alembic, vault, auth/pairing, provider adapter,
-tool registry, policy, approvazioni e runtime agentico minimale) con test
-automatici. Guscio Tauri, app Android, packaging e collegamento reale delle
+tool registry, policy, approvazioni, runtime agentico minimale, conversazioni,
+SSE ed usage) con test automatici. Auto Prompting v2 e loop annidati sono in
+implementazione. Guscio Tauri, app Android, packaging e collegamento reale delle
 schermate non sono ancora implementati.
 Dashboard, Impostazioni > Usage e Conversazione sono un'anteprima React reale
 con **dati dimostrativi dichiarati**.
@@ -33,6 +34,9 @@ Non un altro chatbot. Un ambiente che combina, sotto policy e budget:
   stesso progetto condividono spesso i limiti.
 - **Autonomia graduata**: Manuale / Assistita / Autonoma decise da una policy
   engine, non da un prompt; approvazioni legate all'hash dell'azione.
+- **Auto Prompting v2 e loop annidati**: piano strutturato, prompt interni per
+  attività, verifica e replan; loop round → task → tool con budget, checkpoint e
+  verifica onesta (`verified` solo con evidenza).
 - **Team di agenti governati**: coordinatore, task DAG, mailbox, contesti
   separati, budget e ownership dei file.
 - **Workflow durevoli**: YAML versionato e testabile, con checkpoint, retry,
@@ -148,7 +152,7 @@ repository; l'analisi e le raccomandazioni di riuso sono in
 | Logo provvisorio, design token, componenti React | Implementati |
 | Dashboard, Usage e Conversazione compilate con screenshot reali | Implementati (demo) |
 | Test frontend, typecheck, build | Eseguiti (12 test Vitest nella UI) |
-| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, tool/policy/approvazioni, runtime minimale; 156 test |
+| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, tool/policy/approvazioni, runtime minimale, chat/conversazioni, SSE, usage, step-up; 169 test |
 | Tauri, Android, packaging, release installabile | **Non implementati** |
 | CI/CD multi-piattaforma, firme, SBOM | Struttura iniziale; da completare |
 | Collegamento UI ↔ backend reale | **Non ancora**: le schermate usano fixture demo |

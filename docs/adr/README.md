@@ -20,9 +20,7 @@ vivono qui. Formato: contesto → decisione → conseguenze → alternative.
 | [0013](0013-apicluster-reference.md) | apicluster come riferimento esterno, non dipendenza | Accettato |
 | [0014](0014-computer-use-late.md) | Computer use desktop dopo la 1.0, bridge DeskDive opzionale | Direzione accettata |
 | [0015](0015-harness-first.md) | mYagent è un agent harness, non un wrapper | Accettato |
-| [0015](0015-harness-first.md) | mYagent è un agent harness, non un wrapper | Accettato |
-| [0014](0014-computer-use-late.md) | Computer use desktop dopo la 1.0, bridge DeskDive opzionale | Direzione accettata |
-| [0015](0015-harness-first.md) | mYagent è un agent harness, non un wrapper | Accettato |
+| [0016](0016-autoprompt-nested-loops.md) | Auto Prompting v2 con loop annidati | Accettato |
 
 ## Stato delle decisioni
 

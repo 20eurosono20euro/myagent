@@ -20,6 +20,8 @@ import {
   formatConversationTokens,
   slashCommands,
   type ConversationTone,
+  type LoopPhase,
+  type LoopVerification,
   type PlanStep,
   type ToolCallPreview,
 } from "../preview/conversations";
@@ -47,6 +49,20 @@ const toneDots: Record<ConversationTone, string> = {
   queued: "queued",
   done: "done",
 };
+
+const loopPhaseLabels: Record<LoopPhase, string> = {
+  planning: "pianificazione",
+  executing: "esecuzione",
+  verifying: "verifica",
+  paused: "in pausa",
+  done: "completato",
+};
+
+function loopVerificationLabel(status: LoopVerification, phase: LoopPhase): string {
+  if (status === "verified") return "superata · modello";
+  if (status === "failed") return "non superata";
+  return phase === "executing" || phase === "verifying" ? "in attesa" : "non verificata";
+}
 
 function renderInline(text: string): ReactNode[] {
   return text.split(/(`[^`]+`)/g).map((part, index) => {
@@ -155,6 +171,12 @@ export function ConversationView({ onNotice }: ConversationViewProps) {
     Math.round((conversation.budget.costUsd / conversation.budget.costLimitUsd) * 100),
   );
   const callEvents = conversation.messages.flatMap((message) => message.toolCalls ?? []);
+  const activeTask = conversation.plan.find((step) => step.state === "active");
+  const completedTasks = conversation.plan.filter((step) => step.state === "done").length;
+  const taskLoopLabel =
+    activeTask && conversation.loop.taskIndex
+      ? `${conversation.loop.taskIndex}/${conversation.plan.length} · ${activeTask.label}`
+      : `${completedTasks}/${conversation.plan.length} · completati`;
   const suggestions = useMemo(() => {
     if (!input.startsWith("/") || input.includes(" ")) return [];
     const query = input.slice(1).toLowerCase();
@@ -497,21 +519,69 @@ export function ConversationView({ onNotice }: ConversationViewProps) {
             </div>
           </section>
 
-          <section className="conv-section" aria-labelledby="conv-plan-title">
-            <h3 id="conv-plan-title">Piano</h3>
-            <ol className="conv-plan">
-              {conversation.plan.map((step) => (
-                <li className={`conv-plan__step conv-plan__step--${step.state}`} key={step.id}>
-                  <span className="conv-plan__icon" aria-hidden="true">
-                    <StepIcon state={step.state} />
-                  </span>
-                  <span className="conv-plan__copy">
-                    <span className="conv-plan__label">{step.label}</span>
-                    <span className="conv-plan__meta">{step.meta}</span>
-                  </span>
-                </li>
-              ))}
-            </ol>
+          <section className="conv-section conv-loop" aria-labelledby="conv-loop-title">
+            <div className="conv-loop__head">
+              <h3 id="conv-loop-title">Loop annidati</h3>
+              <span className="conv-loop__badge">Auto Prompting</span>
+            </div>
+            <div className={`conv-loop__round conv-loop__round--${conversation.loop.phase}`}>
+              <div className="conv-loop__round-head">
+                <span>
+                  Round{" "}
+                  <strong>
+                    {conversation.loop.round}/{conversation.loop.maxRounds}
+                  </strong>
+                </span>
+                <span className="conv-loop__phase">
+                  {loopPhaseLabels[conversation.loop.phase]}
+                </span>
+              </div>
+
+              <div className="conv-loop__branch">
+                <div className="conv-loop__line">
+                  <ListTodo size={12} strokeWidth={1.8} aria-hidden="true" />
+                  <span>Task loop</span>
+                  <strong>{taskLoopLabel}</strong>
+                </div>
+                <ol className="conv-plan">
+                  {conversation.plan.map((step) => (
+                    <li className={`conv-plan__step conv-plan__step--${step.state}`} key={step.id}>
+                      <span className="conv-plan__icon" aria-hidden="true">
+                        <StepIcon state={step.state} />
+                      </span>
+                      <span className="conv-plan__copy">
+                        <span className="conv-plan__label">{step.label}</span>
+                        <span className="conv-plan__meta">{step.meta}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+                <div className="conv-loop__line conv-loop__line--inner">
+                  <Terminal size={12} strokeWidth={1.8} aria-hidden="true" />
+                  <span>Tool loop</span>
+                  <strong>
+                    {conversation.loop.innerIteration}/{conversation.loop.maxInnerIterations}{" "}
+                    iterazioni
+                  </strong>
+                </div>
+              </div>
+
+              <div className="conv-loop__branch conv-loop__branch--verify">
+                <div className="conv-loop__line">
+                  <Check size={12} strokeWidth={2} aria-hidden="true" />
+                  <span>Verifier</span>
+                  <strong>
+                    {loopVerificationLabel(
+                      conversation.loop.verificationStatus,
+                      conversation.loop.phase,
+                    )}
+                  </strong>
+                </div>
+                <div className="conv-loop__meta">
+                  model_self_review · replan {conversation.loop.replans}
+                </div>
+              </div>
+            </div>
           </section>
 
           <section className="conv-section" aria-labelledby="conv-context-title">

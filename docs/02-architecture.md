@@ -390,7 +390,8 @@ stateDiagram-v2
    durante la sola pianificazione.
 4. **Execute**: per ogni attività genera un prompt interno mirato, seleziona
    modello/tool/agente, esegue e osserva. Il contesto viene ricostruito a ogni
-   step (non è una chat infinita).
+   step (non è una chat infinita). Ogni attività ha il proprio loop tool, dentro
+   il loop del round.
 5. **Verify**: verifica automatica (test/lint/schema/faithfulness) e, se serve,
    reviewer indipendente. Il risultato distingue "verificato" da "non verificato".
 6. **Replan**: corregge il piano entro i limiti; nessun loop infinito.
@@ -400,6 +401,30 @@ stateDiagram-v2
 specifici per ogni attività, criteri di verifica per attività, domande solo se
 bloccanti, assunzioni visibili all'utente. Non è un permesso speciale per
 ignorare policy o budget.
+
+**Auto Prompting v2 — loop annidati (ADR-0016).** Con `input.auto_prompt=true`
+il runtime esegue tre livelli:
+
+1. **Round loop (esterno)**: `plan/refine → task → verify → replan`, per
+   `budget.max_loop_rounds` round (default 2 con auto-prompt, 1 altrimenti; hard
+   cap di settings). Ogni replan incrementa `plan_version` e riceve il feedback
+   del verifier.
+2. **Task loop (medio)**: per ogni task del piano, in ordine, l'harness genera
+   un prompt mirato deterministico (obiettivo, summary, assunzioni, task,
+   acceptance, dipendenze, risultati precedenti, vincoli, budget) e lo esegue.
+   Lo stato dei task (`pending/running/done/blocked/skipped/failed`) è visibile.
+3. **Tool loop (interno)**: il ciclo LLM → tool → osservazione già descritto,
+   con approvazioni e budget globali.
+
+Il verifier è una chiamata separata **senza tool**, etichettata
+`model_self_review`: `verified` richiede almeno un'evidenza `passed=true`;
+parse fallito o evidenza vuota portano a `unverified`/`failed`. Non è una
+verifica indipendente. Se restano round, il feedback guida il replan; altrimenti
+il run può completare con verifica fallita/non verificata, mai con un falso
+`verified`. Tutte le chiamate LLM (piano, task, verifier) consumano
+`max_iterations`, token, costo e tool call; il checkpoint salva round,
+`task_index`, fase, piano, messaggi e pending, così pausa/approvazione/ripresa
+continuano esattamente dallo stesso punto.
 
 ### 7.3 Contesto, memoria e compattazione
 

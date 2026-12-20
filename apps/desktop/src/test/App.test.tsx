@@ -122,6 +122,8 @@ describe("mYagent dashboard preview", () => {
 
     expect(screen.getByRole("heading", { name: "Collega Usage al backend" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Dettagli run" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Loop annidati" })).toBeTruthy();
+    expect(screen.getAllByText(/model_self_review/).length).toBeGreaterThan(0);
     expect(screen.getByLabelText("Scrivi un messaggio")).toBeTruthy();
     expect(window.location.hash).toBe("#/conversations/usage-client");
   });

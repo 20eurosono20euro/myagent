@@ -274,7 +274,7 @@ Regole:
 
 | Metodo e path | Descrizione |
 |---|---|
-| `POST /api/v1/runs` | Avvia un run non legato a un messaggio (es. workflow/agente). Body `{kind:"agent"|"team"|"workflow", project_id?, conversation_id?, agent_id?, team_id?, workflow_id?, input, autonomy?, budget?, idempotency?}`. `202` con run. |
+| `POST /api/v1/runs` | Avvia un run non legato a un messaggio (es. workflow/agente). Body `{kind:"agent"|"team"|"workflow", project_id?, conversation_id?, agent_id?, team_id?, workflow_id?, input, autonomy?, budget?, idempotency?}`. `input.auto_prompt=true` abilita Auto Prompting v2 (7.1.1). `202` con run. |
 | `GET /api/v1/runs` | Elenco paginato con filtri `status`, `kind`, `project_id`, `conversation_id`, `since`. |
 | `GET /api/v1/runs/{run_id}` | Stato, piano, budget, costi, contatori, step summary, errore/azione consigliata. |
 | `POST /api/v1/runs/{run_id}/pause` | Pausa cooperativa; `409` se già in stato non pausabile. |
@@ -291,9 +291,9 @@ Regole:
 
 Un run ha: `id`, `kind`, `status`, `mode`, `autonomy`, `project_id`,
 `conversation_id`, `agent_id?`, `team_id?`, `workflow_id?`, `parent_run_id?`,
-`retry_of_run_id?`, `pause_reason?`, `budget` (`max_iterations`, `max_seconds`,
-`max_tokens`, `max_cost_usd`, `max_concurrency`, `max_tokens_per_step`,
-`max_tool_calls`),
+`retry_of_run_id?`, `pause_reason?`, `budget` (`max_iterations`, `max_loop_rounds`,
+`max_seconds`, `max_tokens`, `max_cost_usd`, `max_concurrency`,
+`max_tokens_per_step`, `max_tool_calls`),
 `usage` (`tokens_in`, `tokens_out`, `tokens_cache`, `cost_usd`, `estimated`),
 `plan_version`, `verification` (`status: verified|unverified|failed`,
 `evidence[]`, `verifier`, `checked_at`), `created_at`, `started_at`,
@@ -304,6 +304,39 @@ Stati: `queued`, `planning`, `running`, `waiting_approval`, `waiting_input`,
 `budget_exhausted`. Rifiuto o scadenza di una approvazione → `paused` con
 `pause_reason` (`approval_rejected` / `approval_expired`); un chiarimento →
 `waiting_input`; uno stop esplicito → `cancelled`.
+
+### 7.1.1 Auto Prompting v2 e loop annidati
+
+Con `input.auto_prompt=true` su un run agentico, il runtime attiva
+[ADR-0016](../adr/0016-autoprompt-nested-loops.md). I tre livelli sono:
+
+1. **round loop**: `plan/refine → task → verify → replan`, al massimo
+   `budget.max_loop_rounds` round (default 2 con auto-prompt, 1 altrimenti; hard
+   cap di settings);
+2. **task loop**: per ogni task del piano, un prompt interno mirato generato
+   dall'harness e il relativo loop;
+3. **tool loop**: il ciclo LLM → tool → osservazione, con approvazioni e budget
+   globali.
+
+Il piano è strutturato e versionato: `summary`, `assumptions[]`,
+`verification_criteria[]`, `tasks[]` con `id`, `title`, `description?`,
+`acceptance[]?`, `status`, `depends_on?`, `risk_class?`. Ogni replan incrementa
+`plan_version`. `input.auto_prompt` è il flag del contratto; il piano non è un
+permesso e non aggira policy o budget. Tutte le chiamate LLM (piano, task,
+verifier) consumano `max_iterations`, token, costo e tool call.
+
+Il verifier è una chiamata LLM separata **senza tool**, etichettata
+`verifier:"model_self_review"`: `verification.status` è `verified` solo con
+almeno un'evidenza avente `passed=true`; parse fallito, evidenza vuota o verdetto
+negativo danno `unverified`/`failed`. Il feedback viene conservato in
+`verification.feedback` quando rifiutato e usato per il replan. A fine round,
+senza round residui, il run può completare con verifica fallita/non verificata,
+non con un falso `verified`.
+
+Contatori (`RunCounters`) aggiuntivi: `loop_rounds`, `replans`,
+`tasks_completed`. Il checkpoint salva round, `task_index`, fase, piano,
+messaggi e pending: pausa, approvazione e ripresa continuano lo stesso task
+senza rieseguire i task `done`.
 
 ### 7.2 Eventi SSE
 
@@ -333,7 +366,12 @@ text/event-stream`.
 | `approval.resolved` | `{approval_id, decision, decided_by, ts}` |
 | `usage.updated` | `{provider_id, credential_id?, model, tokens, cost, estimated}` |
 | `artifact.created` | `{artifact_id, run_id, step_id?, kind, name, size, sha256}` |
-| `verification.updated` | `{run_id, step_id?, status, evidence_count, verifier}` |
+| `verification.updated` | `{run_id, step_id?, status, evidence_count, verifier, round?}` |
+| `plan.updated` | `{run_id, plan_version, reason:"initial"|"replan", task_count, summary?}` |
+| `plan.task.started` | `{run_id, round, task_id, title}` |
+| `plan.task.finished` | `{run_id, round, task_id, status, summary?}` |
+| `loop.round.started` | `{run_id, round, max_rounds}` |
+| `loop.round.finished` | `{run_id, round, outcome:"verified"|"needs_work"|"budget"|"error", plan_version}` |
 | `run.completed` | `{status, summary, artifacts, usage}` |
 | `run.error` | `{code, message, retryable, trace_id}` |
 | `workflow.node.started` / `workflow.node.finished` | `{node_id, status}`; il workflow run è `run_id` dell'evento |
