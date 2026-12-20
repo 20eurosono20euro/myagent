@@ -2397,6 +2397,10 @@ textarea:focus-visible {
   pointer-events: none;
 }
 
+.toast-region--raised {
+  bottom: 168px;
+}
+
 .toast__icon {
   display: grid;
   flex: 0 0 auto;
@@ -2748,5 +2752,9 @@ textarea:focus-visible {
   .toast-region {
     right: 16px;
     bottom: 16px;
+  }
+
+  .toast-region--raised {
+    bottom: 150px;
   }
 }

@@ -9,10 +9,13 @@ i provider, i tool, le policy, le sessioni, la memoria, i subagenti, i workflow,
 i costi e l'audit. Il desktop, Android, i provider, MCP e i motori di computer
 use sono capacità/client collegati all'harness, non il prodotto.
 
-**Stato: Fase 1–3 — discovery, architettura e prima anteprima UI.** Il backend
-`myagentd`, il guscio Tauri e l'app Android non sono ancora implementati.
-Dashboard e Impostazioni > Usage sono un'anteprima React reale con **dati
-dimostrativi dichiarati**.
+**Stato: Fase 1–3 completata, Fase 4 in corso.** `myagentd` ha un primo nucleo
+funzionante (settings, SQLite/Alembic, vault, auth/pairing, provider adapter,
+tool registry, policy, approvazioni e runtime agentico minimale) con test
+automatici. Guscio Tauri, app Android, packaging e collegamento reale delle
+schermate non sono ancora implementati.
+Dashboard, Impostazioni > Usage e Conversazione sono un'anteprima React reale
+con **dati dimostrativi dichiarati**.
 
 ![Anteprima della dashboard mYagent](docs/screenshots/01-dashboard-preview.png)
 
@@ -52,6 +55,7 @@ Non un altro chatbot. Un ambiente che combina, sotto policy e budget:
 | Valutazione funzionalità aggiuntive | [Features](docs/features-evaluation.md) |
 | Contratto API e eventi SSE | [API contract](docs/api/contract.md) / [OpenAPI](docs/api/openapi.yaml) |
 | Design mobile Android | [Specifica Android](docs/design/android.md) |
+| Backend `myagentd` | [README backend](services/myagentd/README.md) |
 | Decisioni architetturali | [ADR](docs/adr/) |
 | Ricerca con fonti datate e analisi apicluster | [Ricerca](docs/research/README.md) |
 
@@ -83,6 +87,7 @@ pnpm build
 # con la preview attiva su 4173 e Chromium installato:
 CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot
 CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot:usage
+CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot:conversation
 ```
 
 ### Impostazioni > Usage
@@ -93,7 +98,15 @@ CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot:usage
 stacked per modello, mix, cache e tabella per modello. Filtro periodo 7g/30g/90g
 e dati dimostrativi dichiarati; 1600×1120.*
 
-La dashboard è in [`apps/desktop`](apps/desktop). Il logo è sostituibile da
+### Conversazione
+
+![Conversazione, anteprima](docs/screenshots/03-conversation-preview.png)
+
+*Cronologia, thread, tool call espandibili, piano, budget, contesto, permessi,
+selettore modello e composer con suggerimenti slash. Invio, stop e cambio
+modello sono locali all’anteprima; 1600×1000.*
+
+Le schermate sono in [`apps/desktop`](apps/desktop). Il logo è sostituibile da
 [`public/brand/`](apps/desktop/public/brand) e da
 [`src/config/brand.ts`](apps/desktop/src/config/brand.ts). Il design system e
 l'inventario delle schermate sono in
@@ -101,7 +114,8 @@ l'inventario delle schermate sono in
 
 Le fixture demo sono isolate in
 [`apps/desktop/src/preview/dashboard.ts`](apps/desktop/src/preview/dashboard.ts)
-e [`apps/desktop/src/preview/usage.ts`](apps/desktop/src/preview/usage.ts).
+e [`apps/desktop/src/preview/usage.ts`](apps/desktop/src/preview/usage.ts) e
+[`apps/desktop/src/preview/conversations.ts`](apps/desktop/src/preview/conversations.ts).
 Nessun pulsante che richieda un backend finge di funzionare: le azioni non
 collegate sono disabilitate o mostrano un avviso esplicito. La modalità demo è
 dichiarata nella topbar, nel riquadro runtime e nel composer.
@@ -114,7 +128,7 @@ dichiarata nella topbar, nel riquadro runtime e nel composer.
 │   └── desktop/          # anteprima React/Vite; guscio Tauri in Fase 4
 ├── docs/                 # ricerca, requisiti, architettura, ADR, API, design
 ├── packages/             # (previsto) codice condiviso
-├── services/             # (previsto) myagentd
+├── services/myagentd/     # backend locale: auth, vault, provider, harness core
 ├── apicluster/           # checkout di riferimento locale, NON versionato in questo repo
 ├── package.json          # workspace pnpm
 └── pnpm-workspace.yaml
@@ -132,11 +146,12 @@ repository; l'analisi e le raccomandazioni di riuso sono in
 |---|---|
 | Ricerca, requisiti, architettura, sicurezza, API, roadmap, ADR | Documenti prodotti e revisionabili |
 | Logo provvisorio, design token, componenti React | Implementati |
-| Dashboard desktop compilata e screenshot reale | Implementati (demo) |
-| Test frontend, typecheck, build | Eseguiti |
-| `myagentd`, Tauri, Android, provider reali | **Non implementati** |
+| Dashboard, Usage e Conversazione compilate con screenshot reali | Implementati (demo) |
+| Test frontend, typecheck, build | Eseguiti (12 test Vitest nella UI) |
+| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, tool/policy/approvazioni, runtime minimale; 156 test |
+| Tauri, Android, packaging, release installabile | **Non implementati** |
 | CI/CD multi-piattaforma, firme, SBOM | Struttura iniziale; da completare |
-| Release installabile | Non ancora |
+| Collegamento UI ↔ backend reale | **Non ancora**: le schermate usano fixture demo |
 
 ## Licenza
 

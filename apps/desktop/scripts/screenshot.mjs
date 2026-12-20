@@ -35,22 +35,30 @@ for (let index = 0; index < args.length; index += 1) {
 }
 
 const isSettings = screen === "settings" || screen === "usage";
+const isConversation = screen === "conversation" || screen === "conversations";
+const hash = isSettings
+  ? "#/settings/usage"
+  : isConversation
+    ? "#/conversations/usage-client"
+    : "";
 const url =
   process.env.MYAGENT_PREVIEW_URL ??
-  (isSettings
-    ? "http://127.0.0.1:4173/#/settings/usage"
-    : "http://127.0.0.1:4173/");
+  `http://127.0.0.1:4173/${hash}`;
 const output = explicitOutput
   ? resolve(process.cwd(), explicitOutput)
   : resolve(
       root,
       isSettings
         ? "docs/screenshots/02-settings-usage-preview.png"
+        : isConversation
+          ? "docs/screenshots/03-conversation-preview.png"
         : "docs/screenshots/01-dashboard-preview.png",
     );
 const viewport = isSettings
   ? { width: 1600, height: 1120 }
-  : { width: 1600, height: 900 };
+  : isConversation
+    ? { width: 1600, height: 1000 }
+    : { width: 1600, height: 900 };
 const executablePath = process.env.CHROMIUM_PATH ?? "/usr/bin/chromium-browser";
 
 if (!existsSync(executablePath)) {
@@ -87,6 +95,14 @@ try {
   if (isSettings) {
     const usageHeading = await page.getByRole("heading", { name: "Utilizzo e costi" }).count();
     if (usageHeading === 0) errors.push("La schermata Impostazioni > Usage non è visibile.");
+  }
+  if (isConversation) {
+    const conversationHeading = await page
+      .getByRole("heading", { name: "Collega Usage al backend" })
+      .count();
+    if (conversationHeading === 0) {
+      errors.push("La schermata Conversazione non è visibile.");
+    }
   }
 
   const metrics = await page.evaluate(() => ({

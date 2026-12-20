@@ -18,7 +18,7 @@ describe("mYagent dashboard preview", () => {
   it("explains that planned screens are not implemented yet", () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /Conversazioni/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Agenti & team/ }));
 
     expect(
       screen.getByText(/pianificata per una fase successiva/i),
@@ -68,7 +68,9 @@ describe("mYagent dashboard preview", () => {
 
     expect(screen.getByRole("dialog", { name: "Menu dei comandi" })).toBeTruthy();
     expect(screen.getByRole("option", { name: /Agenti & team/ })).toBeTruthy();
-    expect(screen.getByText(/sono attive Panoramica e Impostazioni/)).toBeTruthy();
+    expect(
+      screen.getByText(/sono attive Panoramica, Conversazioni e Impostazioni/),
+    ).toBeTruthy();
 
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Menu dei comandi" })).toBeNull();
@@ -111,5 +113,42 @@ describe("mYagent dashboard preview", () => {
       screen.getByText(/Ultimi 7 giorni ·/, { selector: ".usage-context__period" }),
     ).toBeTruthy();
     expect(screen.getByRole("columnheader", { name: "Input" })).toBeTruthy();
+  });
+
+  it("opens the conversation preview from the sidebar", () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Conversazioni" }));
+
+    expect(screen.getByRole("heading", { name: "Collega Usage al backend" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Dettagli run" })).toBeTruthy();
+    expect(screen.getByLabelText("Scrivi un messaggio")).toBeTruthy();
+    expect(window.location.hash).toBe("#/conversations/usage-client");
+  });
+
+  it("offers slash command suggestions and inserts the selected one", () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Conversazioni" }));
+    const composer = screen.getByLabelText("Scrivi un messaggio");
+    fireEvent.change(composer, { target: { value: "/" } });
+
+    expect(screen.getByRole("listbox", { name: "Comandi slash disponibili" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: /\/plan/ })).toBeTruthy();
+
+    fireEvent.keyDown(composer, { key: "Enter" });
+    expect((composer as HTMLTextAreaElement).value).toBe("/plan ");
+  });
+
+  it("stops and resumes the preview run without pretending to stop a process", () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Conversazioni" }));
+    expect(screen.getByText(/sta elaborando/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Ferma" }));
+
+    expect(screen.getByRole("button", { name: "Riprendi" })).toBeTruthy();
+    expect(screen.queryByText(/sta elaborando/)).toBeNull();
+    expect(screen.getAllByText(/solo nell’interfaccia/).length).toBeGreaterThan(0);
   });
 });

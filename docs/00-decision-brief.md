@@ -1,6 +1,6 @@
 # mYagent — Decision brief
 
-> **Data:** 20 dicembre 2026 · **Fase:** 1–3 (discovery, architettura, prima proposta UI) · **Stato:** documenti e anteprima UI; runtime non implementato.
+> **Data:** 20 dicembre 2026 · **Fase:** 4 in corso · **Stato:** documenti, anteprima UI demo e primo nucleo backend `myagentd` integrato e testato; desktop Tauri, Android e collegamento UI↔API non ancora.
 
 ## 1. Tesi di prodotto
 
@@ -79,17 +79,24 @@ cambiano le decisioni di progetto:
 
 ## 4. Cosa è stato verificato nel repository
 
-- La root contiene solo `apicluster/` (repository Git annidato, branch
-  `release/v1.0.0`, 56 file modificati non committati) e il brief originale in
-  `Untitled 1.odt`. **Non esiste ancora un repository Git mYagent.**
+- Repository Git mYagent su `main`, con `apicluster/` escluso dalla storia e
+  dalle dipendenze.
+- `services/myagentd/` (commit `c37198f`): primo nucleo backend con settings,
+  SQLite/Alembic, Problem Details, logging redatto, vault envelope, auth/pairing
+  a due listener, provider adapter e CRUD credenziali, tool registry, policy,
+  approvazioni, budget, worker e run agentici minimali. `./scripts/check.sh`:
+  ruff, format, mypy e **156 pytest** verdi; 12 test del harness con provider
+  finto deterministico.
 - `apicluster` è un proxy multi-router OpenAI/Anthropic maturo, MIT, con 1.414
   test raccolti, console web e un modello di pool di chiavi molto curato. È un
   **riferimento e una sorgente di idee**, non va copiato in blocco: gestisce
   router upstream, non provider nativi, e conserva le chiavi in `.env` in chiaro.
-- `.env` e `apikeys.txt` esistono e sono ignorati da Git; non sono stati letti né
-  riportati. Il riuso dovrà preservare l'attribuzione MIT.
+  `.env` e `apikeys.txt` sono ignorati; non sono stati letti né riportati.
+- UI React/Vite: Dashboard, Impostazioni > Usage e Conversazione sono build reali
+  con dati dimostrativi; **12 test Vitest**, typecheck e build passano. Le
+  schermate non sono ancora collegate al backend.
 - L'ambiente non ha ancora `webkit2gtk4.1-devel`, quindi il guscio Tauri non è
-  stato compilato. La UI è stata verificata come build Vite reale in Chromium.
+  stato compilato. Le verifiche sono build Vite in Chromium, non il packaging.
 
 Dettagli: [`docs/research/apicluster-analysis.md`](research/apicluster-analysis.md).
 
@@ -148,29 +155,29 @@ sui client, "compatibilità Claude Code totale". Vedi
 | Ricerca panorama agenti, protocolli, piattaforme, provider | Completata | [`docs/research/`](research/README.md) |
 | Requisiti, architettura, sicurezza, API, design system, roadmap | Completata | [`docs/`](README.md) |
 | Logo e design token | Completati | [`apps/desktop/public/brand/mark.svg`](../apps/desktop/public/brand/mark.svg), [`docs/04-design-system.md`](04-design-system.md) |
-| Dashboard + Impostazioni > Usage (anteprima) | Completate e compilate | [`apps/desktop`](../apps/desktop), screenshot [`01-dashboard-preview.png`](screenshots/01-dashboard-preview.png) e [`02-settings-usage-preview.png`](screenshots/02-settings-usage-preview.png) |
-| Backend `myagentd`, Tauri, Android | **Non iniziati** | Fase 4–8; nessuna funzionalità finta |
-| Repository Git mYagent (main) + commit iniziale | Fatto | `apicluster` escluso; storia e licenza separate |
+| Dashboard, Usage e Conversazione (anteprima) | Completate e compilate | [`apps/desktop`](../apps/desktop), screenshot [`01-dashboard-preview.png`](screenshots/01-dashboard-preview.png), [`02-settings-usage-preview.png`](screenshots/02-settings-usage-preview.png), [`03-conversation-preview.png`](screenshots/03-conversation-preview.png) |
+| Backend `myagentd` — primo nucleo | In corso, integrato e testato | [`services/myagentd`](../services/myagentd), commit `c37198f`; 156 test |
+| Tauri, Android, packaging, collegamento UI↔backend | **Non iniziati** | Fase 4–8; nessuna funzionalità finta |
+| Repository Git mYagent (main) | Fatto | `apicluster` escluso; storia e licenza separate |
 
 **Regola di verità:** le schermate attuali mostrano **dati dimostrativi** e lo
 dicono nella topbar, nel riquadro runtime, nel composer e nella sezione Usage.
 Le azioni che richiedono il backend spiegano di non essere collegate. Nessun
-risultato di agente, provider o connessione è simulato.
+risultato di agente, provider o connessione è simulato. Il backend è testato in
+modo isolato con provider finto e test e2e; non è ancora chiamato dalle schermate.
 
 ## 7. Prossimi passi immediati
 
-1. Inizializzare il repository Git mYagent e proteggere `apicluster` come
-   riferimento esterno (submodule o directory esclusa) senza toccarne il working
-   tree.
-2. Congelare lo schema OpenAPI 3.1 minimo (health, auth, providers, models,
-   conversations, runs, approvals) e generare i client TS/Kotlin.
-3. Implementare lo scheletro `myagentd` con health, SQLite/Alembic, auth e
-   contratto SSE; test di integrazione con un provider finto deterministico.
-4. Implementare il vault e il pool credenziali con test di failover, 429, quota
-   condivisa e stream interrotto.
-5. Collegare dashboard e Usage al backend reale e rimuovere le fixture demo.
-6. Aggiungere il guscio Tauri e un RPM Fedora di sviluppo; poi Android con il
-   flusso di pairing e la chat.
+1. Completare il backend: `/auth/step-up` locale, conversazioni + SSE `/events`
+   (B-07), poi pool multi-chiave B-06; allineare nel frattempo `/openapi.json`
+   al contratto versionato e riportare le divergenze.
+2. Generare i client TypeScript e Kotlin dal contratto e collegare Dashboard,
+   Usage e Conversazione agli endpoint reali, rimuovendo le fixture demo solo
+   quando il flusso è verificato.
+3. Aggiungere il guscio Tauri e un RPM Fedora di sviluppo con pairing,
+   bootstrap e keyring; poi Android con pairing, chat, approvazioni e notifiche.
+4. Chiudere verifier/evidenze, team, workflow, sandbox R2 e tool di rete; poi
+   CI multipiattaforma, firme, SBOM, pen test e release 0.1.
 
 La sequenza dettagliata è in [`docs/05-roadmap.md`](05-roadmap.md) e
 [`docs/06-initial-tasks.md`](06-initial-tasks.md).

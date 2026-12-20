@@ -32,12 +32,13 @@
 | 1 — Ricerca | **Completata** | [`docs/research/`](research/README.md) |
 | 2 — Architettura e specifica | **Completata come documento** | [`01-requirements.md`](01-requirements.md), [`02-architecture.md`](02-architecture.md), [`03-security.md`](03-security.md), [`docs/api/contract.md`](api/contract.md), ADR |
 | 3 — Design UI/UX | **Prima schermata fatta** | logo, token, dashboard React, screenshot; altre schermate specificate |
-| 4 — MVP desktop/backend | **Da iniziare** | nessun codice backend/Tauri/Android |
+| 4 — MVP desktop/backend | **In corso** | `myagentd` primo nucleo (`c37198f`, 156 test); UI demo; Tauri/Android non ancora |
 | 5–10 | **Pianificate** | sotto |
 | 11 — Computer use desktop | **Obiettivo ultimo, post-1.0** | [DeskDive v0.2.0](research/deskdive-v0.2.0.md); bridge MCP opzionale, solo sessione locale |
 
-Nessuna voce della Fase 4 è "parzialmente completata" solo perché esiste un
-documento: il codice non c'è.
+Lo stato è uno snapshot: il backend continua in parallelo (prossime fette:
+step-up, conversazioni/SSE, pool; poi client, Tauri, Android). La Fase 4 non è
+completa finché UI e backend non sono collegati e impacchettati.
 
 ## 3. Fasi
 
@@ -45,6 +46,10 @@ documento: il codice non c'è.
 
 **Obiettivo:** un backend reale, un desktop Fedora collegato, chat e provider con
 più chiavi; un utente può usarlo ogni giorno per conversazioni e run semplici.
+
+**Stato al 20 dicembre 2026:** `myagentd` ha scheletro, DB, vault, auth/pairing,
+provider adapter, tool/policy/approvazioni e runtime minimale (commit
+`c37198f`); restano pool, conversazioni/SSE, collegamento UI, Tauri e packaging.
 
 | Attività | Stima | Dipendenze | Uscita |
 |---|---|---|---|

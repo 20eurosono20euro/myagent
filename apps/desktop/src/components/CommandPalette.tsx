@@ -178,7 +178,7 @@ export function CommandPalette({ open, commands, onClose, onSelect }: CommandPal
             apri
           </span>
           <span className="palette__footer-note">
-            In questa anteprima sono attive Panoramica e Impostazioni &gt; Usage
+            In questa anteprima sono attive Panoramica, Conversazioni e Impostazioni &gt; Usage
           </span>
         </div>
       </div>

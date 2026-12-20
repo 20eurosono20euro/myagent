@@ -5,6 +5,7 @@ import type { ApprovalDecision } from "./components/ApprovalsCard";
 import { ApprovalsCard } from "./components/ApprovalsCard";
 import { CommandPalette } from "./components/CommandPalette";
 import type { PaletteCommand } from "./components/CommandPalette";
+import { ConversationView } from "./components/ConversationView";
 import { MetricsRow } from "./components/MetricsRow";
 import { NewTaskDrawer } from "./components/NewTaskDrawer";
 import type { AutonomyLevel, NewTaskDraft } from "./components/NewTaskDrawer";
@@ -27,9 +28,10 @@ import {
   workflow,
 } from "./preview/dashboard";
 
-type ViewId = "dashboard" | "settings";
+type ViewId = "dashboard" | "conversations" | "settings";
 
 function viewFromHash(): ViewId {
+  if (window.location.hash.startsWith("#/conversations")) return "conversations";
   return window.location.hash.startsWith("#/settings") ? "settings" : "dashboard";
 }
 
@@ -78,6 +80,8 @@ export function App() {
     document.title =
       activeView === "settings"
         ? "mYagent · Impostazioni"
+        : activeView === "conversations"
+          ? "mYagent · Conversazione"
         : "mYagent · Centro di orchestrazione";
   }, [activeView]);
 
@@ -104,7 +108,12 @@ export function App() {
   }
 
   function navigate(view: ViewId) {
-    const nextHash = view === "settings" ? "#/settings/usage" : "#/";
+    const nextHash =
+      view === "settings"
+        ? "#/settings/usage"
+        : view === "conversations"
+          ? "#/conversations/usage-client"
+          : "#/";
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash;
     }
@@ -120,8 +129,12 @@ export function App() {
       navigate("settings");
       return;
     }
+    if (item.id === "conversations") {
+      navigate("conversations");
+      return;
+    }
     showToast(
-      `“${item.label}” è pianificata per una fase successiva. In questa anteprima sono disponibili la Panoramica e Impostazioni > Usage.`,
+      `“${item.label}” è pianificata per una fase successiva. In questa anteprima sono disponibili Panoramica, Conversazioni e Impostazioni > Usage.`,
     );
   }
 
@@ -174,7 +187,13 @@ export function App() {
 
         <div className="app-main">
           <Topbar
-            currentPage={activeView === "settings" ? "Impostazioni" : "Panoramica"}
+            currentPage={
+              activeView === "settings"
+                ? "Impostazioni"
+                : activeView === "conversations"
+                  ? "Conversazione"
+                  : "Panoramica"
+            }
             onOpenPalette={() => setPaletteOpen(true)}
             onNewTask={() => {
               setDrawerFeedback(null);
@@ -234,8 +253,10 @@ export function App() {
                   <ProviderPool providers={providers} />
                 </div>
               </>
-            ) : (
+            ) : activeView === "settings" ? (
               <SettingsView onPlanned={handleSettingsPlanned} />
+            ) : (
+              <ConversationView onNotice={showToast} />
             )}
           </main>
         </div>
@@ -269,7 +290,7 @@ export function App() {
         />
       ) : null}
 
-      <Toast toast={toast} onDismiss={dismissToast} />
+      <Toast toast={toast} onDismiss={dismissToast} raised={activeView === "conversations"} />
     </>
   );
 }

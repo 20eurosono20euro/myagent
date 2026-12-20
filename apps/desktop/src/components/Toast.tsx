@@ -9,9 +9,10 @@ export interface ToastMessage {
 interface ToastProps {
   toast: ToastMessage | null;
   onDismiss: () => void;
+  raised?: boolean;
 }
 
-export function Toast({ toast, onDismiss }: ToastProps) {
+export function Toast({ toast, onDismiss, raised = false }: ToastProps) {
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
@@ -22,7 +23,7 @@ export function Toast({ toast, onDismiss }: ToastProps) {
 
   return (
     <div
-      className="toast-region"
+      className={`toast-region${raised ? " toast-region--raised" : ""}`}
       role="status"
       aria-live="polite"
       aria-atomic="true"

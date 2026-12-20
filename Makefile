@@ -4,7 +4,7 @@
 #   make dev         avvia l'anteprima Vite su http://127.0.0.1:5173
 #   make test        typecheck + test frontend
 #   make build       build di produzione dell'anteprima
-#   make screenshot  avvia la preview, cattura dashboard e Usage, la ferma
+#   make screenshot  avvia la preview, cattura le schermate e la ferma
 #   make verify      test + build + screenshot
 #
 # Backend, desktop Tauri e Android avranno target dedicati in Fase 4+.
@@ -37,7 +37,7 @@ test:
 build:
 	pnpm build
 
-## screenshot avvia la preview e cattura dashboard e Impostazioni > Usage
+## screenshot avvia la preview e cattura dashboard, Usage e Conversazione
 screenshot:
 	@set -eu; \
 	LOG="$$(mktemp /tmp/myagent-preview.XXXXXX.log)"; \
@@ -51,7 +51,8 @@ screenshot:
 	done; \
 	curl -fsS "$(PREVIEW_URL)" >/dev/null || { echo "preview non pronta"; cat "$$LOG"; exit 1; }; \
 	MYAGENT_PREVIEW_URL="$(PREVIEW_URL)" CHROMIUM_PATH="$(CHROMIUM)" pnpm screenshot; \
-	MYAGENT_PREVIEW_URL="$(PREVIEW_URL)#/settings/usage" CHROMIUM_PATH="$(CHROMIUM)" pnpm screenshot:usage
+	MYAGENT_PREVIEW_URL="$(PREVIEW_URL)#/settings/usage" CHROMIUM_PATH="$(CHROMIUM)" pnpm screenshot:usage; \
+	MYAGENT_PREVIEW_URL="$(PREVIEW_URL)#/conversations/usage-client" CHROMIUM_PATH="$(CHROMIUM)" pnpm screenshot:conversation
 
 ## verify     test, build e screenshot
 verify: test build screenshot

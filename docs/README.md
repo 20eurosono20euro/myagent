@@ -35,8 +35,9 @@ anteprima UI). Il runtime non è implementato.
 | `adr/0001…0015` | accettati | Decisioni di Fase 1–2, harness-first e direzione Fase 11 |
 | `research/*` | completo | Ricerca con fonti al 2026-12-20 |
 | `design/android.md` | specifica | UX mobile e schermate |
-| `screenshots/*` | evidencia | Screenshot reali dell'anteprima |
-| `../apps/desktop/` | implementato | Dashboard demo React |
+| `screenshots/*` | evidenza | Screenshot reali dell'anteprima |
+| `../apps/desktop/` | implementato (demo) | Dashboard, Usage e Conversazione React |
+| `../services/myagentd/` | in corso | Backend locale e harness core, testato |
 | `../docs/03-security.md` | — | Modello tecnico (non è la security policy) |
 
 ## Convenzioni

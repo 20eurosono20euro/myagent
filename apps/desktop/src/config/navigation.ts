@@ -21,13 +21,14 @@ export interface NavItem {
 }
 
 /**
- * Screens implemented in this preview: Panoramica and Impostazioni > Usage.
+ * Screens implemented in this preview: Panoramica, Conversazioni and
+ * Impostazioni > Usage.
  * Other entries are visible so the information architecture can be reviewed;
  * selecting one explains that the screen is planned (see App.onNavigate).
  */
 export const navItems: NavItem[] = [
   { id: "dashboard", label: "Panoramica", group: "Opera", icon: LayoutDashboard, available: true },
-  { id: "conversations", label: "Conversazioni", group: "Opera", icon: MessagesSquare, available: false },
+  { id: "conversations", label: "Conversazioni", group: "Opera", icon: MessagesSquare, available: true },
   { id: "agents", label: "Agenti & team", group: "Opera", icon: UsersRound, available: false },
   { id: "workflows", label: "Workflow", group: "Opera", icon: Workflow, available: false },
   { id: "runs", label: "Attività", group: "Opera", icon: ListChecks, available: false },

@@ -228,7 +228,7 @@ identità.
 | # | Schermata | Contenuto | Stato |
 |---|---|---|---|
 | 1 | **Panoramica** | Metriche, run, team orbit, workflow, approvazioni, provider pool, runtime | **Anteprima implementata** (demo) |
-| 2 | Conversazione | chat, composer, selettore modello, slash commands, pannello contesto/tool, stop | Da realizzare; wireframe sotto |
+| 2 | **Conversazione** | **cronologia, thread, tool call espandibili, composer con slash, selettore modello, inspector con piano/budget/contesto/permessi, stop/riprendi** | **Anteprima implementata** (demo) |
 | 3 | Provider | elenco provider, adapter, endpoint, strategia, quota group, test | Da realizzare |
 | 4 | Chiavi provider | più chiavi, priorità/peso, stato, cooldown, budget, rotazione, mascheratura | Da realizzare |
 | 5 | Plugin & skill | catalogo, installati, permessi, compatibilità, import Claude, log | Da realizzare |
@@ -303,26 +303,56 @@ identità.
 - **Screenshot**: [`docs/screenshots/02-settings-usage-preview.png`](screenshots/02-settings-usage-preview.png)
   (1600×1120, dati demo).
 
+### 7.5 Conversazione (implementata come anteprima)
+
+- **Layout**: toolbar con titolo, progetto, stato, modello/provider; tre colonne
+  (cronologia 228px, thread centrale, inspector 306px) sotto 1170px l'inspector
+  sparisce, sotto 980px anche la cronologia. Composer fisso in basso.
+- **Thread**: messaggi utente in bolla, risposte con avatar; inline code
+  renderizzato; tool call come `<details>` native espandibili con comando,
+  output e piano a step; indicatore di elaborazione con `role="status"`.
+- **Composer**: textarea espandibile, Invio invia (solo anteprima), Shift+Invio
+  nuova riga, menu slash con `/plan`, `/run`, `/status`, `/cost`, `/compact`,
+  `/tools`, `/help`; frecce su/giù e Invio selezionano; il menu è un listbox.
+  L'invio non chiama il runtime e lo dichiara inline.
+- **Modello**: select nativo con quattro modelli demo e metadati
+  provider/pool; il cambio aggiorna solo l'anteprima.
+- **Stop**: il pulsante Ferma/Riprendi cambia stato locally e mostra un toast
+  che dichiara di non fermare processi reali. Il toast, in questa schermata, è
+  sollevato sopra il composer per non coprire i pulsanti di azione.
+- **Inspector**: run id demo, budget token/costo con progressbar, piano,
+  contesto, permessi R0/R1/R2 e ultimi eventi; l'inspector scorre da solo.
+- **Onestà**: badge `demo`, disclaimer del composer, footer "nessun server
+  collegato"; fixture in
+  [`apps/desktop/src/preview/conversations.ts`](../apps/desktop/src/preview/conversations.ts).
+- **Screenshot**: [`docs/screenshots/03-conversation-preview.png`](screenshots/03-conversation-preview.png)
+  (1600×1000, dati demo).
+
 ## 8. Verifica e iterazione
 
-- Dashboard e Impostazioni > Usage sono compilate con Vite e aperte in Chromium
-  reale; gli screenshot sono PNG dell'app in esecuzione, non mockup.
-- Verifiche eseguite: typecheck, **9 test Vitest**, build, screenshot,
+- Dashboard, Impostazioni > Usage e Conversazione sono compilate con Vite e
+  aperte in Chromium reale; gli screenshot sono PNG dell'app in esecuzione, non
+  mockup.
+- Verifiche eseguite: typecheck, **12 test Vitest**, build, screenshot,
   assenza di overflow orizzontale da 320 a 1600px, nessun overlap dei nodi del
-  team, nessun clipping dei testi, altezza documento = viewport per entrambe le
-  schermate (900 dashboard, 1120 Usage); ispezione DOM con Playwright di focus
-  trap, `inert`, ripristino del focus, palette (combobox,
-  `aria-activedescendant`, scroll della voce attiva), toast persistente e
-  interazioni filtro periodo 7g/30g/90g. I controlli Playwright non sono ancora
-  una suite CI versionata: vanno portati in CI nella Fase 4. Il contrasto è stato
-  verificato sui token, non con un audit axe completo.
+  team, nessun clipping dei testi, altezza documento = viewport per le tre
+  schermate (900 dashboard, 1120 Usage, 1000 Conversazione); ispezione DOM con
+  Playwright di focus trap, `inert`, ripristino del focus, palette (combobox,
+  `aria-activedescendant`, scroll della voce attiva), toast persistente,
+  filtro periodo 7g/30g/90g e interazioni Conversazione (cambio thread,
+  selettore modello, menu slash, Ferma/Riprendi, invio non collegato). Il test
+  Playwright ha rilevato e fatto correggere un toast che copriva il pulsante
+  Riprendi. I controlli Playwright non sono ancora una suite CI versionata: vanno
+  portati in CI nella Fase 4. Il contrasto è stato verificato sui token, non con
+  un audit axe completo.
 - Le fixture demo sono separate in
-  [`apps/desktop/src/preview/dashboard.ts`](../apps/desktop/src/preview/dashboard.ts)
-  e [`apps/desktop/src/preview/usage.ts`](../apps/desktop/src/preview/usage.ts).
+  [`apps/desktop/src/preview/dashboard.ts`](../apps/desktop/src/preview/dashboard.ts),
+  [`apps/desktop/src/preview/usage.ts`](../apps/desktop/src/preview/usage.ts) e
+  [`apps/desktop/src/preview/conversations.ts`](../apps/desktop/src/preview/conversations.ts).
 - Le schermate non ancora implementate sono dichiarate nel codice e nella UI;
   cliccare una voce pianificata mostra un toast, non una pagina finta.
-- Prossime iterazioni visive: revisione umana di Panoramica e Usage; poi
-  Conversazione, Provider/Chiavi, Plugin & Skill, Agenti & Team, Workflow,
+- Prossime iterazioni visive: revisione umana di Panoramica, Usage e
+  Conversazione; poi Provider/Chiavi, Plugin & Skill, Agenti & Team, Workflow,
   Impostazioni (altre tab), Android. Ogni schermata avrà screenshot e criteri di
   accettazione.
 
@@ -332,8 +362,11 @@ identità.
   Il guscio nativo verrà collegato in Fase 4; l'ambiente Fedora non aveva
   `webkit2gtk4.1-devel`.
 - I temi chiaro non sono previsti in v1; il tema scuro è il default e unico.
-- Non ci sono ancora dati reali: la dashboard mostra una fixture. Le azioni che
-  richiedono backend sono disabilitate o spiegano di non essere collegate.
+- Le schermate non sono ancora collegate al backend: dashboard, Usage e
+  Conversazione usano fixture demo. Il composer non invia messaggi, il selettore
+  modello non cambia il provider reale e Ferma/Riprendi non tocca un run. Le
+  azioni che richiedono backend sono disabilitate o spiegano di non essere
+  collegate.
 - Di Impostazioni è implementata solo la tab **Usage**; le altre tab mostrano un
   avviso di sezione pianificata. Anche i dati Usage sono dimostrativi e il
   filtro periodo non interroga un backend.
