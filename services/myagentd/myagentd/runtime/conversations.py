@@ -408,6 +408,16 @@ class ConversationService:
         if model is not None and (not isinstance(model, str) or not model.strip()):
             raise validation_error("`model` deve essere una stringa non vuota o null.")
         model = model.strip() if isinstance(model, str) else (conversation.default_model or None)
+        auto_prompt = bool(data.get("auto_prompt") or False)
+        max_loop_rounds = data.get("max_loop_rounds")
+        if mode == "chat" and (auto_prompt or max_loop_rounds is not None):
+            raise validation_error(
+                '`auto_prompt` e `max_loop_rounds` sono supportati solo con `mode="agent"`.'
+            )
+        if max_loop_rounds is not None and (
+            not isinstance(max_loop_rounds, int) or isinstance(max_loop_rounds, bool) or max_loop_rounds < 1
+        ):
+            raise validation_error("`max_loop_rounds` deve essere un intero >= 1.")
 
         # Dedup per client_message_id (retry di rete senza Idempotency-Key)
         existing = session.scalar(
@@ -468,6 +478,11 @@ class ConversationService:
         }
         if model:
             run_input["model"] = model
+        if mode == "agent":
+            run_input["auto_prompt"] = auto_prompt
+        run_budget: dict[str, Any] = {}
+        if max_loop_rounds is not None:
+            run_budget["max_loop_rounds"] = max_loop_rounds
         run = Run(
             id=run_id,
             workspace_id=actor.workspace_id,
@@ -481,7 +496,7 @@ class ConversationService:
             plan=None,
             checkpoint=None,
             plan_version=0,
-            budget={},
+            budget=run_budget,
             usage={"tokens_in": 0, "tokens_out": 0, "tokens_cache": 0, "cost_usd": "0", "estimated": True},
             verification={"status": "unverified", "evidence": [], "verifier": "runtime", "checked_at": None},
             error=None,

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi.testclient import TestClient
-from myagentd.db.models import EventRecord
+from myagentd.db.models import EventRecord, Run
 from sqlalchemy import select
 
 from test_harness import _env, _make_fake_provider, _make_project, _wait
@@ -623,3 +623,220 @@ def test_sse_heartbeat_and_cursor_expired_with_small_gap(tmp_path: Path) -> None
         assert recent.status_code == 200
         # Il run ha un solo evento dopo latest-1; poi lo stream resta in attesa e manda heartbeat
         assert ": heartbeat" in recent.text or int(_parse_sse(recent.text)[0]["id"]) == latest
+
+
+# ===================================================================== auto_prompt da conversazione
+def _auto_provider(admin: TestClient, headers: dict[str, str], **options: Any) -> str:
+    name = options.pop("name", "Fake auto chat")
+    secret = options.pop("secret", "sk-fake-autochat-99999999")
+    payload = {
+        "name": name,
+        "kind": "fake",
+        "default_model": "fake-chat",
+        "adapter_options": options,
+    }
+    response = admin.post("/api/v1/providers", json=payload, headers=headers)
+    assert response.status_code == 201, response.text
+    pid = response.json()["id"]
+    cred = admin.post(
+        f"/api/v1/providers/{pid}/credentials",
+        json={"label": "chiave auto chat", "secret": secret},
+        headers=headers,
+    )
+    assert cred.status_code == 201, cred.text
+    return str(pid)
+
+
+def test_agent_message_auto_prompt_creates_plan_task_verify(tmp_path: Path) -> None:
+    from test_auto_prompt import PLAN_1, VERIFY_OK
+
+    with _env(tmp_path, **TIMING) as (container, admin, operator, headers, ws):
+        project = _make_project(operator, headers, ws)
+        _auto_provider(
+            admin,
+            headers,
+            tool_plan=[{"tool": "fs.list", "arguments": {"path": "."}}],
+            final_text="Elenco fatto.",
+            plan_json=PLAN_1,
+            verify_json=VERIFY_OK,
+        )
+        conv = _conv(operator, headers, project_id=project["id"], title="Auto da chat")
+        accepted = _turn(
+            operator,
+            headers,
+            conv["id"],
+            content="Elenca i file della root",
+            mode="agent",
+            auto_prompt=True,
+            max_loop_rounds=1,
+        )
+        assert accepted.status_code == 202, accepted.text
+        body = accepted.json()
+        run_id = body["run_id"]
+        run = _wait(operator, headers, run_id)
+        assert run["status"] == "completed", run
+        assert run["mode"] == "agent" and run["kind"] == "agent"
+        assert run["conversation_id"] == conv["id"]
+        assert run["plan_version"] == 1
+        assert [task["id"] for task in run["plan"]["tasks"]] == ["t1"]
+        assert run["plan"]["tasks"][0]["status"] == "done"
+        assert run["verification"]["status"] == "verified"
+        assert run["verification"]["round"] == 1
+        counters = run["counters"]
+        assert counters["loop_rounds"] == 1
+        assert counters["replans"] == 0
+        assert counters["tasks_completed"] == 1
+        assert counters["iterations"] == 4
+        assert counters["llm_calls"] == 4
+        assert counters["tool_calls"] == 1
+        # Il run creato ha input.auto_prompt e budget.max_loop_rounds
+        with container.db.session() as session:
+            run_row = session.get(Run, run_id)
+            assert run_row is not None
+            assert run_row.input["auto_prompt"] is True
+            assert run_row.budget == {"max_loop_rounds": 1}
+            conv_events = list(
+                session.scalars(
+                    select(EventRecord)
+                    .where(EventRecord.run_id == run_id, EventRecord.conversation_id == conv["id"])
+                    .order_by(EventRecord.seq)
+                )
+            )
+        types = [event.type for event in conv_events]
+        for expected in (
+            "plan.updated",
+            "loop.round.started",
+            "plan.task.started",
+            "plan.task.finished",
+            "verification.updated",
+            "loop.round.finished",
+            "message.delta",
+            "run.completed",
+        ):
+            assert expected in types, (expected, types)
+        # Il messaggio assistente finale contiene la sintesi con verifica
+        messages = operator.get(f"/api/v1/conversations/{conv['id']}/messages", headers=headers).json()[
+            "items"
+        ]
+        assert [m["role"] for m in messages] == ["user", "assistant"]
+        assistant = messages[1]
+        assert assistant["id"] == body["assistant_message_id"]
+        assert assistant["status"] == "complete"
+        final_text = assistant["content"][0]["text"]
+        assert final_text.startswith("Piano demo")
+        assert "Verifica (verified): tutto ok" in final_text
+        assert run["result"]["text"] == final_text
+        delta_events = [event for event in conv_events if event.type == "message.delta"]
+        assert len(delta_events) == 1
+        assert delta_events[0].data["delta"] == final_text
+        assert delta_events[0].data["message_id"] == body["assistant_message_id"]
+
+
+def test_chat_message_rejects_auto_prompt_and_max_loop_rounds(tmp_path: Path) -> None:
+    with _env(tmp_path, **TIMING) as (_container, admin, operator, headers, ws):
+        _auto_provider(admin, headers, final_text="Ok.")
+        conv = _conv(operator, headers, title="Chat no auto")
+        url = f"/api/v1/conversations/{conv['id']}/messages"
+
+        def post(**extra: Any) -> Any:
+            payload = {"client_message_id": _client_msg(), "content": "ciao", "mode": "chat", **extra}
+            return operator.post(url, json=payload, headers={**headers, "Idempotency-Key": str(uuid.uuid4())})
+
+        # Chat + auto_prompt=true → 400 (non ignorato)
+        denied = post(auto_prompt=True)
+        assert denied.status_code == 400, denied.text
+        assert denied.json()["code"] == "validation_error"
+        assert 'mode="agent"' in denied.json()["detail"]
+        # Chat + max_loop_rounds valorizzato → 400
+        denied_rounds = post(max_loop_rounds=2)
+        assert denied_rounds.status_code == 400, denied_rounds.text
+        assert denied_rounds.json()["code"] == "validation_error"
+        # Chat normale (auto_prompt=false, max_loop_rounds assente) → 202
+        ok = post()
+        assert ok.status_code == 202, ok.text
+        run = _wait(operator, headers, ok.json()["run_id"])
+        assert run["status"] == "completed"
+        assert run["mode"] == "chat"
+        assert "auto_prompt" not in run["steps"][0].get("input", {})
+
+        # max_loop_rounds non valido (0, negativo, stringa) → 400 schema
+        project = _make_project(operator, headers, ws)
+        agent_conv = _conv(operator, headers, project_id=project["id"])
+        agent_url = f"/api/v1/conversations/{agent_conv['id']}/messages"
+        for bad in (0, -1, "due"):
+            response = operator.post(
+                agent_url,
+                json={
+                    "client_message_id": _client_msg(),
+                    "content": "fai",
+                    "mode": "agent",
+                    "auto_prompt": True,
+                    "max_loop_rounds": bad,
+                },
+                headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
+            )
+            assert response.status_code == 400, (bad, response.text)
+            body = response.json()
+            assert body["code"] == "validation_error"
+            assert any("max_loop_rounds" in item["field"] for item in body["errors"])
+
+
+def test_agent_message_auto_prompt_respects_max_loop_rounds(tmp_path: Path) -> None:
+    from test_auto_prompt import PLAN_1, VERIFY_FAIL, VERIFY_OK
+
+    with _env(tmp_path, **TIMING) as (container, admin, operator, headers, ws):
+        project = _make_project(operator, headers, ws)
+        _auto_provider(
+            admin,
+            headers,
+            tool_plan=[{"tool": "fs.list", "arguments": {"path": "."}}],
+            final_text="Fatto.",
+            plan_json=PLAN_1,
+            verify_json=[VERIFY_FAIL, VERIFY_OK],
+        )
+        # max_loop_rounds=1: un solo round, il verifier fallisce → completed con failed (no replan)
+        conv_one = _conv(operator, headers, project_id=project["id"])
+        accepted_one = _turn(
+            operator,
+            headers,
+            conv_one["id"],
+            content="Elenca i file",
+            mode="agent",
+            auto_prompt=True,
+            max_loop_rounds=1,
+        )
+        assert accepted_one.status_code == 202, accepted_one.text
+        run_one = _wait(operator, headers, accepted_one.json()["run_id"])
+        assert run_one["status"] == "completed", run_one
+        assert run_one["plan_version"] == 1
+        assert run_one["verification"]["status"] == "failed"
+        assert run_one["verification"]["status"] != "verified"
+        assert run_one["counters"]["loop_rounds"] == 1
+        assert run_one["counters"]["replans"] == 0
+        assert run_one["counters"]["tasks_completed"] == 1
+        assert run_one["counters"]["iterations"] == 4
+        # Default (max_loop_rounds assente) → 2 round: round 1 needs_work, round 2 verified
+        conv_default = _conv(operator, headers, project_id=project["id"])
+        accepted_default = _turn(
+            operator,
+            headers,
+            conv_default["id"],
+            content="Elenca i file",
+            mode="agent",
+            auto_prompt=True,
+        )
+        assert accepted_default.status_code == 202, accepted_default.text
+        run_default = _wait(operator, headers, accepted_default.json()["run_id"])
+        assert run_default["status"] == "completed", run_default
+        assert run_default["plan_version"] == 2
+        assert run_default["verification"]["status"] == "verified"
+        assert run_default["verification"]["round"] == 2
+        assert run_default["counters"]["loop_rounds"] == 2
+        assert run_default["counters"]["replans"] == 1
+        assert run_default["counters"]["tasks_completed"] == 2
+        with container.db.session() as session:
+            run_row = session.get(
+                __import__("myagentd.db.models", fromlist=["Run"]).Run, accepted_default.json()["run_id"]
+            )
+            assert run_row is not None and run_row.budget == {}
+            assert run_row.input["auto_prompt"] is True

@@ -102,6 +102,8 @@ class MessageCreateRequest(BaseModel):
     team_id: str | None = Field(default=None, max_length=80)
     workflow_id: str | None = Field(default=None, max_length=80)
     context_options: dict[str, Any] | None = None
+    auto_prompt: bool = False
+    max_loop_rounds: int | None = Field(default=None, ge=1)
 
 
 # =========================================================================

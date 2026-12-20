@@ -142,7 +142,14 @@ solo NON rinnova la freschezza. Sul listener operatore la rotta non esiste (404)
 
 ## Auto Prompting v2 (loop annidati)
 
-Attivato da `input.auto_prompt=true` in un run `agent` (via `POST /runs`). Tre livelli:
+Attivato da `input.auto_prompt=true` in un run `agent`: via `POST /runs`
+(`input.auto_prompt=true`) oppure da conversazione con
+`POST /conversations/{id}/messages` in `mode="agent"` con `auto_prompt=true` e
+`max_loop_rounds?` (in `mode="chat"` con `auto_prompt=true` o `max_loop_rounds`
+valorizzato → **400 `validation_error`**, non ignorato; per i messaggi chat il
+campo `auto_prompt` non viene passato nel run). Il turno da conversazione passa
+`input.auto_prompt` e `budget.max_loop_rounds` al run creato; default invariato
+(2 round con auto, 1 senza). Tre livelli:
 
 1. **Round loop** (esterno): per `round = 1..max_loop_rounds` → plan (round 1) /
    refine-plan (round > 1, con feedback del verifier) → task loop → verifica →
