@@ -8213,7 +8213,9 @@ components:
         modello; `chat` non esegue tool, `agent` li esegue secondo policy.
         `client_message_id` deduplica i retry di rete; `Idempotency-Key` e'
         obbligatorio sull'endpoint. `context_options` e' un oggetto aperto (es.
-        inclusione memoria/istruzioni): forma da confermare.
+        inclusione memoria/istruzioni): forma da confermare. `auto_prompt` e
+        `max_loop_rounds` sono ammessi solo con `mode="agent"`; in `chat` la
+        richiesta viene rifiutata con 400 validation_error.
       required: [client_message_id, content, mode]
       properties:
         client_message_id:
@@ -8234,6 +8236,19 @@ components:
           $ref: '#/components/schemas/RunMode'
         autonomy:
           $ref: '#/components/schemas/Autonomy'
+        auto_prompt:
+          type: boolean
+          default: false
+          description: >-
+            Solo `mode="agent"`: abilita Auto Prompting v2 con loop annidati e
+            verifier `model_self_review`. In `chat` e' rifiutato con 400.
+        max_loop_rounds:
+          type: [integer, "null"]
+          minimum: 1
+          description: >-
+            Solo `mode="agent"`: round esterni massimi di Auto Prompting. Cap
+            lato motore (5); default 2 con `auto_prompt=true`, 1 altrimenti.
+            In `chat` e' rifiutato con 400.
         agent_id:
           type: [string, "null"]
         team_id:
@@ -8462,11 +8477,13 @@ components:
           type: string
           enum: [pending, running, done, blocked, skipped, failed]
         depends_on:
-          type: array
+          type: [array, "null"]
           items:
             type: string
         risk_class:
-          $ref: '#/components/schemas/RiskClass'
+          oneOf:
+            - $ref: '#/components/schemas/RiskClass'
+            - type: 'null'
     RunPlan:
       type: object
       description: Piano visibile del run; con Auto Prompting v2 e' strutturato e versionato.
@@ -8476,6 +8493,9 @@ components:
           type: [string, "null"]
         tasks:
           type: array
+          description: Attivita' del piano, eseguite in ordine; 1-20 task.
+          minItems: 1
+          maxItems: 20
           items:
             $ref: '#/components/schemas/PlanTask'
         assumptions:
@@ -8519,6 +8539,7 @@ components:
         llm_calls:
           type: integer
           minimum: 0
+          description: Chiamate LLM registrate, incluse quelle di piano e verifier.
         approvals_requested:
           type: integer
           minimum: 0
@@ -8585,7 +8606,14 @@ components:
             $ref: '#/components/schemas/VerificationEvidence'
         verifier:
           type: [string, "null"]
-          description: 'Verificatore (es. test-runner, lint, reviewer, agente); da confermare.'
+          description: >-
+            Verificatore (es. test-runner, lint, reviewer, agente). Con Auto
+            Prompting v2 e' `model_self_review`: stessa famiglia di modello,
+            senza tool, non e' una verifica indipendente.
+        round:
+          type: integer
+          minimum: 1
+          description: Round Auto Prompting che ha prodotto la verifica, se applicabile.
         feedback:
           type: [string, "null"]
           description: >-
@@ -8656,6 +8684,16 @@ components:
         technical_detail:
           type: [string, "null"]
           description: Dettaglio tecnico redatto (nessun segreto, stack trace o percorso host); puo' essere omesso.
+    RunResult:
+      type: object
+      description: Sintesi testuale finale del run, redatta; nessun segreto.
+      required: [text]
+      properties:
+        text:
+          type: string
+          description: >-
+            Testo finale deterministico o del modello. Con Auto Prompting v2 la
+            sintesi include task, stato, verifica e feedback aperto.
     Run:
       type: object
       description: |
@@ -8699,7 +8737,10 @@ components:
         usage:
           $ref: '#/components/schemas/Usage'
         plan:
-          $ref: '#/components/schemas/RunPlan'
+          oneOf:
+            - $ref: '#/components/schemas/RunPlan'
+            - type: 'null'
+          description: Piano strutturato; null per i run senza piano (es. chat).
         plan_version:
           type: integer
           minimum: 1
@@ -8712,6 +8753,11 @@ components:
             - $ref: '#/components/schemas/Verification'
             - type: 'null'
           description: Esito della verifica del risultato (verified/unverified/failed) ed evidenze; aggiunto dalla revisione tracciabilita'.
+        result:
+          oneOf:
+            - $ref: '#/components/schemas/RunResult'
+            - type: 'null'
+          description: Sintesi finale del run; il dettaglio e' in trace/step/plan.
         counters:
           $ref: '#/components/schemas/RunCounters'
         steps:

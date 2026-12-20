@@ -8,15 +8,21 @@ export type AutonomyLevel = "manual" | "assisted" | "autonomous";
 export interface NewTaskDraft {
   goal: string;
   autonomy: AutonomyLevel;
+  autoPrompt: boolean;
+  loopRounds: number;
 }
 
 interface NewTaskDrawerProps {
   open: boolean;
   goal: string;
   autonomy: AutonomyLevel;
+  autoPrompt: boolean;
+  loopRounds: number;
   feedback?: string | null;
   onGoalChange: (goal: string) => void;
   onAutonomyChange: (autonomy: AutonomyLevel) => void;
+  onAutoPromptChange: (enabled: boolean) => void;
+  onLoopRoundsChange: (rounds: number) => void;
   onClose: () => void;
   onSubmit: (draft: NewTaskDraft) => void;
 }
@@ -50,9 +56,13 @@ export function NewTaskDrawer({
   open,
   goal,
   autonomy,
+  autoPrompt,
+  loopRounds,
   feedback,
   onGoalChange,
   onAutonomyChange,
+  onAutoPromptChange,
+  onLoopRoundsChange,
   onClose,
   onSubmit,
 }: NewTaskDrawerProps) {
@@ -73,7 +83,7 @@ export function NewTaskDrawer({
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!goal.trim()) return;
-    onSubmit({ goal: goal.trim(), autonomy });
+    onSubmit({ goal: goal.trim(), autonomy, autoPrompt, loopRounds });
   }
 
   function handleAutonomyKeyDown(
@@ -197,6 +207,46 @@ export function NewTaskDrawer({
                 );
               })}
             </div>
+          </fieldset>
+
+          <fieldset className="field field--fieldset">
+            <legend className="field__label">Auto Prompting</legend>
+            <div className={`autoprompt-option${autoPrompt ? " is-on" : ""}`}>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autoPrompt}
+                aria-label="Auto Prompting"
+                className="switch"
+                onClick={() => onAutoPromptChange(!autoPrompt)}
+              >
+                <span className="switch__thumb" />
+              </button>
+              <div className="autoprompt-option__copy">
+                <strong>Loop annidati</strong>
+                <span>
+                  Piano strutturato → prompt per task → tool loop → verifier →
+                  replan.
+                </span>
+              </div>
+              <span className="soft-badge">demo</span>
+            </div>
+            <div className="loop-rounds">
+              <label htmlFor="new-task-loop-rounds">Round massimi</label>
+              <select
+                id="new-task-loop-rounds"
+                value={loopRounds}
+                disabled={!autoPrompt}
+                onChange={(event) => onLoopRoundsChange(Number(event.target.value))}
+              >
+                <option value={1}>1 · esecuzione + verifica</option>
+                <option value={2}>2 · un replan</option>
+                <option value={3}>3 · due replan</option>
+              </select>
+            </div>
+            <span className="field__hint">
+              Cap 5 lato motore · ogni chiamata consuma budget
+            </span>
           </fieldset>
 
           <div className="drawer__context">

@@ -61,6 +61,23 @@ describe("mYagent dashboard preview", () => {
     expect(screen.getByRole("dialog", { name: "Nuova attività" })).toBeTruthy();
   });
 
+  it("offers Auto Prompting and bounded loop rounds in the composer preview", () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Nuova attività" }));
+    const toggle = screen.getByRole("switch", { name: "Auto Prompting" });
+    const rounds = screen.getByLabelText("Round massimi") as HTMLSelectElement;
+
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(rounds.value).toBe("2");
+    fireEvent.change(rounds, { target: { value: "3" } });
+    expect(rounds.value).toBe("3");
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(rounds.disabled).toBe(true);
+  });
+
   it("opens the command palette and marks planned commands explicitly", () => {
     render(<App />);
 

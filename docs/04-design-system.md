@@ -317,6 +317,10 @@ identità.
   L'invio non chiama il runtime e lo dichiara inline.
 - **Modello**: select nativo con quattro modelli demo e metadati
   provider/pool; il cambio aggiorna solo l'anteprima.
+- **Composer "Nuova attività"**: switch `Auto Prompting` e select `Round
+  massimi` (1/2/3, disabilitata se lo switch è off); il draft li espone, ma
+  l'invio resta un'anteprima locale. Il cap 5 e il default 2/1 sono del motore,
+  non del client.
 - **Stop**: il pulsante Ferma/Riprendi cambia stato locally e mostra un toast
   che dichiara di non fermare processi reali. Il toast, in questa schermata, è
   sollevato sopra il composer per non coprire i pulsanti di azione.
@@ -336,7 +340,7 @@ identità.
 - Dashboard, Impostazioni > Usage e Conversazione sono compilate con Vite e
   aperte in Chromium reale; gli screenshot sono PNG dell'app in esecuzione, non
   mockup.
-- Verifiche eseguite: typecheck, **12 test Vitest**, build, screenshot,
+- Verifiche eseguite: typecheck, **13 test Vitest**, build, screenshot,
   assenza di overflow orizzontale da 320 a 1600px, nessun overlap dei nodi del
   team, nessun clipping dei testi, altezza documento = viewport per le tre
   schermate (900 dashboard, 1120 Usage, 1000 Conversazione); ispezione DOM con

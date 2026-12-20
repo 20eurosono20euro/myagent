@@ -1,6 +1,6 @@
 # mYagent — Decision brief
 
-> **Data:** 20 dicembre 2026 · **Fase:** 4 in corso · **Stato:** documenti, anteprima UI demo e backend `myagentd` integrato e testato; Auto Prompting v2/loop annidati in corso; desktop Tauri, Android e collegamento UI↔API non ancora.
+> **Data:** 20 dicembre 2026 · **Fase:** 4 in corso · **Stato:** documenti, anteprima UI demo e backend `myagentd` integrato e testato; Auto Prompting v2/loop annidati implementati con verifier modello; desktop Tauri, Android e collegamento UI↔API non ancora.
 
 ## 1. Tesi di prodotto
 
@@ -81,19 +81,21 @@ cambiano le decisioni di progetto:
 
 - Repository Git mYagent su `main`, con `apicluster/` escluso dalla storia e
   dalle dipendenze.
-- `services/myagentd/` (commit `32e18f9`): backend con settings, SQLite/Alembic,
+- `services/myagentd/` (commit `93abe28`): backend con settings, SQLite/Alembic,
   Problem Details, logging redatto, vault envelope, auth/pairing a due listener,
   step-up locale, provider adapter e CRUD credenziali, tool registry, policy,
   approvazioni, budget, worker, run agentici minimali, conversazioni/messaggi,
-  SSE `/events`, usage summary/events. `./scripts/check.sh`: ruff, format, mypy
-  e **169 pytest** verdi; fake provider deterministico.
+  SSE `/events`, usage summary/events, Auto Prompting v2 con loop
+  round → task → tool, verifier `model_self_review`, replan e checkpoint.
+  `./scripts/check.sh`: ruff, format, mypy e **183 pytest** verdi; fake provider
+  deterministico.
 - `apicluster` è un proxy multi-router OpenAI/Anthropic maturo, MIT, con 1.414
   test raccolti, console web e un modello di pool di chiavi molto curato. È un
   **riferimento e una sorgente di idee**, non va copiato in blocco: gestisce
   router upstream, non provider nativi, e conserva le chiavi in `.env` in chiaro.
   `.env` e `apikeys.txt` sono ignorati; non sono stati letti né riportati.
 - UI React/Vite: Dashboard, Impostazioni > Usage e Conversazione sono build reali
-  con dati dimostrativi; **12 test Vitest**, typecheck e build passano. Le
+  con dati dimostrativi; **13 test Vitest**, typecheck e build passano. Le
   schermate non sono ancora collegate al backend.
 - L'ambiente non ha ancora `webkit2gtk4.1-devel`, quindi il guscio Tauri non è
   stato compilato. Le verifiche sono build Vite in Chromium, non il packaging.
@@ -157,7 +159,8 @@ sui client, "compatibilità Claude Code totale". Vedi
 | Requisiti, architettura, sicurezza, API, design system, roadmap | Completata | [`docs/`](README.md) |
 | Logo e design token | Completati | [`apps/desktop/public/brand/mark.svg`](../apps/desktop/public/brand/mark.svg), [`docs/04-design-system.md`](04-design-system.md) |
 | Dashboard, Usage e Conversazione (anteprima) | Completate e compilate | [`apps/desktop`](../apps/desktop), screenshot [`01-dashboard-preview.png`](screenshots/01-dashboard-preview.png), [`02-settings-usage-preview.png`](screenshots/02-settings-usage-preview.png), [`03-conversation-preview.png`](screenshots/03-conversation-preview.png) |
-| Backend `myagentd` — primo nucleo | In corso, integrato e testato | [`services/myagentd`](../services/myagentd), commit `32e18f9`; 169 test |
+| Backend `myagentd` — primo nucleo | In corso, integrato e testato | [`services/myagentd`](../services/myagentd), commit `93abe28`; 183 test |
+| Auto Prompting v2 + loop annidati | Implementati nel runtime (verifier modello) | `runtime/autoprompt.py`, test `test_auto_prompt.py` e `test_chat.py`; 14 test dedicati; task sequenziali, verifier non indipendente |
 | Tauri, Android, packaging, collegamento UI↔backend | **Non iniziati** | Fase 4–8; nessuna funzionalità finta |
 | Repository Git mYagent (main) | Fatto | `apicluster` escluso; storia e licenza separate |
 
@@ -169,12 +172,13 @@ modo isolato con provider finto e test e2e; non è ancora chiamato dalle scherma
 
 ## 7. Prossimi passi immediati
 
-1. Completare il backend: `/auth/step-up` locale, conversazioni + SSE `/events`
-   (B-07), poi pool multi-chiave B-06; allineare nel frattempo `/openapi.json`
-   al contratto versionato e riportare le divergenze.
+1. Completare il backend: pool multi-chiave B-06 (priorità, lease, quota group,
+   ledger); poi verifier con evidenze reali, team e workflow. Auto Prompting v2
+   e loop annidati sono già nel runtime con verifier modello.
 2. Generare i client TypeScript e Kotlin dal contratto e collegare Dashboard,
-   Usage e Conversazione agli endpoint reali, rimuovendo le fixture demo solo
-   quando il flusso è verificato.
+   Usage e Conversazione agli endpoint reali (inclusi auto_prompt e
+   max_loop_rounds), rimuovendo le fixture demo solo quando il flusso è
+   verificato.
 3. Aggiungere il guscio Tauri e un RPM Fedora di sviluppo con pairing,
    bootstrap e keyring; poi Android con pairing, chat, approvazioni e notifiche.
 4. Chiudere verifier/evidenze, team, workflow, sandbox R2 e tool di rete; poi

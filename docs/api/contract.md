@@ -246,7 +246,7 @@ stime e ledger; il catalogo prezzi è versionato internamente con fonte e data.
 | `POST /api/v1/conversations` | `{project_id?, title?, default_model?}` → conversazione. |
 | `GET/PATCH/DELETE /api/v1/conversations/{conversation_id}` | Dettaglio/modifica/eliminazione. |
 | `GET /api/v1/conversations/{conversation_id}/messages` | Messaggi paginati; includere blocchi tool/artefatti referenziati. |
-| `POST /api/v1/conversations/{conversation_id}/messages` | Crea un nuovo turno e avvia un run. Body: `{client_message_id, content, attachments:[file_id], model?, mode:"chat"|"agent", autonomy?, agent_id?, team_id?, workflow_id?, context_options?}`. `202` con `{run_id, user_message_id, assistant_message_id}`. |
+| `POST /api/v1/conversations/{conversation_id}/messages` | Crea un nuovo turno e avvia un run. Body: `{client_message_id, content, attachments:[file_id], model?, mode:"chat"|"agent", autonomy?, auto_prompt?, max_loop_rounds?, agent_id?, team_id?, workflow_id?, context_options?}`. `202` con `{run_id, user_message_id, assistant_message_id}`. |
 | `POST /api/v1/conversations/{conversation_id}/compact` | Avvia compaction; restituisce run/task ID. |
 | `POST /api/v1/conversations/{conversation_id}/export` | Esporta Markdown/JSON; redige segreti e limita allegati. |
 | `POST /api/v1/conversations/import` | Importa una conversazione esportata; valida schema/limiti, non esegue tool. |
@@ -260,6 +260,11 @@ Regole:
 - Il contenuto del messaggio può essere testo, blocchi immagine, riferimenti a
   file; nessun path host del client.
 - Un run `chat` non esegue tool; un run `agent` può eseguirli secondo policy.
+- `auto_prompt` (default `false`) e `max_loop_rounds` (>=1, cap motore 5) sono
+  ammessi **solo** con `mode="agent"`: attivano Auto Prompting v2 e i loop
+  annidati (7.1.1); in `chat` la richiesta è rifiutata con
+  `400 validation_error`. Con `auto_prompt=true` il default di
+  `max_loop_rounds` è 2, altrimenti 1.
   Il campo `mode` è esplicito e non può essere cambiato dal modello.
 
 ### 6.1 Comandi slash

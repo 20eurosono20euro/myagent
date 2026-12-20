@@ -2277,6 +2277,118 @@ textarea:focus-visible {
   content: "";
 }
 
+.autoprompt-option {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.022);
+  transition:
+    border-color var(--motion-fast) ease,
+    background var(--motion-fast) ease;
+}
+
+.autoprompt-option.is-on {
+  border-color: rgba(196, 181, 253, 0.27);
+  background: rgba(139, 92, 246, 0.1);
+}
+
+.autoprompt-option__copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.autoprompt-option__copy strong {
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.autoprompt-option__copy span {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 18px;
+  margin-top: 1px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: rgba(5, 3, 10, 0.6);
+  cursor: pointer;
+  transition:
+    border-color var(--motion-fast) ease,
+    background var(--motion-fast) ease;
+}
+
+.switch__thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition:
+    transform var(--motion-fast) ease,
+    background var(--motion-fast) ease;
+}
+
+.switch[aria-checked="true"] {
+  border-color: rgba(196, 181, 253, 0.45);
+  background: rgba(139, 92, 246, 0.35);
+}
+
+.switch[aria-checked="true"] .switch__thumb {
+  background: #fff;
+  transform: translateX(14px);
+}
+
+.loop-rounds {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 7px;
+}
+
+.loop-rounds label {
+  color: var(--text-2);
+  font-size: 10.5px;
+}
+
+.loop-rounds select {
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(5, 3, 10, 0.5);
+  font-size: 10.5px;
+}
+
+.loop-rounds select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.loop-rounds select:focus-visible,
+.switch:focus-visible {
+  outline: 2px solid var(--violet-300);
+  outline-offset: 2px;
+}
+
 .drawer__context {
   display: flex;
   flex-direction: column;

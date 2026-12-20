@@ -12,9 +12,10 @@ use sono capacità/client collegati all'harness, non il prodotto.
 **Stato: Fase 1–3 completata, Fase 4 in corso.** `myagentd` ha un primo nucleo
 funzionante (settings, SQLite/Alembic, vault, auth/pairing, provider adapter,
 tool registry, policy, approvazioni, runtime agentico minimale, conversazioni,
-SSE ed usage) con test automatici. Auto Prompting v2 e loop annidati sono in
-implementazione. Guscio Tauri, app Android, packaging e collegamento reale delle
-schermate non sono ancora implementati.
+SSE, usage e Auto Prompting v2 con loop annidati) con test automatici. Il
+verifier è `model_self_review` (stessa famiglia del modello, non indipendente) e
+i task del piano sono sequenziali. Guscio Tauri, app Android, packaging e
+collegamento reale delle schermate non sono ancora implementati.
 Dashboard, Impostazioni > Usage e Conversazione sono un'anteprima React reale
 con **dati dimostrativi dichiarati**.
 
@@ -106,9 +107,10 @@ e dati dimostrativi dichiarati; 1600×1120.*
 
 ![Conversazione, anteprima](docs/screenshots/03-conversation-preview.png)
 
-*Cronologia, thread, tool call espandibili, piano, budget, contesto, permessi,
-selettore modello e composer con suggerimenti slash. Invio, stop e cambio
-modello sono locali all’anteprima; 1600×1000.*
+*Cronologia, thread, tool call espandibili, loop annidati (round → task → tool),
+verifier, budget, contesto, permessi, selettore modello e composer con
+suggerimenti slash. Invio, stop e cambio modello sono locali all’anteprima;
+1600×1000.*
 
 Le schermate sono in [`apps/desktop`](apps/desktop). Il logo è sostituibile da
 [`public/brand/`](apps/desktop/public/brand) e da
@@ -151,8 +153,8 @@ repository; l'analisi e le raccomandazioni di riuso sono in
 | Ricerca, requisiti, architettura, sicurezza, API, roadmap, ADR | Documenti prodotti e revisionabili |
 | Logo provvisorio, design token, componenti React | Implementati |
 | Dashboard, Usage e Conversazione compilate con screenshot reali | Implementati (demo) |
-| Test frontend, typecheck, build | Eseguiti (12 test Vitest nella UI) |
-| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, tool/policy/approvazioni, runtime minimale, chat/conversazioni, SSE, usage, step-up; 169 test |
+| Test frontend, typecheck, build | Eseguiti (13 test Vitest nella UI) |
+| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, tool/policy/approvazioni, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati; 183 test |
 | Tauri, Android, packaging, release installabile | **Non implementati** |
 | CI/CD multi-piattaforma, firme, SBOM | Struttura iniziale; da completare |
 | Collegamento UI ↔ backend reale | **Non ancora**: le schermate usano fixture demo |
