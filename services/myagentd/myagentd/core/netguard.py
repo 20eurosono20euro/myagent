@@ -22,7 +22,8 @@ il resolver/pinning al momento della connessione. I redirect non vengono seguiti
 from __future__ import annotations
 
 import ipaddress
-from collections.abc import Mapping
+import socket
+from collections.abc import Iterable, Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -121,4 +122,99 @@ def validate_provider_base_url(
     return candidate
 
 
-__all__ = ["LOCAL_KINDS", "validate_provider_base_url"]
+def host_in_allowlist(host: str, allowlist: Iterable[str]) -> bool:
+    """Match esatto o suffisso `.dominio`; niente wildcard, niente IP."""
+
+    candidate = host.strip().lower().rstrip(".")
+    if not candidate or _literal_ip(candidate) is not None:
+        return False
+    for raw in allowlist:
+        entry = str(raw).strip().lower().rstrip(".")
+        if not entry or entry.startswith("*") or "/" in entry or ":" in entry:
+            continue
+        if _literal_ip(entry) is not None:
+            continue
+        if candidate == entry or candidate.endswith("." + entry):
+            return True
+    return False
+
+
+def _blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if ip.is_loopback:
+        # Il loopback è regolato dall'allowlist esplicita, non da questo blocco
+        # (::1 risulta anche "reserved" in alcune versioni di Python).
+        return False
+    if (
+        ip.is_unspecified
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_link_local
+        or (ip.version == 4 and ip in _CGNAT)
+    ):
+        return True
+    # metadata cloud: 169.254.169.254 è già link-local; fd00:ec2::254 è ULA ma va bloccato sempre.
+    return str(ip) == "fd00:ec2::254"
+
+
+def validate_fetch_url(url: str, *, allowlist: Iterable[str] = ()) -> tuple[str, str]:
+    """Valida un URL per `http.fetch` con protezione SSRF (TOOL-05).
+
+    - solo http/https, niente credenziali nell'URL;
+    - host di metadata sempre rifiutati;
+    - risolve il DNS e verifica **tutti** gli indirizzi: se uno è privato,
+      loopback, link-local, CGNAT o riservato l'URL è rifiutato, a meno che
+      l'host sia esplicitamente nell'allowlist;
+    - host in allowlist: sono ammessi anche loopback/privati (per test e servizi
+      locali esplicitamente fidati);
+    - http (in chiaro) è ammesso solo per host in allowlist; per gli altri serve https.
+
+    Ritorna `(url_normalizzato, host)`. Limite dichiarato: la risoluzione avviene
+    qui e la connessione usa il nome host; resta una finestra di DNS rebinding
+    tra validazione e connessione (nessun pinning TLS in v1).
+    """
+
+    raw = (url or "").strip()
+    parsed = urlsplit(raw)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError("URL deve usare http:// o https://")
+    if parsed.username or parsed.password:
+        raise ValueError("URL non può contenere credenziali (user:pass@)")
+    if not parsed.hostname:
+        raise ValueError("URL senza host")
+    host = parsed.hostname.lower().rstrip(".")
+    if host in _METADATA_HOSTS:
+        raise ValueError("host di metadata cloud non consentito")
+    in_allowlist = host_in_allowlist(host, allowlist)
+    ip = _literal_ip(host)
+    if ip is not None:
+        if _blocked_ip(ip):
+            raise ValueError("indirizzo IP non consentito (link-local/metadata/riservato)")
+        if not in_allowlist:
+            raise ValueError("URL con IP letterale non consentito senza allowlist")
+    else:
+        try:
+            infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
+        except OSError as exc:
+            raise ValueError(f"host non risolvibile: {type(exc).__name__}") from exc
+        addresses: list[str] = []
+        for info in infos:
+            sockaddr = info[4]
+            if isinstance(sockaddr, tuple) and sockaddr:
+                addresses.append(str(sockaddr[0]))
+        if not addresses:
+            raise ValueError("host senza indirizzi risolti")
+        for raw_ip in addresses:
+            try:
+                resolved = ipaddress.ip_address(raw_ip.split("%", 1)[0])
+            except ValueError:
+                raise ValueError("indirizzo risolto non valido") from None
+            if _blocked_ip(resolved):
+                raise ValueError("host che risolve a un indirizzo non consentito")
+            if (resolved.is_private or resolved.is_loopback) and not in_allowlist:
+                raise ValueError("host che risolve a IP privato/loopback non consentito senza allowlist")
+        if parsed.scheme == "http" and not in_allowlist:
+            raise ValueError("http non consentito per host non in allowlist (usare https)")
+    return raw, host
+
+
+__all__ = ["LOCAL_KINDS", "host_in_allowlist", "validate_fetch_url", "validate_provider_base_url"]

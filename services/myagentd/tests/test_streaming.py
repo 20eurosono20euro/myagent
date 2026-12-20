@@ -336,6 +336,7 @@ def test_openai_chat_streaming_text_and_tool_calls_end_to_end(tmp_path: Path) ->
             "fs.write",
             "git.diff",
             "git.status",
+            "http.fetch",
             "shell.exec",
             "subagent",
         ]

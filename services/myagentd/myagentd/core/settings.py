@@ -128,6 +128,11 @@ class Settings(BaseSettings):
     sandbox_bwrap_path: str = Field(default="bwrap", max_length=200)
     shell_allowlist: str = Field(default="", max_length=2000)
 
+    # Rete: http.fetch (TOOL-05, R3). Allowlist esplicita di domini, niente wildcard.
+    http_allowlist: str = Field(default="", max_length=4000)
+    http_timeout_seconds: int = Field(default=15, ge=1, le=60)
+    http_max_bytes: int = Field(default=262144, ge=1024, le=1048576)
+
     # Ask user / waiting_input (A-12)
     ask_ttl_seconds: int = Field(default=600, ge=30, le=86400)
 
@@ -226,6 +231,19 @@ class Settings(BaseSettings):
 
         parts = self.shell_allowlist.replace(" ", ",").split(",")
         return frozenset(part.strip() for part in parts if part.strip())
+
+    @property
+    def http_allowlist_hosts(self) -> frozenset[str]:
+        """Domini ammessi per http.fetch e per l'auto-allow R3; niente wildcard/IP."""
+
+        parts = self.http_allowlist.replace(" ", ",").split(",")
+        hosts: set[str] = set()
+        for part in parts:
+            candidate = part.strip().lower().rstrip(".")
+            if not candidate or candidate.startswith("*") or "/" in candidate or ":" in candidate:
+                continue
+            hosts.add(candidate)
+        return frozenset(hosts)
 
     def public_summary(self) -> dict[str, Any]:
         """Sommario sicuro per log/diagnostica (nessun segreto)."""

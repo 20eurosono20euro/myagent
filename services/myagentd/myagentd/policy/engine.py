@@ -27,6 +27,7 @@ from collections.abc import Iterable, Mapping
 from enum import StrEnum
 from typing import Any
 
+from myagentd.core.netguard import host_in_allowlist
 from myagentd.tools.registry import RiskClass, ToolSpec
 
 
@@ -64,6 +65,20 @@ def approval_hash(args: Mapping[str, Any]) -> str:
     return "sha256:" + hashlib.sha256(canonical_arguments(args).encode("utf-8")).hexdigest()
 
 
+def _url_host(url: object) -> str | None:
+    if not isinstance(url, str) or not url.strip():
+        return None
+    try:
+        from urllib.parse import urlsplit
+
+        host = urlsplit(url.strip()).hostname
+    except ValueError:
+        return None
+    if not host:
+        return None
+    return host.lower().rstrip(".")
+
+
 class PolicyEngine:
     def decide(
         self,
@@ -74,6 +89,7 @@ class PolicyEngine:
         arguments: Mapping[str, Any] | None = None,
         sandbox_available: bool = False,
         allowlist: Iterable[str] = (),
+        network_allowlist: Iterable[str] = (),
     ) -> Decision:
         mode = autonomy.lower()
         if risk is RiskClass.R0_READ:
@@ -95,8 +111,15 @@ class PolicyEngine:
                 ):
                     return Decision.ALLOW
             return Decision.ASK
+        if risk is RiskClass.R3_NETWORK:
+            # Manuale: sempre ask. Assistita/Autonoma: allow solo per http.fetch
+            # verso un host in allowlist esplicita; altrimenti ask.
+            if mode in (Autonomy.ASSISTED, Autonomy.AUTONOMOUS) and tool_name == "http.fetch":
+                host = _url_host(arguments.get("url") if isinstance(arguments, Mapping) else None)
+                if host and host_in_allowlist(host, network_allowlist):
+                    return Decision.ALLOW
+            return Decision.ASK
         if risk in (
-            RiskClass.R3_NETWORK,
             RiskClass.R4_SENSITIVE,
             RiskClass.R5_DESTRUCTIVE,
             RiskClass.R6_SYSTEM,
@@ -117,6 +140,9 @@ class PolicyEngine:
             if isinstance(argv, list):
                 return "Esegue: " + " ".join(str(item) for item in argv)
             return "Esegue un comando nella root del progetto."
+        if spec.name == "http.fetch":
+            url = args.get("url")
+            return f"Scarica {url!r} (contenuto esterno non fidato)."
         preview = canonical_arguments(args)
         if len(preview) > 300:
             preview = preview[:300] + "…"

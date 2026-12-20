@@ -37,6 +37,7 @@ from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -89,6 +90,31 @@ from myagentd.tools.registry import ToolContext, ToolRegistry
 
 MAX_INSTRUCTIONS_BYTES = 16_000
 INSTRUCTIONS_FILES = ("AGENTS.md", "CLAUDE.md")
+
+
+def _http_host_of(arguments: Mapping[str, Any]) -> str | None:
+    raw = arguments.get("url")
+    try:
+        host = urlsplit(str(raw)).hostname
+    except ValueError:
+        return None
+    return host.lower().rstrip(".") if host else None
+
+
+def _tool_args_preview(tool_name: str, arguments: Mapping[str, Any], limit: int = 300) -> str:
+    """Anteprima degli argomenti per eventi/audit; per http.fetch omette la query."""
+
+    if tool_name == "http.fetch":
+        raw = arguments.get("url")
+        try:
+            parsed = urlsplit(str(raw))
+            host = (parsed.hostname or "").lower()
+            port = f":{parsed.port}" if parsed.port else ""
+            safe = f"{parsed.scheme}://{host}{port}{parsed.path}"
+        except ValueError:
+            safe = "http.fetch"
+        return safe[:limit]
+    return canonical_arguments(arguments)[:limit]
 
 
 class _RunFailure(Exception):
@@ -1224,11 +1250,21 @@ class RunEngine:
         tool_name = str(call.get("name") or "")
         arguments = dict(call.get("arguments") or {})
         call_id = str(call.get("id") or "")
+        approved_http_hosts: frozenset[str] = frozenset()
+        if approved and tool_name == "http.fetch":
+            approved_host = _http_host_of(arguments)
+            if approved_host:
+                approved_http_hosts = frozenset({approved_host})
         ctx = ToolContext(
             root=root,
             max_output_bytes=self.settings.tool_max_output_bytes,
             shell_timeout_seconds=self.settings.shell_timeout_seconds,
             sandbox=self.sandbox,
+            http_allowlist=self.settings.http_allowlist_hosts,
+            http_approved_hosts=approved_http_hosts,
+            http_timeout_seconds=self.settings.http_timeout_seconds,
+            http_max_bytes=self.settings.http_max_bytes,
+            http_transport=self.http_transport,
         )
         step = self._new_step(
             session,
@@ -1245,7 +1281,7 @@ class RunEngine:
             data={
                 "tool_call_id": call_id,
                 "tool_name": tool_name,
-                "args_preview": canonical_arguments(arguments)[:300],
+                "args_preview": _tool_args_preview(tool_name, arguments),
                 "risk_class": self.tools.spec(tool_name).risk_class.value
                 if self.tools.has(tool_name)
                 else "unknown",
@@ -1295,6 +1331,16 @@ class RunEngine:
             "truncated": result.truncated,
             "sandboxed": bool((result.metadata or {}).get("sandboxed")),
         }
+        if tool_name == "http.fetch":
+            step.output.update(
+                {
+                    "http_host": (result.metadata or {}).get("http_host"),
+                    "http_status": (result.metadata or {}).get("http_status"),
+                    "http_bytes": (result.metadata or {}).get("http_bytes"),
+                    "content_type": (result.metadata or {}).get("content_type"),
+                    "redirect_not_followed": bool((result.metadata or {}).get("redirect_not_followed")),
+                }
+            )
         step.finished_at = utc_now()
         status = "ok" if result.ok else "error"
         self.emit(
@@ -1339,7 +1385,10 @@ class RunEngine:
                         "approved": approved,
                         "approval_id": approval_id,
                         "sandboxed": bool((result.metadata or {}).get("sandboxed")),
-                        "args_preview": canonical_arguments(arguments)[:200],
+                        "args_preview": _tool_args_preview(tool_name, arguments, 200),
+                        "http_host": (result.metadata or {}).get("http_host"),
+                        "http_status": (result.metadata or {}).get("http_status"),
+                        "http_bytes": (result.metadata or {}).get("http_bytes"),
                     },
                 )
                 # Snapshot dopo ogni tool potenzialmente modificante (anche se fallito):
@@ -2059,6 +2108,7 @@ class RunEngine:
                     self.sandbox is not None and getattr(self.sandbox, "available", False)
                 ),
                 allowlist=self.settings.shell_allowlist_names,
+                network_allowlist=self.settings.http_allowlist_hosts,
             )
             if decision is Decision.ALLOW:
                 if tool_name == "ask":
