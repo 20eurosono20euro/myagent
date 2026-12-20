@@ -123,6 +123,11 @@ class Settings(BaseSettings):
     # Usage (B-07)
     usage_default_window_hours: int = Field(default=24, ge=1, le=24 * 90)
 
+    # Sandbox processi (A-03): bubblewrap su Linux, fail-safe se assente
+    sandbox_mode: Literal["auto", "disabled"] = "auto"
+    sandbox_bwrap_path: str = Field(default="bwrap", max_length=200)
+    shell_allowlist: str = Field(default="", max_length=2000)
+
     # Ask user / waiting_input (A-12)
     ask_ttl_seconds: int = Field(default=600, ge=30, le=86400)
 
@@ -214,6 +219,13 @@ class Settings(BaseSettings):
             log_dir=self.log_dir,
             db_path=self.db_path,
         )
+
+    @property
+    def shell_allowlist_names(self) -> frozenset[str]:
+        """Eseguibili ammessi per shell.exec in autonomia Autonoma (solo con sandbox attiva)."""
+
+        parts = self.shell_allowlist.replace(" ", ",").split(",")
+        return frozenset(part.strip() for part in parts if part.strip())
 
     def public_summary(self) -> dict[str, Any]:
         """Sommario sicuro per log/diagnostica (nessun segreto)."""

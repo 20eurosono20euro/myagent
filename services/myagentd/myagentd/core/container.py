@@ -23,6 +23,7 @@ from myagentd.providers.registry import build_registry
 from myagentd.runtime.conversations import ConversationService
 from myagentd.runtime.engine import RunEngine
 from myagentd.runtime.service import RuntimeService
+from myagentd.sandbox import build_sandbox
 from myagentd.secrets.vault import Argon2Params, Vault
 from myagentd.tools.registry import default_tool_registry
 
@@ -42,6 +43,7 @@ class AppContainer:
     chats: ConversationService
     pool: CredentialPool
     checkpoints: WorkspaceCheckpointService
+    sandbox: Any
     started_at: float = field(default_factory=time.monotonic)
 
     @property
@@ -66,6 +68,7 @@ def build_container(
     run_migrations: bool = True,
     configure_logs: bool = True,
     http_transport: Any = None,
+    sandbox: Any = None,
 ) -> AppContainer:
     """Prepara percorsi, logging, migrazioni DB, workspace locale e vault.
 
@@ -113,6 +116,7 @@ def build_container(
     adapter_registry = build_registry(enable_fake=settings.enable_fake_provider)
     credential_pool = CredentialPool(settings=settings, vault=active_vault, redactor=active_redactor)
     checkpoint_service = WorkspaceCheckpointService(settings=settings, paths=paths, redactor=active_redactor)
+    sandbox_runner = sandbox if sandbox is not None else build_sandbox(settings)
     providers_service = ProviderAdminService(
         settings=settings,
         vault=active_vault,
@@ -132,6 +136,7 @@ def build_container(
         http_transport=http_transport,
         pool=credential_pool,
         checkpoints=checkpoint_service,
+        sandbox=sandbox_runner,
     )
     runtime_service = RuntimeService(
         settings=settings, db=db, engine=runtime_engine, redactor=active_redactor
@@ -159,6 +164,7 @@ def build_container(
         chats=chats_service,
         pool=credential_pool,
         checkpoints=checkpoint_service,
+        sandbox=sandbox_runner,
     )
 
 

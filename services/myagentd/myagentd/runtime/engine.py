@@ -138,6 +138,7 @@ class RunEngine:
         http_transport: Any = None,
         pool: CredentialPool | None = None,
         checkpoints: Any = None,
+        sandbox: Any = None,
     ) -> None:
         self.settings = settings
         self.db = db
@@ -149,6 +150,7 @@ class RunEngine:
         self.http_transport = http_transport
         self.pool = pool
         self.checkpoints = checkpoints  # WorkspaceCheckpointService (opzionale nei test unitari)
+        self.sandbox = sandbox  # adapter sandbox processi (BubblewrapSandbox o fake nei test)
         self.log = get_logger("myagentd.runtime", redactor=self.redactor)
 
     # =====================================================================
@@ -1226,6 +1228,7 @@ class RunEngine:
             root=root,
             max_output_bytes=self.settings.tool_max_output_bytes,
             shell_timeout_seconds=self.settings.shell_timeout_seconds,
+            sandbox=self.sandbox,
         )
         step = self._new_step(
             session,
@@ -1290,6 +1293,7 @@ class RunEngine:
             "output_preview": self.redactor.redact_text(result.output[:2000]),
             "error": self.redactor.redact_text(result.error) if result.error else None,
             "truncated": result.truncated,
+            "sandboxed": bool((result.metadata or {}).get("sandboxed")),
         }
         step.finished_at = utc_now()
         status = "ok" if result.ok else "error"
@@ -1334,6 +1338,7 @@ class RunEngine:
                         "ok": result.ok,
                         "approved": approved,
                         "approval_id": approval_id,
+                        "sandboxed": bool((result.metadata or {}).get("sandboxed")),
                         "args_preview": canonical_arguments(arguments)[:200],
                     },
                 )
@@ -2045,7 +2050,16 @@ class RunEngine:
                 session.flush()
                 continue
             spec = self.tools.spec(tool_name)
-            decision = self.policy.decide(spec.risk_class, run.autonomy)
+            decision = self.policy.decide(
+                spec.risk_class,
+                run.autonomy,
+                tool_name=tool_name,
+                arguments=arguments,
+                sandbox_available=bool(
+                    self.sandbox is not None and getattr(self.sandbox, "available", False)
+                ),
+                allowlist=self.settings.shell_allowlist_names,
+            )
             if decision is Decision.ALLOW:
                 if tool_name == "ask":
                     if run.kind == "subagent" or run.parent_run_id is not None or run.mode == "chat":

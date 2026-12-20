@@ -5,9 +5,9 @@ Regole (docs/03-security.md §6.1–6.3, chieste dal prompt):
 - `R0 read`: consentito in tutti i profili;
 - `R1 local_write`: allow in Assistita/Autonoma entro lo scope del progetto;
   ask in Manuale;
-- `R2 execute`: ask in Manuale/Assistita; in Autonoma sarebbe allow solo con
-  allowlist e sandbox attiva — qui sandbox/allowlist non sono ancora attivi,
-  quindi **ask** in tutti i profili (fail-safe);
+- `R2 execute`: ask in Manuale/Assistita; in Autonoma allow **solo** se la
+  sandbox è attiva e l'eseguibile (`argv[0]`, basename) è in allowlist; in tutti
+  gli altri casi ask (fail-safe: senza sandbox niente auto-concessione);
 - `R3 network`: ask (nessuna allowlist di domini in questa fase);
 - `R4 sensitive`, `R5 destructive`, `R6 system`: ask (mai auto-approvazione; R5
   chiederà approvazione rafforzata, R6 è solo listener admin e non è esposto
@@ -22,7 +22,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+import os
+from collections.abc import Iterable, Mapping
 from enum import StrEnum
 from typing import Any
 
@@ -64,20 +65,42 @@ def approval_hash(args: Mapping[str, Any]) -> str:
 
 
 class PolicyEngine:
-    def decide(self, risk: RiskClass, autonomy: str) -> Decision:
+    def decide(
+        self,
+        risk: RiskClass,
+        autonomy: str,
+        *,
+        tool_name: str | None = None,
+        arguments: Mapping[str, Any] | None = None,
+        sandbox_available: bool = False,
+        allowlist: Iterable[str] = (),
+    ) -> Decision:
         mode = autonomy.lower()
         if risk is RiskClass.R0_READ:
             return Decision.ALLOW
         if risk is RiskClass.R1_LOCAL_WRITE:
             return Decision.ALLOW if mode in (Autonomy.ASSISTED, Autonomy.AUTONOMOUS) else Decision.ASK
+        if risk is RiskClass.R2_EXECUTE:
+            # Autonoma: allow solo con sandbox attiva + eseguibile in allowlist.
+            # Senza sandbox o senza allowlist → ask (fail-safe, mai auto-concesso).
+            if mode == Autonomy.AUTONOMOUS and sandbox_available and tool_name == "shell.exec":
+                argv = arguments.get("argv") if isinstance(arguments, Mapping) else None
+                allowed = {str(name) for name in allowlist}
+                if (
+                    isinstance(argv, list)
+                    and argv
+                    and isinstance(argv[0], str)
+                    and argv[0]
+                    and os.path.basename(argv[0]) in allowed
+                ):
+                    return Decision.ALLOW
+            return Decision.ASK
         if risk in (
-            RiskClass.R2_EXECUTE,
             RiskClass.R3_NETWORK,
             RiskClass.R4_SENSITIVE,
             RiskClass.R5_DESTRUCTIVE,
             RiskClass.R6_SYSTEM,
         ):
-            # Sandbox/allowlist non ancora attivi: R2 non è mai auto-concesso.
             return Decision.ASK
         return Decision.DENY
 

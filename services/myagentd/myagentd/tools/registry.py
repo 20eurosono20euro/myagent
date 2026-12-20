@@ -78,6 +78,7 @@ class ToolContext:
     root: Path
     max_output_bytes: int = 65536
     shell_timeout_seconds: int = 30
+    sandbox: Any = None
 
 
 ToolHandler = Callable[[Mapping[str, Any], ToolContext], ToolResult]
@@ -267,7 +268,24 @@ def _tool_shell_exec(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
     if len(argv) > 64:
         raise ToolError("`argv` troppo lungo (max 64 elementi)")
     timeout = _int_arg(args, "timeout_seconds", ctx.shell_timeout_seconds, minimum=1, maximum=600)
-    rc, stdout, stderr, timed_out = _run_argv(argv, ctx, timeout=timeout)
+    command = list(argv)
+    sandboxed = False
+    sandbox = getattr(ctx, "sandbox", None)
+    if sandbox is not None and getattr(sandbox, "available", False):
+        # Sandbox attiva: il comando (anche approvato manualmente) gira isolato,
+        # con filesystem minimo (sistema in sola lettura + root progetto rw) e
+        # senza rete. Se la costruzione fallisce → fail-safe (nessuna esecuzione).
+        try:
+            command = list(sandbox.build_command(list(argv), ctx.root.resolve()))
+        except Exception as exc:
+            raise ToolError(f"sandbox non disponibile per il comando: {type(exc).__name__}") from exc
+        sandboxed = True
+    try:
+        rc, stdout, stderr, timed_out = _run_argv(command, ctx, timeout=timeout)
+    except ToolError as exc:
+        if sandboxed:
+            raise ToolError(f"esecuzione sandbox non riuscita: {exc}") from exc
+        raise
     combined = stdout + (("\n[stderr]\n" + stderr) if stderr else "")
     output, truncated = _truncate(combined, ctx.max_output_bytes)
     if timed_out:
@@ -276,14 +294,14 @@ def _tool_shell_exec(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
             output=output,
             error=f"timeout dopo {timeout}s; processo terminato",
             truncated=truncated,
-            metadata={"returncode": rc, "timed_out": True},
+            metadata={"returncode": rc, "timed_out": True, "sandboxed": sandboxed},
         )
     return ToolResult(
         ok=(rc == 0),
         output=output,
         error=None if rc == 0 else f"exit code {rc}",
         truncated=truncated,
-        metadata={"returncode": rc, "timed_out": False},
+        metadata={"returncode": rc, "timed_out": False, "sandboxed": sandboxed},
     )
 
 

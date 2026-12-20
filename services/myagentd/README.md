@@ -19,6 +19,13 @@
 > iniziale e prima di ogni task/tool; `POST /runs/{id}/plan/approve` e
 > `PATCH /runs/{id}/plan` (If-Match su `plan_version`) gestiscono revisione e
 > approvazione. I replan dei round successivi restano automatici.
+> **Sandbox R2 (bubblewrap) + allowlist fatta**: `shell.exec` gira in
+> bubblewrap quando disponibile (namespace isolati, niente rete, ambiente
+> minimale, solo directory di sistema in sola lettura + root progetto in
+> scrittura); in autonomia Autonoma R2 è `allow` **solo** con sandbox attiva e
+> eseguibile in `MYAGENTD_SHELL_ALLOWLIST`, altrimenti `ask` (fail-safe); i
+> comandi approvati girano comunque in sandbox se disponibile; step/audit
+> riportano `sandboxed`.
 > **Verifier con evidenze reali fatto**: al verifier di Auto Prompting vengono
 > aggiunte evidenze raccolte dall'harness — `file` (diff tra snapshot iniziale
 > e ultimo checkpoint del workspace: aggiunto/modificato/eliminato), `command`
@@ -135,6 +142,7 @@ Vedi [`myagentd/core/settings.py`](myagentd/core/settings.py) per l'elenco compl
 | Ask user / waiting_input (A-12): tool `ask` (R0), `Run.pending_input` (migrazione `5dfc65f6b231`), stato `waiting_input`, `POST /runs/{id}/input`, eventi `input.requested/provided`, step `wait`, TTL `ask_ttl_seconds`, audit | fatto | `runtime/engine.py`, `runtime/service.py`, `api/routers/runs.py`, `tools/registry.py` |
 | Streaming token-per-token (CHAT-02 v1): `adapter.stream()` per chat e agent da conversazione senza auto_prompt; delta `message.delta` reali committati per evento; tool call da `done`; fallback `complete()` con tool call; failover solo pre-delta; cancel/pausa con parziale; usage una volta | fatto | `providers/adapters.py`, `runtime/engine.py` |
 | Verifier con evidenze reali: evidenze `file` (checkpoint diff), `command` (`shell.exec` del round), `reviewer`; regole deterministiche (`verified` richiede evidenza reale passed, comando fallito → failed); prompt arricchito; `file_changes` nei checkpoint | fatto | `runtime/autoprompt.py`, `runtime/engine.py`, `checkpoints/service.py` |
+| Sandbox R2 (A-03): adapter bubblewrap (`--unshare-all`, no rete, env minimale, sistema ro + root rw), allowlist eseguibili, policy R2 autonoma allow solo con sandbox+allowlist (fail-safe ask), `sandboxed` in step/audit/metadata | fatto | `sandbox/bwrap.py`, `policy/engine.py`, `tools/registry.py`, `runtime/engine.py`, `core/container.py` |
 | B-05: adapter canonici (`openai_chat`, `openai_responses`, `openai_compatible`, `anthropic_messages`, `gemini`, `ollama`, `lmstudio`, `fake`), error mapping, SSRF base; CRUD provider/credenziali (secret write-only nel vault, masked/fingerprint, ETag/If-Match, rotazione, kill switch); test/probe con consenso; catalogo modelli | fatto | `myagentd/providers/`, `api/routers/providers.py`, `core/netguard.py` |
 | B-13 audience: route admin solo sul listener admin (404 sull'operatore); `/status`, `/openapi.json` autenticati | fatto | `api/app.py`, `api/deps.py`, `api/routers/system.py` |
 | Rate limit auth/pairing in memoria + `Retry-After`/`X-RateLimit-*` | fatto (per-processo) | `auth/rate_limit.py` |
@@ -273,6 +281,60 @@ solo NON rinnova la freschezza. Sul listener operatore la rotta non esiste (404)
 - **Setting** `MYAGENTD_POOL_*`: `pool_lease_ttl_seconds`, `pool_max_attempts`,
   `pool_circuit_failures`, `pool_circuit_cooldown_seconds`,
   `pool_rate_limit_cooldown_seconds`, `pool_default_cooldown_seconds`.
+
+## Sandbox R2 e allowlist (A-03, docs/03-security.md §6)
+
+- **Policy R2** (`policy/engine.py`): `manual`/`assisted` → `ask` sempre;
+  `autonomous` → `allow` **solo** per `shell.exec` quando la sandbox è attiva
+  (`sandbox_available`) e `basename(argv[0])` è in `MYAGENTD_SHELL_ALLOWLIST`;
+  in ogni altro caso `ask` (fail-safe: niente auto-concessione senza sandbox o
+  senza allowlist). R0/R1/R3–R6 invariate. Un comando approvato manualmente
+  viene eseguito come prima, ma in sandbox se disponibile.
+- **Adapter** (`myagentd/sandbox/bwrap.py`, `BubblewrapSandbox`): probe
+  `bwrap --unshare-all --die-with-parent --ro-bind / / <true>` (timeout 5s) con
+  cache; `available`/`reason` (`bwrap non installato`, `sandbox disabilitata`,
+  `bwrap non utilizzabile …`, `probe fallita`). `build_command(argv, root)`:
+  `--die-with-parent --unshare-all --new-session --clearenv`, `--ro-bind` per
+  `/usr /bin /sbin /lib /lib32 /lib64 /libx32 /etc /opt` esistenti (sorgente
+  `realpath`), `--proc /proc --dev /dev --tmpfs /tmp`, `--dir` per le directory
+  antenate della root (dopo il tmpfs, così la bind ha il mountpoint),
+  `--bind <root> <root>` in scrittura, `--chdir <root>`, env
+  `PATH=/usr/local/bin:/usr/bin:/bin`, `HOME=<root>`, `LANG=C.UTF-8`, poi
+  `-- <argv>`. Nessuna rete (`--unshare-all`), nessuna home utente né altri
+  path del filesystem ospite.
+- **Esecuzione** (`_tool_shell_exec`): se `ctx.sandbox.available` il comando
+  viene avvolto da `build_command`; se la costruzione fallisce → errore tool
+  fail-safe (nessuna esecuzione); `ToolResult.metadata.sandboxed` e step
+  output/audit `tool.executed` riportano `sandboxed` (true/false). Timeout e
+  exit code invariati. `container.sandbox` è l'adapter; `build_container(...,
+  sandbox=...)` consente fake nei test.
+- **Setting**: `MYAGENTD_SANDBOX_MODE` (`auto` default; `disabled` = mai
+  sandbox → R2 in Autonoma resta `ask`), `MYAGENTD_SANDBOX_BWRAP_PATH`
+  (`bwrap` default), `MYAGENTD_SHELL_ALLOWLIST` (nomi di eseguibili separati da
+  virgola/spazio, match esatto sul basename di `argv[0]`; default vuoto = nessun
+  auto-allow).
+- **Limiti**: solo Linux/bubblewrap (niente adapter Windows/macOS); dentro la
+  sandbox niente rete né loopback; i file di sistema sono in sola lettura e
+  solo la root del progetto è scrivibile; `/tmp` è un tmpfs effimero; gli
+  eseguibili fuori dalle directory di sistema (es. un venv in home) non sono
+  visibili → il comando fallisce (fail-safe); niente GPU/dispositivi; la probe
+  è fatta una volta e messa in cache; l'allowlist è un match esatto sul primo
+  token (`argv[0]`), non un parser di comandi; l'approvazione manuale di R2
+  esegue in sandbox se disponibile, altrimenti (sandbox assente/disabilitata)
+  esegue senza sandbox perché l'utente ha approvato esplicitamente. Non è una
+  garanzia VM né una difesa contro un kernel ostile.
+- **Test**: `tests/test_sandbox.py` (6): matrice policy R2 (manuale/assistita
+  sempre ask; autonoma allow solo sandbox+allowlist+shell.exec; fail-safe senza
+  sandbox/allowlist/comando diverso); `build_command`/`available` di
+  `BubblewrapSandbox` (disabilitata, binario assente, finto bwrap che esegue
+  l'ultimo argomento, probe fallita, probe iniettata, flag/env/bind/--dir);
+  sandbox reale se disponibile (scrive/legge nella root, non vede un file fuori
+  root, HOME=root); e2e con fake sandbox (R2 autonoma consentita senza
+  approvazione e comando passato dalla sandbox; `sandboxed` in step/audit);
+  fail-safe con allowlist mancante / sandbox assente / disabilitata / manuale /
+  assistita (chiede approvazione, il comando approvato gira sandboxed solo se
+  disponibile); e2e con bwrap reale (comando fuori root fallisce dentro la
+  sandbox, file dentro root scritto, nessuna approvazione in autonoma).
 
 ## Verifier con evidenze reali (Auto Prompting)
 
