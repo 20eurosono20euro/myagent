@@ -17,8 +17,8 @@ del workspace, subagenti read-only e chiarimenti `ask`) con test automatici. Il 
 `model_self_review` (stessa famiglia del modello, non indipendente), i task del
 piano sono sequenziali, Plan Review non include ancora l'esplorazione read-only,
 il rewind non annulla shell/rete/DB e i subagenti v1 sono sincroni/read-only.
-Guscio Tauri, app Android, packaging e collegamento reale delle schermate non
-sono ancora implementati.
+Streaming token-per-token (CHAT-02) in corso. Guscio Tauri, app Android,
+packaging e collegamento reale delle schermate non sono ancora implementati.
 Dashboard, Impostazioni > Usage e Conversazione sono un'anteprima React reale
 con **dati dimostrativi dichiarati**.
 
