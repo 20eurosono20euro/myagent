@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
-import { Cpu, ShieldCheck, Sparkles, UsersRound, X } from "lucide-react";
+import { Cpu, ShieldCheck, Sparkles, X } from "lucide-react";
 import { brand } from "../config/brand";
 
 export type AutonomyLevel = "manual" | "assisted" | "autonomous";
@@ -148,10 +148,7 @@ export function NewTaskDrawer({
         onKeyDown={handleDialogKeyDown}
       >
         <header className="drawer__head">
-          <div>
-            <span className="panel__eyebrow">Composer</span>
-            <h2 id="new-task-title">Nuova attività</h2>
-          </div>
+          <h2 id="new-task-title">Nuova attività</h2>
           <button
             type="button"
             className="icon-button"
@@ -287,16 +284,6 @@ export function NewTaskDrawer({
               <div>
                 <span>Modello</span>
                 <strong>Auto · bilanciato</strong>
-              </div>
-              <span className="soft-badge">demo</span>
-            </div>
-            <div className="context-row">
-              <span className="context-row__icon">
-                <UsersRound size={14} strokeWidth={1.8} aria-hidden="true" />
-              </span>
-              <div>
-                <span>Team</span>
-                <strong>Team Core · 5 agenti</strong>
               </div>
               <span className="soft-badge">demo</span>
             </div>
