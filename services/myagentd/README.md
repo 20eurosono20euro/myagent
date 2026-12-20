@@ -19,6 +19,13 @@
 > iniziale e prima di ogni task/tool; `POST /runs/{id}/plan/approve` e
 > `PATCH /runs/{id}/plan` (If-Match su `plan_version`) gestiscono revisione e
 > approvazione. I replan dei round successivi restano automatici.
+> **Ask user / waiting_input (A-12) fatto**: tool `ask` (R0) con domanda
+> strutturata; il run passa in `waiting_input` con `Run.pending_input`
+> (`input_id`, `step_id`, `prompt`, `created_at`, `expires_at`), eventi
+> `input.requested`/`input.provided`, `POST /runs/{id}/input {input_id, text}`
+> (Idempotency-Key opzionale) che lo rimette in coda e consegna la risposta al
+> modello come tool result; `/resume` → 409 `input_required`, TTL
+> `ask_ttl_seconds` (409 `input_expired`), ask escluso dai subagenti.
 > **Subagenti isolati read-only v1 fatti**: tool `subagent` (solo run agent del
 > parent) con profili `researcher`/`reviewer`/`explorer`, run figlio
 > `kind="subagent"` con `parent_run_id`, contesto separato, solo tool R0,
@@ -106,6 +113,7 @@ Vedi [`myagentd/core/settings.py`](myagentd/core/settings.py) per l'elenco compl
 | Plan Review: `input.plan_review`/`MessageCreateRequest.plan_review`, pausa `pause_reason=plan_review` prima dei task, `POST /runs/{id}/plan/approve`, `PATCH /runs/{id}/plan` (If-Match), eventi `plan.review.requested`/`plan.approved`, `plan.updated.reason=manual` | fatto | `runtime/engine.py`, `runtime/service.py`, `runtime/autoprompt.py`, `api/routers/runs.py` |
 | Checkpoint del workspace e rewind (CKPT-01..03): modelo `WorkspaceCheckpoint` (migrazione `2c7664d42b7d`), store ombra sha256 0700/0600, cattura initial/after_tool, API lista/dettaglio/rewind con conferma+conflitto+force, retention+GC; tool `fs.patch` R1 | fatto | `checkpoints/`, `runtime/engine.py`, `api/routers/runs.py`, `tools/registry.py` |
 | Subagenti isolati read-only v1: tool `subagent` (R0, profili), run figlio `kind="subagent"` sincrono con `parent_run_id`, contesto separato, toolset R0, budget aggregato sul parent, eventi `subagent.started/finished`, `RunCounters.subagent_calls` | fatto | `runtime/subagents.py`, `runtime/engine.py`, `tools/registry.py`, `runtime/service.py` |
+| Ask user / waiting_input (A-12): tool `ask` (R0), `Run.pending_input` (migrazione `5dfc65f6b231`), stato `waiting_input`, `POST /runs/{id}/input`, eventi `input.requested/provided`, step `wait`, TTL `ask_ttl_seconds`, audit | fatto | `runtime/engine.py`, `runtime/service.py`, `api/routers/runs.py`, `tools/registry.py` |
 | B-05: adapter canonici (`openai_chat`, `openai_responses`, `openai_compatible`, `anthropic_messages`, `gemini`, `ollama`, `lmstudio`, `fake`), error mapping, SSRF base; CRUD provider/credenziali (secret write-only nel vault, masked/fingerprint, ETag/If-Match, rotazione, kill switch); test/probe con consenso; catalogo modelli | fatto | `myagentd/providers/`, `api/routers/providers.py`, `core/netguard.py` |
 | B-13 audience: route admin solo sul listener admin (404 sull'operatore); `/status`, `/openapi.json` autenticati | fatto | `api/app.py`, `api/deps.py`, `api/routers/system.py` |
 | Rate limit auth/pairing in memoria + `Retry-After`/`X-RateLimit-*` | fatto (per-processo) | `auth/rate_limit.py` |
@@ -244,6 +252,67 @@ solo NON rinnova la freschezza. Sul listener operatore la rotta non esiste (404)
 - **Setting** `MYAGENTD_POOL_*`: `pool_lease_ttl_seconds`, `pool_max_attempts`,
   `pool_circuit_failures`, `pool_circuit_cooldown_seconds`,
   `pool_rate_limit_cooldown_seconds`, `pool_default_cooldown_seconds`.
+
+## Ask user e waiting_input (A-12)
+
+- **Tool `ask`** (rischio `R0_read`: niente approvazione, niente snapshot
+  workspace): disponibile solo nei run `agent` del parent (non chat, non
+  subagenti: nel toolset del figlio `ask` è escluso come `subagent`). Args
+  `{question: str 1–2000, options?: lista di 1–10 stringhe 1–200}` (le opzioni
+  sono suggerimenti, incorporate nel `prompt` come `Opzioni: a; b`; la risposta
+  resta testo libero). Argomenti invalidi → errore tool al modello, nessuna
+  attesa e nessuno step `wait`.
+- **Stato `waiting_input`**: quando il modello chiama `ask`, il run passa in
+  `waiting_input` (nessun `pause_reason`); `run.pending_input` viene popolato
+  con l'`InputRequest` (`input_id` `inp_…`, `step_id`, `prompt`, `created_at`,
+  `expires_at` = `now + ask_ttl_seconds`); viene creato uno step `wait`
+  (status `running`, `output` con input_id/prompt/options/created_at/expires_at
+  e `output_preview`). Eventi: `tool_call.start` (tool_name `ask`,
+  `risk_class=R0_read`, `step_id`), `input.requested {run_id, input_id,
+  step_id, prompt, created_at, expires_at}`, `run.status` (`waiting_input`,
+  previous `running`, reason `input_required`); audit `run.waiting_input`
+  (`input_id`, `step_id`, `expires_at`). Il run è durevole: `pending_input` è
+  una colonna JSON (`runs.pending_input`, migrazione `5dfc65f6b231`) e lo stato
+  d'attesa è anche nel checkpoint (`pending` con la tool call `ask`).
+- **`POST /api/v1/runs/{run_id}/input`** body `{input_id, text}` (text 1–8000,
+  strip; vuoto/spazi → 400 `validation_error`), auth come pause/resume
+  (`require_auth`), `Idempotency-Key` opzionale (scope `runs.input`; replay →
+  stessa 202, body diverso → 409 `idempotency_conflict`). 202 → Run. Errori:
+  404 run inesistente; **409 `run_not_waiting_input`** se il run non è
+  `waiting_input`, se `input_id` non corrisponde o se la richiesta è già
+  risolta; **409 `input_expired`** se `now >= expires_at` (audit
+  `run.input.expired`; il run resta `waiting_input` e va annullato); 401 senza
+  auth. All'accettazione: risposta salvata in `pending_input.answer` (`text`,
+  `answered_at`, `answered_by`=device), step `wait` → `completed` (output con
+  `answer` redatto ≤2000, `answered_at`, `answered_by`), eventi `input.provided
+  {run_id, input_id, step_id, answered_at, answered_by}` (nessun testo della
+  risposta) e `run.status` (`queued`, previous `waiting_input`, reason
+  `input_provided`), audit `run.input.provided` (`input_id`, `step_id`,
+  `input_chars`; nessun testo); il run torna `queued` e il worker riprende lo
+  stesso checkpoint. Nel loop, la tool call `ask` riceve la risposta come tool
+  result JSON `{ok: true, input_id, answer}` (incrementa `tool_calls_used`),
+  emette `tool_call.end`/`tool.result` (`provenance="untrusted"`, summary
+  `risposta utente ricevuta`, nessun testo), azzera `pending_input` e prosegue
+  (modello successivo, task di Auto Prompting, conversazione).
+- **Altri comandi**: `/resume` su `waiting_input` → 409 `input_required`
+  (action indica `POST /runs/{id}/input`); `/pause` → 409 `invalid_state`;
+  `/cancel` consentito → `cancelled`, `pending_input` azzerato, step `wait`
+  `failed` con `error="cancelled"`; una risposta successiva → 409. `retry`
+  invariato. In conversazione il placeholder assistente resta `pending` fino
+  alla fine (come per approvazioni/pause) e `active_run_id` resta il run.
+- **Limiti**: risposta testo libero (nessun JSON schema sulle opzioni); una
+  sola richiesta pendente per run (l'agente può richiedere di nuovo dopo la
+  risposta); TTL controllato al submit, **nessun timeout automatico** del run
+  `waiting_input` (scaduta → l'utente annulla o rilancia); `input_id` non
+  riutilizzabile dopo la risposta; dettagli della risposta visibili in
+  `checkpoint.messages` (al modello) e redatti in step/audit; nessun rate limit
+  dedicato su `/input` (429 non emesso oggi); `tool_calls_used` conta l'ask al
+  momento della risposta, non quando la domanda è posta.
+- **Eventi nuovi** (da aggiungere a enum/x-event-data del contratto):
+  `input.requested`, `input.provided`. **Errore nuovo**: `input_expired` (409);
+  `input_required` ora mappato a 409. **Audit nuovi**: `run.waiting_input`,
+  `run.input.provided`, `run.input.expired`. **Setting**:
+  `MYAGENTD_ASK_TTL_SECONDS` (default 600, 30–86400).
 
 ## Subagenti isolati read-only v1 (sincroni, profondità 1)
 

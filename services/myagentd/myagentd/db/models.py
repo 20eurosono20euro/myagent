@@ -326,6 +326,7 @@ class Run(Base, TimestampMixin):
     parent_run_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     retry_of_run_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     pause_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pending_input: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     input: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     plan: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     checkpoint: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)

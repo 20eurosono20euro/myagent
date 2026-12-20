@@ -775,7 +775,7 @@ class RunEngine:
             return {
                 name
                 for name in self.tools.names()
-                if name != "subagent" and self.tools.spec(name).risk_class.value == "R0_read"
+                if name not in ("subagent", "ask") and self.tools.spec(name).risk_class.value == "R0_read"
             }
         return set(self.tools.names())
 
@@ -1014,6 +1014,10 @@ class RunEngine:
             return canonical_arguments(
                 {"ok": False, "error": f"tool non disponibile in questo contesto: {tool_name}", "output": ""}
             )
+        if tool_name == "ask":
+            return canonical_arguments(
+                {"ok": False, "error": "ask è gestito dal ciclo del run", "output": ""}
+            )
         if tool_name == "subagent":
             return self._execute_subagent_tool(session, run, arguments, root, step, call_id)
         result = self.tools.execute(tool_name, arguments, ctx)
@@ -1086,6 +1090,178 @@ class RunEngine:
                         )
         session.flush()
         return result.as_model_content()
+
+    # =====================================================================
+    # Ask user: waiting_input, domanda strutturata, ripresa con la risposta
+    # =====================================================================
+    @staticmethod
+    def _validate_ask_arguments(call: Mapping[str, Any]) -> str | None:
+        arguments = dict(call.get("arguments") or {})
+        question = arguments.get("question")
+        if not isinstance(question, str) or not question.strip() or len(question) > 2000:
+            return "`question` obbligatorio (stringa di 1-2000 caratteri)."
+        options = arguments.get("options")
+        if options is not None:
+            if not isinstance(options, list) or len(options) > 10:
+                return "`options` deve essere una lista di massimo 10 stringhe."
+            for entry in options:
+                if not isinstance(entry, str) or not entry.strip() or len(entry) > 200:
+                    return "ogni voce di `options` deve essere una stringa di 1-200 caratteri."
+        return None
+
+    def _pause_for_input(
+        self,
+        session: Session,
+        run: Run,
+        checkpoint: dict[str, Any],
+        pending: dict[str, Any],
+        call: Mapping[str, Any],
+    ) -> None:
+        """Crea la richiesta di chiarimento (pending_input) e mette il run in waiting_input."""
+
+        arguments = dict(call.get("arguments") or {})
+        question = str(arguments.get("question") or "").strip()
+        raw_options = arguments.get("options") or []
+        options = [str(entry).strip() for entry in raw_options if isinstance(entry, str)]
+        prompt = question
+        if options:
+            prompt = f"{question}\nOpzioni: " + "; ".join(options)
+        prompt = self.redactor.redact_text(prompt[:2000])
+        now = utc_now()
+        expires_at = now + timedelta(seconds=int(self.settings.ask_ttl_seconds))
+        input_id = new_id("inp")
+        call_id = str(call.get("id") or "")
+        step = self._new_step(
+            session,
+            run,
+            kind="wait",
+            title="ask",
+            input_data={"tool": "ask", "arguments": arguments},
+        )
+        step.output = {
+            "input_id": input_id,
+            "prompt": prompt,
+            "options": options,
+            "created_at": iso_z(now),
+            "expires_at": iso_z(expires_at),
+            "output_preview": prompt[:240],
+        }
+        run.pending_input = {
+            "input_id": input_id,
+            "step_id": step.id,
+            "prompt": prompt,
+            "options": options,
+            "created_at": iso_z(now),
+            "expires_at": iso_z(expires_at),
+            "call": {"id": call_id, "name": "ask", "arguments": arguments},
+            "answer": None,
+        }
+        pending["current"] = None
+        checkpoint["pending"] = pending
+        previous = run.status
+        run.status = "waiting_input"
+        self.emit(
+            session,
+            workspace_id=run.workspace_id,
+            type="tool_call.start",
+            run=run,
+            data={
+                "tool_call_id": call_id,
+                "tool_name": "ask",
+                "args_preview": canonical_arguments(arguments)[:300],
+                "risk_class": "R0_read",
+                "step_id": step.id,
+            },
+        )
+        self.emit(
+            session,
+            workspace_id=run.workspace_id,
+            type="input.requested",
+            run=run,
+            data={
+                "run_id": run.id,
+                "input_id": input_id,
+                "step_id": step.id,
+                "prompt": prompt,
+                "created_at": iso_z(now),
+                "expires_at": iso_z(expires_at),
+            },
+        )
+        self.emit(
+            session,
+            workspace_id=run.workspace_id,
+            type="run.status",
+            run=run,
+            data={"status": "waiting_input", "previous_status": previous, "reason": "input_required"},
+        )
+        self.audit(
+            session,
+            workspace_id=run.workspace_id,
+            actor_type="runtime",
+            actor_id="runtime",
+            action="run.waiting_input",
+            target_type="run",
+            target_id=run.id,
+            details={"input_id": input_id, "step_id": step.id, "expires_at": iso_z(expires_at)},
+        )
+        session.flush()
+
+    def _complete_ask(
+        self,
+        session: Session,
+        run: Run,
+        call: Mapping[str, Any],
+        messages: list[dict[str, Any]],
+    ) -> None:
+        """Consegna la risposta utente al modello come tool result `ask` e chiude l'attesa."""
+
+        raw_pending = run.pending_input if isinstance(run.pending_input, dict) else {}
+        pending_input: dict[str, Any] = raw_pending if isinstance(raw_pending, dict) else {}
+        raw_answer = pending_input.get("answer")
+        answer: dict[str, Any] = raw_answer if isinstance(raw_answer, dict) else {}
+        text = str(answer.get("text") or "")
+        input_id = str(pending_input.get("input_id") or "")
+        content = canonical_arguments({"ok": True, "input_id": input_id, "answer": text})
+        self._append_tool_message(messages, call, content)
+        step_id = pending_input.get("step_id")
+        if isinstance(step_id, str):
+            step = session.get(RunStep, step_id)
+            if step is not None:
+                step.status = "completed"
+                step.finished_at = utc_now()
+                output = dict(step.output or {})
+                output.update(
+                    {
+                        "answer": self.redactor.redact_text(text[:2000]),
+                        "answered_at": answer.get("answered_at"),
+                        "answered_by": answer.get("answered_by"),
+                        "output_preview": "Risposta utente ricevuta.",
+                    }
+                )
+                step.output = output
+        call_id = str(call.get("id") or "")
+        self.emit(
+            session,
+            workspace_id=run.workspace_id,
+            type="tool_call.end",
+            run=run,
+            data={"tool_call_id": call_id, "status": "ok", "result_preview": "risposta utente ricevuta"},
+        )
+        self.emit(
+            session,
+            workspace_id=run.workspace_id,
+            type="tool.result",
+            run=run,
+            data={
+                "tool_call_id": call_id,
+                "status": "ok",
+                "summary": "risposta utente ricevuta",
+                "provenance": "untrusted",
+                "truncated": False,
+            },
+        )
+        run.pending_input = None
+        session.flush()
 
     # =====================================================================
     # Subagenti isolati read-only v1 (sincroni, profondità 1)
@@ -1608,6 +1784,52 @@ class RunEngine:
             spec = self.tools.spec(tool_name)
             decision = self.policy.decide(spec.risk_class, run.autonomy)
             if decision is Decision.ALLOW:
+                if tool_name == "ask":
+                    if run.kind == "subagent" or run.parent_run_id is not None or run.mode == "chat":
+                        self._append_tool_message(
+                            messages,
+                            call,
+                            canonical_arguments(
+                                {
+                                    "ok": False,
+                                    "error": "tool non disponibile in questo contesto: ask",
+                                    "output": "",
+                                }
+                            ),
+                        )
+                        pending["remaining"] = remaining[1:]
+                        checkpoint["messages"] = messages
+                        run.checkpoint = copy.deepcopy(checkpoint)
+                        session.flush()
+                        continue
+                    existing = run.pending_input if isinstance(run.pending_input, dict) else None
+                    if (
+                        existing is not None
+                        and existing.get("answer") is not None
+                        and str((existing.get("call") or {}).get("id") or "") == str(call.get("id") or "")
+                    ):
+                        # Risposta dell'utente disponibile: completa la tool call ask e prosegue.
+                        self._complete_ask(session, run, call, messages)
+                        pending["remaining"] = remaining[1:]
+                        checkpoint["messages"] = messages
+                        checkpoint["tool_calls_used"] = int(checkpoint.get("tool_calls_used") or 0) + 1
+                        run.checkpoint = copy.deepcopy(checkpoint)
+                        session.flush()
+                        continue
+                    error = self._validate_ask_arguments(call)
+                    if error is not None:
+                        self._append_tool_message(
+                            messages, call, canonical_arguments({"ok": False, "error": error, "output": ""})
+                        )
+                        pending["remaining"] = remaining[1:]
+                        checkpoint["messages"] = messages
+                        run.checkpoint = copy.deepcopy(checkpoint)
+                        session.flush()
+                        continue
+                    self._pause_for_input(session, run, checkpoint, pending, call)
+                    run.checkpoint = copy.deepcopy(checkpoint)
+                    session.flush()
+                    return "blocked"
                 content = self._execute_tool_call(session, run, call, root=root)
                 self._append_tool_message(messages, call, content)
                 pending["remaining"] = remaining[1:]

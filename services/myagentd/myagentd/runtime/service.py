@@ -14,6 +14,7 @@ from __future__ import annotations
 import copy
 import threading
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -311,7 +312,7 @@ class RuntimeService:
             "started_at": iso_z(run.started_at) if run.started_at else None,
             "finished_at": iso_z(run.finished_at) if run.finished_at else None,
             "error": run.error,
-            "pending_input": None,
+            "pending_input": self._pending_input_view(run),
             "trace_id": run.trace_id,
         }
 
@@ -482,6 +483,23 @@ class RuntimeService:
     # =====================================================================
     # Controllo run: cancel/pause/resume/retry, trace
     # =====================================================================
+    @staticmethod
+    def _pending_input_view(run: Run) -> dict[str, Any] | None:
+        """InputRequest esposto in Run.pending_input solo mentre il run è in waiting_input."""
+
+        if run.status != "waiting_input":
+            return None
+        pending = run.pending_input if isinstance(run.pending_input, dict) else None
+        if not pending or not pending.get("input_id"):
+            return None
+        return {
+            "input_id": str(pending.get("input_id")),
+            "step_id": pending.get("step_id"),
+            "prompt": str(pending.get("prompt") or ""),
+            "created_at": pending.get("created_at"),
+            "expires_at": pending.get("expires_at"),
+        }
+
     def _status_event(self, session: Session, run: Run, status: str, *, reason: str | None) -> None:
         previous = run.status
         run.status = status
@@ -514,6 +532,18 @@ class RuntimeService:
             approval.decided_at = now
         self._status_event(session, run, "cancelled", reason=reason or "user_cancel")
         run.pause_reason = None
+        pending_input = run.pending_input if isinstance(run.pending_input, dict) else None
+        if pending_input is not None:
+            step_id = pending_input.get("step_id")
+            if isinstance(step_id, str):
+                step = session.get(RunStep, step_id)
+                if step is not None and step.status == "running":
+                    step.status = "failed"
+                    step.finished_at = now
+                    output = dict(step.output or {})
+                    output["error"] = "cancelled"
+                    step.output = output
+            run.pending_input = None
         if run.conversation_id:
             self.engine.finalize_assistant_message(
                 session,
@@ -552,8 +582,124 @@ class RuntimeService:
         session.flush()
         return self.run_view(session, run)
 
+    def submit_input(
+        self, session: Session, *, actor: AuthContext, run_id: str, input_id: str, text: str
+    ) -> dict[str, Any]:
+        """Risponde a una richiesta di chiarimento di un run in `waiting_input`."""
+
+        run = self._get_run(session, actor, run_id)
+        cleaned = text.strip()
+        if not cleaned:
+            raise validation_error(
+                "`text` non può essere vuoto.",
+                errors=[{"field": "body.text", "message": "obbligatorio", "type": "missing"}],
+            )
+        if len(cleaned) > 8000:
+            raise validation_error("`text` troppo lungo (max 8000 caratteri).")
+        if run.status != "waiting_input":
+            raise AppError(
+                "run_not_waiting_input",
+                detail=f"Il run non è in attesa di una risposta (status={run.status}).",
+                action="La risposta è possibile solo quando il run è waiting_input.",
+            )
+        pending = run.pending_input if isinstance(run.pending_input, dict) else None
+        if pending is None or str(pending.get("input_id") or "") != input_id:
+            raise AppError(
+                "run_not_waiting_input",
+                detail="`input_id` non corrisponde alla richiesta di chiarimento in attesa.",
+                action="Usa `Run.pending_input.input_id` (o l'input_id dell'evento input.requested).",
+            )
+        if pending.get("answer") is not None:
+            raise AppError("run_not_waiting_input", detail="La richiesta di chiarimento è già stata risolta.")
+        now = utc_now()
+        expires_raw = pending.get("expires_at")
+        if isinstance(expires_raw, str) and expires_raw:
+            try:
+                expires_at = datetime.fromisoformat(expires_raw.replace("Z", "+00:00"))
+            except ValueError:
+                expires_at = None
+            if expires_at is not None:
+                if expires_at.tzinfo is None:
+                    expires_at = expires_at.replace(tzinfo=UTC)
+                if expires_at <= now:
+                    self._audit(
+                        session,
+                        actor=actor,
+                        workspace_id=run.workspace_id,
+                        action="run.input.expired",
+                        target_type="run",
+                        target_id=run.id,
+                        details={"input_id": input_id},
+                    )
+                    session.commit()
+                    raise AppError(
+                        "input_expired",
+                        detail="La richiesta di chiarimento è scaduta (TTL).",
+                        action="Annulla il run e rilancialo, oppure gestisci la domanda in un nuovo run.",
+                    )
+        pending = {
+            **pending,
+            "answer": {"text": cleaned, "answered_at": iso_z(now), "answered_by": actor.device_id},
+        }
+        run.pending_input = pending
+        step_id = pending.get("step_id")
+        if isinstance(step_id, str):
+            step = session.get(RunStep, step_id)
+            if step is not None:
+                step.status = "completed"
+                step.finished_at = now
+                output = dict(step.output or {})
+                output.update(
+                    {
+                        "answer": self.redactor.redact_text(cleaned[:2000]),
+                        "answered_at": iso_z(now),
+                        "answered_by": actor.device_id,
+                        "output_preview": "Risposta utente ricevuta.",
+                    }
+                )
+                step.output = output
+        self.engine.emit(
+            session,
+            workspace_id=run.workspace_id,
+            type="input.provided",
+            run=run,
+            data={
+                "run_id": run.id,
+                "input_id": input_id,
+                "step_id": step_id,
+                "answered_at": iso_z(now),
+                "answered_by": actor.device_id,
+            },
+        )
+        previous = run.status
+        run.status = "queued"
+        self.engine.emit(
+            session,
+            workspace_id=run.workspace_id,
+            type="run.status",
+            run=run,
+            data={"status": "queued", "previous_status": previous, "reason": "input_provided"},
+        )
+        self._audit(
+            session,
+            actor=actor,
+            workspace_id=run.workspace_id,
+            action="run.input.provided",
+            target_type="run",
+            target_id=run.id,
+            details={"input_id": input_id, "step_id": step_id, "input_chars": len(cleaned)},
+        )
+        session.flush()
+        return self.run_view(session, run)
+
     def resume_run(self, session: Session, *, actor: AuthContext, run_id: str) -> dict[str, Any]:
         run = self._get_run(session, actor, run_id)
+        if run.status == "waiting_input":
+            raise AppError(
+                "input_required",
+                detail="Il run è in attesa di una risposta (waiting_input): non riprendibile con /resume.",
+                action="Rispondi con POST /runs/{run_id}/input {input_id, text}; per annullare usa /cancel.",
+            )
         if run.status == "paused" and run.pause_reason == "plan_review":
             raise AppError(
                 "invalid_state",

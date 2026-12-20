@@ -11,10 +11,12 @@ stessi scope `read/write/approve` di un dispositivo operatore o admin):
 - Checkpoint del workspace: `GET /runs/{id}/checkpoints`,
   `GET /checkpoints/{id}`, `POST /runs/{id}/rewind` (esplicito, `confirm=true`,
   run terminali, `force` per modifiche esterne);
+- Ask user: `POST /runs/{id}/input` (risposta a una domanda di un run in
+  `waiting_input`, `{input_id, text}`, Idempotency-Key opzionale);
 - `GET /approvals`, `GET /approvals/{id}`, `POST /approvals/{id}/decision`.
 
-Non ancora esposti (prossimi blocchi): `/runs/{id}/input` (waiting_input),
-`/runs/{id}/audit|artifacts`, export/import.
+Non ancora esposti (prossimi blocchi): `/runs/{id}/audit|artifacts`,
+export/import.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ from myagentd.api.schemas import (
     RewindRequest,
     RunCancelRequest,
     RunCreateRequest,
+    RunInputRequest,
     RunPlanUpdate,
 )
 from myagentd.auth.tokens import AuthContext
@@ -266,6 +269,38 @@ def rewind_workspace(
             confirm=body.confirm,
             force=body.force,
         )
+
+
+@runs_router.post(
+    "/runs/{run_id}/input",
+    status_code=202,
+    summary="Risponde a una richiesta di chiarimento (run in waiting_input)",
+)
+def submit_run_input(
+    request: Request,
+    run_id: str,
+    body: RunInputRequest,
+    actor: AuthContext = Depends(require_auth),
+) -> Response:
+    payload = body.model_dump()
+
+    def action(session: Any) -> dict[str, Any]:
+        return get_container(request).runtime.submit_input(
+            session,
+            actor=actor,
+            run_id=run_id,
+            input_id=payload["input_id"],
+            text=payload["text"],
+        )
+
+    return run_action(
+        request,
+        scope="runs.input",
+        body={"run_id": run_id, **payload},
+        action=action,
+        success_status=202,
+        idempotency="optional",
+    )
 
 
 @runs_router.post("/runs/{run_id}/retry", status_code=202, summary="Crea un nuovo run per riprovare")

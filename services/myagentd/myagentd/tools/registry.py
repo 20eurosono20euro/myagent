@@ -322,6 +322,11 @@ def _tool_git_diff(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
     return ToolResult(ok=True, output=output, truncated=truncated, metadata={"returncode": rc})
 
 
+def _tool_ask_runtime_only(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
+    _ = (args, ctx)
+    raise ToolError("il tool `ask` è eseguito solo dal runtime agentico (fuori dal motore non è disponibile)")
+
+
 def _tool_subagent_runtime_only(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
     _ = (args, ctx)
     raise ToolError(
@@ -466,6 +471,38 @@ def builtin_tools() -> list[tuple[ToolSpec, ToolHandler]]:
                 risk_class=RiskClass.R0_READ,
             ),
             _tool_subagent_runtime_only,
+        ),
+        (
+            ToolSpec(
+                name="ask",
+                title="Chiede un chiarimento all'utente",
+                description=(
+                    "Pone una domanda circoscritta all'utente e attende la risposta: il run passa in "
+                    "waiting_input e riprende quando l'utente risponde via POST /runs/{run_id}/input. "
+                    "Usalo solo se l'ambiguità è bloccante; altrimenti esplicita le assunzioni nel piano."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "question": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000,
+                            "description": "Domanda circoscritta per l'utente",
+                        },
+                        "options": {
+                            "type": "array",
+                            "maxItems": 10,
+                            "items": {"type": "string", "minLength": 1, "maxLength": 200},
+                            "description": "Opzioni suggerite (facoltative); l'utente può comunque rispondere liberamente",
+                        },
+                    },
+                    "required": ["question"],
+                    "additionalProperties": False,
+                },
+                risk_class=RiskClass.R0_READ,
+            ),
+            _tool_ask_runtime_only,
         ),
         (
             ToolSpec(

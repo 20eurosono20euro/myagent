@@ -123,6 +123,9 @@ class Settings(BaseSettings):
     # Usage (B-07)
     usage_default_window_hours: int = Field(default=24, ge=1, le=24 * 90)
 
+    # Ask user / waiting_input (A-12)
+    ask_ttl_seconds: int = Field(default=600, ge=30, le=86400)
+
     # Subagenti isolati read-only v1
     subagent_max_per_run: int = Field(default=3, ge=1, le=20)
     subagent_max_iterations: int = Field(default=4, ge=1, le=50)

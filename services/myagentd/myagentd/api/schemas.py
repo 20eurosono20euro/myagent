@@ -187,6 +187,13 @@ class RunCancelRequest(BaseModel):
     reason: str | None = Field(default=None, max_length=500)
 
 
+class RunInputRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    input_id: str = Field(min_length=1, max_length=80)
+    text: str = Field(min_length=1, max_length=8000)
+
+
 class RewindRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -367,6 +374,7 @@ __all__ = [
     "RunBudget",
     "RunCancelRequest",
     "RunCreateRequest",
+    "RunInputRequest",
     "RunPlanInput",
     "RunPlanUpdate",
     "StepUpRequest",
