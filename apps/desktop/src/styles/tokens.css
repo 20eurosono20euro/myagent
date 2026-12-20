@@ -1,0 +1,66 @@
+:root {
+  color-scheme: dark;
+
+  /* Typography — Sora (display), Inter (body), JetBrains Mono (code). */
+  --font-display: "Sora Variable", "Sora", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+
+  /* Surfaces */
+  --bg: #07050e;
+  --bg-deep: #050309;
+  --surface: #0d0918;
+  --surface-raised: #120d22;
+  --surface-soft: rgba(255, 255, 255, 0.028);
+  --panel-top: rgba(20, 14, 36, 0.9);
+  --panel-bottom: rgba(11, 8, 22, 0.94);
+
+  /* Ink */
+  --text: #f5f2ff;
+  --text-2: #c1b9d7;
+  --muted: #8a80a2;
+  --faint: #877ea1;
+
+  /* Violet family */
+  --violet-200: #ddd0ff;
+  --violet-300: #c4b5fd;
+  --violet-400: #a78bfa;
+  --violet-500: #8b5cf6;
+  --violet-600: #7c3aed;
+  --violet-700: #6d28d9;
+
+  /* Status */
+  --mint: #7df0c4;
+  --mint-soft: rgba(125, 240, 196, 0.12);
+  --amber: #f5c77e;
+  --amber-soft: rgba(245, 199, 126, 0.12);
+  --blue: #93c5fd;
+  --blue-soft: rgba(147, 197, 253, 0.12);
+  --rose: #fb8fa3;
+
+  /* Borders */
+  --border: rgba(196, 181, 253, 0.1);
+  --border-strong: rgba(196, 181, 253, 0.2);
+  --border-subtle: rgba(255, 255, 255, 0.055);
+
+  /* Radius and depth */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 18px;
+  --shadow-panel: 0 18px 50px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.025);
+  --shadow-popover: 0 28px 80px rgba(0, 0, 0, 0.6);
+  --shadow-violet: 0 10px 28px rgba(109, 40, 217, 0.3);
+
+  /* Motion */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-fast: 140ms;
+  --motion-medium: 240ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-medium: 0ms;
+  }
+}

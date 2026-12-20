@@ -1,0 +1,16 @@
+{
+  "name": "myagent",
+  "version": "0.1.0-preview",
+  "private": true,
+  "description": "mYagent — local-first, multi-provider, multi-agent workbench.",
+  "packageManager": "pnpm@11.28.5",
+  "scripts": {
+    "dev": "pnpm --filter @myagent/desktop dev",
+    "build": "pnpm --filter @myagent/desktop build",
+    "preview": "pnpm --filter @myagent/desktop preview",
+    "typecheck": "pnpm --filter @myagent/desktop typecheck",
+    "test": "pnpm --filter @myagent/desktop test",
+    "screenshot": "pnpm --filter @myagent/desktop screenshot",
+    "verify": "pnpm typecheck && pnpm test && pnpm build"
+  }
+}

@@ -1,0 +1,514 @@
+# Sicurezza e controllo dell'autonomia
+
+> **Stato:** modello di sicurezza proposto per Fase 2; i controlli descritti sono
+> requisiti di implementazione, non funzionalità già realizzate. Riferimenti:
+> [architettura](02-architecture.md), [requisiti](01-requirements.md),
+> [provider e credenziali](research/providers-and-credentials.md),
+> [estensioni](research/extensibility-and-protocols.md).
+
+## 1. Obiettivi e non-obiettivi
+
+**Obiettivi**
+
+1. Un agente autonomo non deve poter leggere, esfiltrare o modificare dati oltre
+   i permessi che l'utente ha concesso a quel progetto.
+2. Le API key dei provider non devono mai raggiungere client mobili/desktop,
+   plugin, prompt, log o backup non cifrati.
+3. Un dispositivo smarrito o revocato non deve poter accedere al workspace.
+4. Il backend non deve essere raggiungibile da Internet per configurazione
+   predefinita.
+5. Ogni azione sensibile deve essere spiegabile: chi l'ha chiesta, con quali
+   argomenti, con quale decisione e con quale risultato.
+6. I contenuti di terzi (web, file, plugin, MCP, altri agenti) non devono poter
+   ottenere privilegi o esfiltrare dati tramite prompt injection.
+
+**Non-obiettivi della v1**
+
+- Garanzia di isolamento contro un utente locale malintenzionato che controlla
+  lo stesso account (un processo dello stesso utente può generalmente leggere i
+  suoi file e il suo keyring sbloccato).
+- Sandbox a livello di VM per ogni comando shell.
+- Resistenza a un provider LLM compromesso che collabora con un attaccante:
+  possiamo limitare ciò che inviamo e tracciarlo, non controllare l'inferenza.
+- Sicurezza multi-tenant enterprise. Il modello dati la prepara, non la vende
+  come già disponibile.
+
+Questi limiti vanno comunicati chiaramente nella documentazione utente.
+
+## 2. Asset e confini di fiducia
+
+| Asset | Perché è critico | Dove vive |
+|---|---|---|
+| API key dei provider | Costo, accesso ai dati, reputazione | Solo backend, cifrate a riposo |
+| Conversazioni, memoria, file di progetto | Privacy e proprietà intellettuale | Backend/DB |
+| Credenziali dei dispositivi | Accesso al workspace | Client (Keystore/keyring), hash nel backend |
+| Prompt, output, tool call, audit | Integrità, debug, responsabilità | Backend/DB |
+| Esecuzione di comandi e file | Controllo del computer | Host/sandbox |
+| Plugin, hook e server MCP | Codice di terzi con privilegi | Processi separati |
+| Canale di rete | Intercettazione/modifica | Loopback/tailnet/TLS |
+| Artefatti di build e aggiornamenti | Supply chain | CI/repository/updater |
+
+**Confini**
+
+1. Internet/fornitore LLM ↔ `myagentd`.
+2. Dispositivo utente ↔ `myagentd` (loopback o tailnet/TLS).
+3. Backend ↔ worker di tool (processo, filesystem, rete).
+4. Backend ↔ plugin/MCP host (processo non fidato).
+5. Modello LLM ↔ ambiente: il modello non ha accesso diretto a nulla; agisce
+   solo tramite tool che passano dalla policy.
+6. Contenuti esterni ↔ istruzioni del sistema: confini logici, non basta un
+   delimitatore testuale.
+
+## 3. Autenticazione, dispositivi e sessioni
+
+### 3.1 Primo dispositivo e pairing
+
+- **Bootstrap locale**: al primo avvio il servizio crea un segreto di bootstrap
+  monouso con scadenza breve, scritto con permessi `0600` nella directory di
+  runtime o nel keyring dell'utente; il desktop sullo stesso account lo usa per
+  registrarsi. In assenza di keyring, il CLI stampa un codice monouso; il codice
+  non viene mai scritto nei log.
+- **Pairing remoto**: solo una sessione **admin locale** crea una sessione di
+  pairing con codice monouso, TTL breve (es. 2 minuti) e rate limit. Il nuovo
+  dispositivo inserisce il codice o scansiona un QR che contiene URL del server,
+  identificativo, codice e fingerprint del certificato/chiave del server. La
+  richiesta resta `pending_confirmation` finché un dispositivo admin non vede
+  nome/piattaforma del nuovo dispositivo e conferma; solo allora il nuovo
+  dispositivo può ottenere la propria credenziale. Rifiuto, scadenza o annullamento
+  non emettono token.
+- Il pairing **non** è un semplice "token condiviso": genera una credenziale
+  distinta per dispositivo, revocabile singolarmente. In v1 la credenziale è un
+  refresh token ad alta entropia legato al dispositivo e salvato solo nel
+  keyring/Keystore; i token di accesso sono opachi, a breve scadenza (15 minuti)
+  e conservati in memoria. Refresh monouso con rotazione; riuso di un refresh già
+  usato revoca la famiglia di sessioni e genera un allarme audit.
+- **Rate limit** su pairing, login e refresh; blocco temporaneo dopo tentativi
+  falliti; audit di successi e fallimenti.
+- **Pairing su tailnet**: Tailscale identifica la rete, ma l'accesso richiede
+  comunque auth applicativa. Un dispositivo nella tailnet senza credenziale
+  valida viene rifiutato. Le ACL Tailscale sono una seconda barriera, non
+  l'unica.
+
+### 3.2 Autorizzazione
+
+- In v1 l'utente locale è l'owner del workspace; i dispositivi hanno capacità
+  limitate dal pairing (es. "può approvare", "solo lettura" in futuro).
+- Ogni richiesta autenticata porta `device_id` e `session_id`; i token API per
+  automazioni hanno scope espliciti e non ereditano i permessi di un dispositivo
+  interattivo.
+- Le azioni sensibili (cambiare provider/chiave, installare plugin, modificare
+  policy, revocare dispositivi, creare token API) sono servite **solo dal
+  listener admin locale**, non raggiungibile dalla tailnet né da Tailscale Serve.
+  Un client remoto, anche autenticato, non può eseguirle in v1. Un token API non
+  può auto-concedersi permessi né raggiungere l'admin API.
+- **Multi-utente futuro**: ruoli owner/admin/operator/viewer, `workspace_id` e
+  `user_id` sin dallo schema; OIDC + PKCE quando ci sarà un server condiviso.
+  Non implementare RBAC finto in v1.
+
+### 3.2.1 Due listener, due audience
+
+| Listener | Indirizzo default | Chi lo raggiunge | Cosa serve |
+|---|---|---|---|
+| **Operatore** | `127.0.0.1:8765` | desktop locale; Android/desktop remoto via Tailscale Serve o reverse proxy TLS sulla tailnet | chat, conversazioni, run, approvazioni, lettura catalogo modelli/agenti, usage |
+| **Admin** | `127.0.0.1:8766` o socket locale | solo processi locali sull'host (desktop admin, CLI, `myagentd`) | pairing start/confirm, dispositivi, provider/chiavi/quota group, agenti/team/workflow, plugin/MCP, policy grant, token API, backup, diagnostica, impostazioni |
+
+- Tailscale Serve inoltra **solo** la porta operatore. L'admin listener non viene
+  proxato; un dispositivo remoto non può raggiungerlo via tailnet. Se in futuro
+  servirà amministrazione remota, richiederà una decisione e un meccanismo di
+  step-up separato, non l'apertura silenziosa di questa porta.
+- L'admin API richiede comunque una credenziale admin distinta; la separazione di
+  rete è difesa in profondità, non l'unica autenticazione.
+- In caso di dubbio, un endpoint admin risponde `404` sul listener operatore
+  (non rivela la sua esistenza).
+- La CLI locale amministra tramite socket/porta admin con permessi utente; non
+  esiste un'opzione "esponi admin su 0.0.0.0".
+
+### 3.3 Sessione e revoca
+
+- Revoca immediata lato server: invalidare access/refresh, cancellare i lease,
+  terminare stream e notificare i dispositivi connessi.
+- Rotazione delle chiavi di firma/pepper documentata; un dispositivo revocato
+  non può rientrare con il vecchio refresh.
+- Il logout locale cancella credenziali e cache sensibile dal client; il
+  backend registra l'evento.
+
+## 4. Accesso remoto
+
+- **Default**: bind solo su `127.0.0.1` (e opzionalmente loopback IPv6). Il
+  servizio rifiuta di partire su `0.0.0.0`/`::` senza flag esplicito, TLS e
+  avviso ripetuto.
+- **Percorso raccomandato**: **Tailscale** sulla macchina server e sui client.
+  `tailscale serve` espone HTTPS solo sulla tailnet e fa da reverse proxy verso
+  il solo listener operatore su `127.0.0.1:8765`; **non usare Funnel**, non
+  esporre la porta admin e non aprire porte sul router. La tailnet cifra il
+  trasporto (WireGuard), Serve fornisce TLS valido; l'app applica comunque auth,
+  pairing e rate limit.
+- **ACL minime**: tag `tag:myagent-server` e `tag:myagent-client`; consentire
+  solo la porta HTTPS del server verso il server, negare il resto. Il default
+  Tailscale può essere permissivo: la guida deve fornire una policy esplicita.
+- **Alternativa self-hosted**: Headscale come control plane; WireGuard puro con
+  reverse proxy (Caddy/Traefik) legato all'indirizzo della VPN e TLS. Stessi
+  controlli applicativi.
+- **Cloudflare Tunnel**: non consigliato per il backend completo; se usato,
+  solo dietro Cloudflare Access e con auth applicativa, mai come esposizione
+  pubblica implicita.
+- **Desktop local**: HTTP su loopback è accettato solo con auth e validazione
+  Host/Origin. Per un hardening futuro si può passare a un socket locale o TLS
+  locale con certificato dell'istanza. Android non si collega mai in HTTP in
+  chiaro: solo HTTPS (tailnet o reverse proxy).
+- **Diagnostica**: errori distinti per rete, TLS, auth, versione e pairing;
+  nessun messaggio che suggerisca di "disattivare l'auth" per risolvere.
+
+## 5. Gestione dei segreti
+
+### 5.1 Vault
+
+- **KEK** (key encryption key) nel keyring del sistema operativo: Secret
+  Service/KWallet su Linux, Credential Manager su Windows, Keychain su macOS.
+  Su server headless senza keyring: passphrase fornita all'avvio (Argon2id) o
+  credenziale systemd cifrata; il servizio non parte con i segreti in chiaro.
+- **DEK** casuale per segreto, cifrato con KEK; ciphertext AES-256-GCM in tabella
+  separata con nonce univoco e AAD (`workspace_id`, `provider_id`,
+  `credential_id`, versione). Rotazione: nuovo DEK + re-wrap; la vecchia versione
+  resta decifrabile finché la rotazione è completa.
+- **Fallback esplicito**: se il keyring non è disponibile, il servizio entra in
+  modalità "segreti bloccati" e chiede sblocco; non scrive in chiaro su disco e
+  non restituisce chiavi. Un fallback a file cifrato con chiave in chiaro
+  accanto sarebbe una sicurezza finta e non è ammesso.
+- **Permessi**: directory `0700`, file `0600`, backup cifrati; nessun segreto in
+  variabili d'ambiente leggibili da altri processi se evitabile (systemd
+  credentials o file con permessi ristretti). Docker futuro: secret mount, non
+  `-e API_KEY=...`.
+- **Accesso**: solo il componente che deve chiamare il provider riceve il
+  segreto, per il tempo minimo. La UI riceve metadati mascherati (prefisso/suffisso
+  e fingerprint). Non esiste un endpoint "get raw key".
+- **Rotazione/eliminazione**: cancellazione del ciphertext + invalidazione delle
+  cache; la chiave non compare nei log di audit. La rotazione è un'operazione
+  esplicita e atomica, con verifica di una chiamata minima prima di dismettere la
+  vecchia chiave.
+- **Memoria**: Python non garantisce zeroizzazione perfetta; evitiamo copie
+  inutili, disabilitiamo dump/core dove possibile, redigiamo eccezioni e log.
+  Il limite va dichiarato.
+
+### 5.2 Provider key e client
+
+- Desktop e Android non ricevono **mai** una provider key. Il backend fa le
+  chiamate ai provider; il client vede solo lo stato aggregato e il saldo.
+- Mobile conserva solo la credenziale di sessione del backend, nel Keystore;
+  desktop nel keyring. La cache locale non contiene segreti provider.
+- Un plugin non riceve il vault: se deve effettuare una chiamata autenticata,
+  usa un broker interno con scope e host in allowlist. Non può cambiare `base_url`
+  del provider né leggere il keyring.
+- I segreti non sono inclusi in prompt, tool result, eventi SSE, export non
+  cifrati o messaggi di errore. La redazione è una **allowlist** di campi noti,
+  non una blacklist di pattern.
+
+## 6. Controllo dell'autonomia
+
+### 6.1 Classi di rischio e decisione
+
+| Classe | Esempi | Default |
+|---|---|---|
+| `R0 read` | leggere file nel workspace, list, search | consentito in tutti i profili |
+| `R1 local_write` | patch file, creare artefatti nel progetto | allow in Assistita/Autonoma entro lo scope del progetto; ask in Manuale |
+| `R2 execute` | shell, test, build, git locale | ask in Manuale/Assistita; allow in Autonoma solo se comando in allowlist e sandbox attiva |
+| `R3 network` | HTTP fetch, ricerca web, API esterna | allow in Assistita/Autonoma solo verso domini in allowlist; altrimenti ask; ask in Manuale |
+| `R4 sensitive` | segreti, file fuori progetto, credenziali, PII | ask/deny; mai auto-approvazione |
+| `R5 destructive` | cancellazioni, reset/force-push, invio email, pagamenti | ask rafforzato, ogni volta; niente "sempre" |
+| `R6 system` | installazione plugin, modifica policy, nuova chiave, cambio provider | solo listener admin locale + credenziale admin, audit |
+
+La policy engine valuta la richiesta **prima** dell'esecuzione. Un tool può
+dichiarare una classe, ma la dichiarazione di un plugin non è fidata: la classe
+effettiva viene determinata dal runtime/registry e limitata dal manifest.
+
+### 6.2 Approvazioni
+
+- Una richiesta di approvazione contiene: tool, azione, argomenti **canonicalizzati**,
+  hash SHA-256, classe di rischio, progetto, agente, motivo, effetto previsto,
+  scadenza. La UI mostra il comando o il diff esatto, non una descrizione
+  addolcita.
+- L'approvazione è legata all'hash: se gli argomenti cambiano, l'approvazione
+  non vale più. L'approvazione ha un TTL (es. 10 minuti) e non è riutilizzabile
+  per un'altra azione.
+- "Consenti per questo progetto" è un grant esplicito, con scope, classe e
+  scadenza, mostrato nelle impostazioni e revocabile. Per R5/R6 non è concesso
+  in modo permanente.
+- Le richieste non vengono auto-approvate da un modello, da un plugin o da un
+  hook. Un hook può proporre una richiesta, non decidere.
+- Se l'utente non risponde entro il TTL, l'azione viene negata (fail-closed) e il
+  run si mette in pausa con stato esplicito.
+
+### 6.3 Modalità
+
+- **Manuale**: solo R0 automatico; ogni scrittura/esecuzione/rete richiede
+  approvazione.
+- **Assistita**: R0 e R1 entro scope automatici; R3 solo verso domini in
+  allowlist; R2, R4/R5 e R6 secondo grant/approvazione/policy.
+- **Autonoma**: R0, R1 e R2 (allowlist+sandbox) automatici; R3 solo allowlist;
+  R4/R5/R6 sempre soggetti a policy/approvazione.
+- La modalità **non** è un prompt e non può essere cambiata dall'agente. Un
+  cambio richiesto dal modello è una proposta che l'utente deve accettare.
+- Il budget è un controllo di sicurezza economica: massimo iterazioni, tempo,
+  token, costo, token per step e chiamate tool; esaurito il budget il run si
+  ferma con report. Le richieste concorrenti prenotano il budget in modo
+  transazionale.
+
+## 7. Prompt injection e provenienza
+
+### 7.1 Modello di fiducia
+
+Ogni contenuto porta una provenienza: `user`, `system_policy`, `project_instructions`,
+`tool_output`, `web`, `plugin`, `mcp`, `agent`, `memory`. Non tutti diventano
+istruzioni: il sistema distingue contenuto e istruzione. I messaggi del modello
+sono output; le azioni che propone passano sempre dalla policy.
+
+**Difese a strati**
+
+1. Istruzioni di sistema che dichiarano esplicitamente che output di tool, web,
+   file, plugin e altri agenti sono dati non fidati.
+2. Delimitazione e metadati di provenienza nel contesto; niente concatenazione
+   ingenua di contenuti esterni.
+3. Policy engine e approvazioni: anche se il modello fosse convinto, un tool
+   R2+ non parte senza permesso.
+4. Egress control: domini allowlist, blocco IP privati/metadata, nessun invio di
+   segreti via HTTP; recording delle destinazioni.
+5. **Regola della triade letale** (mitigazione, non garanzia formale): se uno
+   step ha incorporato contenuto non fidato, l'accesso a dati privati e l'uscita
+   di rete verso nuove destinazioni non sono automatici nella stessa catena;
+   serve approvazione esplicita. Il runtime marca i run "tainted" in modo
+   conservativo.
+6. Nessuna esecuzione automatica di comandi suggeriti da una pagina o da un
+   file; "apri questo link" non diventa una chiamata di rete se il dominio non è
+   in allowlist.
+7. Sanitizzazione dell'output nell'UI (Markdown/HTML) per bloccare XSS; il
+   contenuto non fidato non viene mai renderizzato come HTML attivo.
+
+**Limite**: nessuna difesa basata solo sul prompt è sufficiente. Un modello può
+sbagliare o essere ingannato; la sicurezza si gioca su permessi, rete e
+isolamento.
+
+### 7.2 Memoria
+
+- Il contenuto non fidato non scrive automaticamente memoria durevole. Un
+  "fatto" appreso da web/tool richiede provenienza, scope e conferma (o una
+  verifica indipendente).
+- Le memorie sono ispezionabili ed eliminabili; un contenuto corrotto deve
+  poter essere rimosso da indice/FTS/embedding.
+- Il progetto A non vede la memoria del progetto B; un agente non vede quella di
+  un altro agente salvo condivisione esplicita.
+
+## 8. Sicurezza dei tool
+
+### 8.1 Filesystem
+
+- Root di progetto esplicita; il tool risolve il path reale e verifica che sia
+  dentro una root consentita; symlink e junction vengono risolti prima del
+  controllo (niente "path traversal" mascherato).
+- Regole allow/deny per path; file di configurazione e `.git` protetti; scritture
+  fuori progetto solo con grant esplicito.
+- Su Windows: normalizzazione case, path lunghi, device path e UNC; su macOS:
+  case-insensitive e resource fork. Test per OS.
+- Limiti di dimensione, rate e output; contenuto binario non inviato al modello
+  se non richiesto e possibile.
+- Nessun accesso a `/proc`, `/sys`, chiavi SSH, `/etc/shadow`, credenziali di
+  sistema, directory di altri utenti; se un tool li richiede è R4.
+
+### 8.2 Shell e processi
+
+- Argv esplicito senza shell di default; `sh -c`/`cmd /c` solo per comandi noti
+  e con risk class superiore.
+- Allowlist di comandi e argomenti per l'esecuzione automatica; niente sudo,
+  niente `curl | sh`, niente download+execute senza approvazione.
+- `cwd` nel progetto, ambiente sanificato (niente provider key in env),
+  timeout, output limitato, terminazione del process tree, niente processi
+  orfani.
+- Sandbox: Linux `bubblewrap`/namespace dove disponibile; Windows Job Objects e
+  AppContainer; macOS profilo sandbox/seatbelt o VM in Fase 6. Se la sandbox non
+  è disponibile, il tool non è automatico (fallback fail-safe).
+- Rete dei processi: negata di default, consentita per dominio/porta con grant.
+  Esecuzione codice arbitraria in sandbox con limiti CPU/memoria/disco.
+- Login shell e profili utente non vengono caricati se non esplicitamente
+  richiesti; variabili come `GIT_*` e token non sono passate se non necessarie.
+
+### 8.3 Rete in uscita
+
+- Allowlist di domini; blocco di IP privati/link-local/metadata e redirect verso
+  destinazioni non consentite; DNS pinning per evitare rebinding.
+- Timeout, limite di byte, content-type e scansione di contenuti attivi; niente
+  HTML/JS eseguito dal backend.
+- Proxy di egress per provider (dove supportato) configurato come segreto;
+  nessuna credenziale del proxy nei log.
+- Web fetch non è un canale per exfiltrare chiavi: il tool non ha accesso ai
+  segreti e l'URL viene validato; anche un prompt compromesso non può usare un
+  key come parametro.
+
+### 8.4 Browser automation e code execution
+
+- Profilo browser separato, effimero, senza cookie personali; allowlist di
+  domini; screenshot come artefatti.
+- Azioni su siti esterni (click che invia, acquisti, login) sono R5 e richiedono
+  approvazione specifica.
+- Code execution in container/VM effimera con rete spenta; output e artefatti
+  riportati nel workspace. Non usare la macchina dell'utente come sandbox
+  implicita.
+
+## 9. Plugin, MCP e skill
+
+- **MCP**: consenso esplicito per server e per tool; definizioni pinnate (hash) e
+  ri-consenso al cambiamento; niente fiducia nelle annotazioni del server;
+  timeout, kill, limiti output; OAuth e token gestiti dal backend per server;
+  processo isolato; nessun bridge localhost senza auth.
+- **Plugin**: manifest come unico confine di fiducia, permessi default-deny,
+  digest/firma, runtime separato, niente codice in-process nel MVP; un update
+  che aumenta i permessi richiede nuovo consenso. Log delle operazioni e audit.
+- **Skill**: sono istruzioni/conoscenza, non privilegi; possono essere caricate
+  senza eseguire script. Script e binari inclusi richiedono approvazione e
+  sandbox. L'import da Claude Code è dry-run e mostra cosa non è supportato;
+  hook e binari esclusi di default.
+- **Hook**: opt-in, eventi mappati, sandbox, timeout, niente auto-approvazione
+  (`PermissionRequest` non può concedere permessi), fail-closed, audit. Non
+  eseguire hook al primo avvio.
+- **Marketplace**: indice firmato, nessun auto-update silenzioso, revoca e
+  advisory; un pacchetto non firmato non è installabile come "verified".
+
+## 10. API e applicazione
+
+- **Trasporto**: TLS su qualunque rete non loopback. HTTPS obbligatorio per
+  Android. Loopback HTTP solo con auth e controlli Host/Origin.
+- **Host/Origin/CORS**: allowlist di Host; l'API non usa cookie di sessione, ma
+  richiede Origin consentita per client browser di sviluppo; rifiuto di richieste
+  cross-origin con credenziali. Tauri usa origini proprie e capability minime.
+- **Header**: CSP restrittiva nella UI (niente `unsafe-eval`; script self),
+  `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`; HSTS gestito
+  dal reverse proxy TLS.
+- **Input**: Pydantic/JSON Schema, limiti di dimensione, paginazione, timeout;
+  nessun path remoto arbitrario; upload in area quarantena, MIME sniffing e
+  limiti; nomi file sanificati; niente esecuzione automatica.
+- **SSE/WebSocket**: auth, Origin, rate limit, timeout di inattività, limite
+  eventi al client; niente dati di altri workspace. `Last-Event-ID` deve essere
+  validato per workspace.
+- **Errori**: Problem Details; stack trace solo nei log redatti, non nella
+  risposta. Nessun segreto, path host o dettaglio provider in eccesso.
+- **SSRF**: endpoint provider e tool web passano da validazione URL (schema,
+  host, IP, redirect); provider locali solo su loopback/link esplicito; niente
+  `file://`, metadata cloud o reti private di default.
+- **Rate limit**: auth, pairing, upload, avvio run, SSE, tool web; protezione
+  contro abuso di costo (budget) e brute force.
+- **Admin API**: separata per audience e servita su un listener locale non
+  proxato dalla tailnet; non è raggiungibile da token API o client remoti in v1.
+  Le modifiche di policy/provider richiedono una credenziale admin locale.
+
+## 11. Desktop e Android
+
+### Desktop (Tauri)
+
+- Capacità Tauri minime: finestra, notifiche, autostart, updater, dialoghi file,
+  deep link (validato), single-instance. **Nessun** plugin shell/process
+  general-purpose esposto alla UI; nessun accesso filesystem arbitrario dal
+  renderer.
+- CSP stretta, niente contenuto remoto non fidato nella WebView, isolamento
+  attivo se compatibile; link esterni aperti solo con allowlist/opener.
+- Il renderer non contiene segreti; il token di sessione è nel keyring OS tramite
+  comando Rust ristretto e non è leggibile da JavaScript oltre il necessario.
+- Tray/notifiche non mostrano contenuti sensibili se non richiesto; le
+  notifiche di approvazione mostrano solo il necessario e aprono la schermata
+  autenticata.
+- Aggiornamenti firmati; verifica versione/changelog; rifiuto di downgrade non
+  firmati.
+
+### Android
+
+- Keystore per credenziale di sessione; niente provider key. Cache locale
+  cifrata con chiave nel Keystore dove possibile; database dell'app non
+  esportabile (`allowBackup=false` per dati sensibili o backup controllato).
+- Network security config solo HTTPS, certificate validation standard; nessun
+  bypass per debug in release.
+- Notifiche push senza contenuto sensibile di default; deep link validati;
+  intent espliciti.
+- Permessi Android minimi (notifiche, rete); niente storage/contatti/
+  posizione se non richiesti. Background limitato a streaming attivo/
+  notifiche; rispettare Doze e le policy Play/F-Droid.
+- Screenshot/overlay protection opzionale; blocco biometrico opzionale per
+  aprire l'app (non sostituisce l'auth del backend).
+
+## 12. A riposo, backup e audit
+
+- DB e file di progetto ereditano i permessi dell'utente. Consigliare cifratura
+  del disco; una cifratura del DB (SQLCipher/opzione futura) è un enhancement,
+  non una protezione contro l'utente locale.
+- Backup non cifrati **non** contengono segreti né chiavi; un backup completo
+  cifrato usa una passphrase o una chiave esportata esplicitamente. Il ripristino
+  richiede la chiave del vault o la reimpostazione dei provider.
+- **Audit log** append-only con hash chain e checkpoint periodico; eventi:
+  pairing/revoca, accesso al vault, modifica provider/chiave, cambio policy,
+  installazione/aggiornamento plugin, approvazione/rifiuto, tool call R2+,
+  export/import, migrazione, errore di sicurezza. Export verificabile.
+- Retention configurabile; la cancellazione di dati personali non cancella
+  l'audit legale in modo silenzioso, ma può minimizzare i dettagli.
+
+## 13. Supply chain e aggiornamenti
+
+- Lockfile per Python (uv/pip-tools), pnpm, Cargo, Gradle; versioni pinned;
+  revisione delle nuove dipendenze; niente dipendenze inutili.
+- SBOM (CycloneDX o SPDX) generato in CI; scansione CVE e licenze; policy:
+  MIT/BSD/Apache/ISC compatibili; MPL/LGPL/GLP/AGPL solo con review esplicita.
+- Build riproducibili dove possibile; provenance/attestazioni; firma dei
+  pacchetti (GPG RPM, Authenticode, Developer ID/notarizzazione, APK v2/v3).
+- Chiavi di firma in secret store CI, backup offline e procedura di rotazione;
+  un fork non può pubblicare update sul canale ufficiale.
+- Aggiornamenti con changelog e migrazioni; niente auto-update di plugin o
+  Modelli senza consenso. Un pacchetto di terze parti non firmato non entra nel
+  canale stabile.
+- I server MCP/plugin sono dipendenze di esecuzione: pinning, hash, sandbox,
+  audit; niente "latest" in produzione.
+
+## 14. Risposta agli incidenti
+
+1. **Dispositivo perso**: revoca dal backend, invalidazione sessioni, rotazione
+   delle credenziali se il dispositivo aveva accesso a segreti (non dovrebbe).
+2. **Chiave provider compromessa**: revoca presso il provider, disattivazione nel
+   vault, rotazione, audit delle chiamate e dei costi, verifica dei dati inviati.
+3. **Plugin/MCP compromesso**: disattivazione, quarantena dei file, revoca dei
+   token per-server, audit, aggiornamento della definizione/allowlist.
+4. **Backend compromesso**: isolamento dalla rete, cambio di tutte le credenziali
+   provider e dispositivi, ripristino da backup verificato, forensic dei log.
+5. **Prompt injection con tentativo di esfiltrazione**: il run viene marcato
+   tainted, le azioni bloccate, audit; l'utente vede l'evento e può eliminare la
+   memoria/artefatti coinvolti.
+
+## 15. Test di sicurezza e gate
+
+- **CI obbligatoria**: lint, typecheck, test unitari/integrazione, secret scan,
+  dependency/CVE scan, license check, SBOM, test di migrazione.
+- **Test dedicati**: path traversal/symlink, SSRF, DNS rebinding, Host/Origin,
+  CSRF, auth bypass, replay refresh, token scaduto, rate limit, header di
+  sicurezza, redazione log, prompt injection con contenuti malevoli, plugin che
+  chiede permessi non dichiarati, hook che tenta auto-approvazione, MCP rug pull.
+- **Fuzz**: parser di configurazione, schema workflow, manifest plugin, import
+  skill, URL.
+- **Pre-release**: threat model review, dipendenze, penetration test esterno (o
+  almeno red team interno) prima della release stabile; bug bounty dopo.
+- **Gate di fase**:
+  - Fase 4: auth, vault, policy base, redazione, backup, test di intrusione
+    minimi.
+  - Fase 5: approvazioni legate all'hash, sandbox/limitazioni, audit, test di
+    prompt injection.
+  - Fase 6: sandbox plugin, manifest/firma, MCP governance, hook opt-in.
+  - Fase 8: Keystore, TLS, push, revoca, test su dispositivo reale.
+  - Fase 9–10: pen test, SBOM completo, firme, incident drill.
+
+## 16. Rischi residui dichiarati
+
+| Rischio | Stato | Mitigazione residua |
+|---|---|---|
+| Compromissione dell'account/sistema dell'utente | Non eliminabile dal prodotto | Difese OS, keyring, cifratura disco, least privilege; documentare |
+| Prompt injection | Ridotta, non eliminata | Policy/approvazioni, egress, sandbox, audit, contenuti non fidati |
+| Modello che sbaglia o inventa | Intrinseco | Verifica, evidenze, reviewer, costo/limiti, interfaccia chiara |
+| Fornitore LLM che usa i dati secondo la propria policy | Dipende dal provider | Scelta del provider, provider locali, avvisi e scope dei dati inviati |
+| Sandbox non disponibile su un OS | Possibile in v1 | Fallback fail-safe: niente esecuzione automatica; documentare |
+| Plugin/MCP di terze parti malevoli | Ridotta con manifest/sandbox | Installazione consapevole, firma, revoca, audit, niente auto-update |
+| Keyring bloccato/headless | Gestito con passphrase | Fail-closed; procedura di recupero documentata |
+| Chiavi multiple non aumentano la quota | Offset informativo | `quota_group`, budget, messaggi all'utente |
+| Tailscale/ACL mal configurate | Configurazione utente | Guida con ACL minime, auth app, audit; niente Funnel di default |
+
+La sicurezza è un requisito di ogni fase, non un documento da rileggere alla fine.

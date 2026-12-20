@@ -1,0 +1,225 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Plus, Sparkles } from "lucide-react";
+import { ActiveRuns } from "./components/ActiveRuns";
+import type { ApprovalDecision } from "./components/ApprovalsCard";
+import { ApprovalsCard } from "./components/ApprovalsCard";
+import { CommandPalette } from "./components/CommandPalette";
+import type { PaletteCommand } from "./components/CommandPalette";
+import { MetricsRow } from "./components/MetricsRow";
+import { NewTaskDrawer } from "./components/NewTaskDrawer";
+import type { AutonomyLevel, NewTaskDraft } from "./components/NewTaskDrawer";
+import { ProviderPool } from "./components/ProviderPool";
+import { Sidebar } from "./components/Sidebar";
+import { TeamOrbit } from "./components/TeamOrbit";
+import { Toast } from "./components/Toast";
+import type { ToastMessage } from "./components/Toast";
+import { Topbar } from "./components/Topbar";
+import { WorkflowCard } from "./components/WorkflowCard";
+import { navItems, type NavItem } from "./config/navigation";
+import {
+  agents,
+  approval,
+  metrics,
+  providers,
+  runs,
+  runtime,
+  workflow,
+} from "./preview/dashboard";
+
+export function App() {
+  const [activeNav] = useState("dashboard");
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerFeedback, setDrawerFeedback] = useState<string | null>(null);
+  const [goal, setGoal] = useState("");
+  const [autonomy, setAutonomy] = useState<AutonomyLevel>("assisted");
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [approvalDecision, setApprovalDecision] = useState<ApprovalDecision>("pending");
+  const nextToastId = useRef(0);
+
+  const commands = useMemo<PaletteCommand[]>(
+    () => [
+      {
+        id: "new-task",
+        label: "Nuova attività",
+        group: "Azioni",
+        hint: "Apri composer",
+        icon: Plus,
+        available: true,
+      },
+      ...navItems.map((item) => ({
+        id: item.id,
+        label: item.label,
+        group: item.group,
+        hint: item.available ? "Apri" : "Pianificato",
+        icon: item.icon,
+        available: item.available,
+      })),
+    ],
+    [],
+  );
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
+        if (drawerOpen) return;
+        event.preventDefault();
+        setPaletteOpen(true);
+        return;
+      }
+      if (event.key === "Escape") {
+        if (paletteOpen) setPaletteOpen(false);
+        else if (drawerOpen) setDrawerOpen(false);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawerOpen, paletteOpen]);
+
+  function showToast(message: string) {
+    nextToastId.current += 1;
+    setToast({ id: nextToastId.current, message });
+  }
+
+  function handleNavigate(item: NavItem) {
+    if (item.available) return;
+    showToast(
+      `“${item.label}” è pianificata per una fase successiva. In questa anteprima è disponibile solo la Panoramica.`,
+    );
+  }
+
+  function handlePaletteSelect(id: string) {
+    setPaletteOpen(false);
+    if (id === "new-task") {
+      setDrawerFeedback(null);
+      setDrawerOpen(true);
+      return;
+    }
+    const item = navItems.find((candidate) => candidate.id === id);
+    if (item) handleNavigate(item);
+  }
+
+  function handleApprovalDecision(decision: Exclude<ApprovalDecision, "pending">) {
+    setApprovalDecision(decision);
+    showToast(
+      "Anteprima locale: la decisione è stata registrata solo nell’interfaccia. Nessun comando è stato eseguito.",
+    );
+  }
+
+  function handleNewTaskSubmit(draft: NewTaskDraft) {
+    const feedback =
+      "Anteprima: nessuna attività è stata inviata. Il runtime sarà collegato in Fase 4.";
+    setDrawerFeedback(feedback);
+    showToast(
+      `Anteprima: “${draft.goal.slice(0, 48)}${
+        draft.goal.length > 48 ? "…" : ""
+      }” non è stata inviata. Il runtime sarà collegato in Fase 4.`,
+    );
+  }
+
+  const activeAgents = agents.filter((agent) => agent.state === "active").length;
+  const overlayOpen = paletteOpen || drawerOpen;
+  const dismissToast = useCallback(() => setToast(null), []);
+
+  return (
+    <>
+      <div className="app-shell" inert={overlayOpen}>
+        <a className="skip-link" href="#main-content">
+          Vai al contenuto
+        </a>
+        <Sidebar activeId={activeNav} onNavigate={handleNavigate} runtime={runtime} />
+
+        <div className="app-main">
+          <Topbar
+            onOpenPalette={() => setPaletteOpen(true)}
+            onNewTask={() => {
+              setDrawerFeedback(null);
+              setDrawerOpen(true);
+            }}
+          />
+
+          <main className="workspace" id="main-content">
+            <header className="page-head">
+              <div className="page-head__copy">
+                <span className="page-head__eyebrow">
+                  <span className="eyebrow-spark" aria-hidden="true">
+                    <Sparkles size={13} strokeWidth={1.8} />
+                  </span>
+                  Centro operativo
+                </span>
+                <h1>Centro di orchestrazione</h1>
+                <p>Progetti, agenti e workflow in un unico spazio operativo.</p>
+              </div>
+              <div className="page-head__actions">
+                <span className="workforce-note">
+                  <span className="status-dot status-dot--mint" aria-hidden="true" />
+                  {activeAgents} agenti al lavoro
+                </span>
+                <button
+                  type="button"
+                  className="button button--primary"
+                  onClick={() => {
+                    setDrawerFeedback(null);
+                    setDrawerOpen(true);
+                  }}
+                >
+                  <Plus size={16} strokeWidth={2.1} aria-hidden="true" />
+                  Nuova attività
+                </button>
+              </div>
+            </header>
+
+            <MetricsRow metrics={metrics} />
+
+            <div className="content-grid">
+              <ActiveRuns runs={runs} />
+              <ApprovalsCard
+                approval={approval}
+                decision={approvalDecision}
+                onDecision={handleApprovalDecision}
+              />
+              <TeamOrbit agents={agents} />
+              <WorkflowCard
+                name={workflow.name}
+                meta={workflow.meta}
+                progress={workflow.progress}
+                steps={workflow.steps}
+              />
+              <ProviderPool providers={providers} />
+            </div>
+          </main>
+        </div>
+      </div>
+
+      {!drawerOpen ? (
+        <CommandPalette
+          open={paletteOpen}
+          commands={commands}
+          onClose={() => setPaletteOpen(false)}
+          onSelect={handlePaletteSelect}
+        />
+      ) : null}
+
+      {!paletteOpen ? (
+        <NewTaskDrawer
+          open={drawerOpen}
+          goal={goal}
+          autonomy={autonomy}
+          feedback={drawerFeedback}
+          onGoalChange={(value) => {
+            setGoal(value);
+            if (drawerFeedback) setDrawerFeedback(null);
+          }}
+          onAutonomyChange={setAutonomy}
+          onClose={() => {
+            setDrawerOpen(false);
+            setDrawerFeedback(null);
+          }}
+          onSubmit={handleNewTaskSubmit}
+        />
+      ) : null}
+
+      <Toast toast={toast} onDismiss={dismissToast} />
+    </>
+  );
+}

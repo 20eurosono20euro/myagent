@@ -1,0 +1,180 @@
+# mYagent — Decision brief
+
+> **Data:** 20 dicembre 2026 · **Fase:** 1–3 (discovery, architettura, prima proposta UI) · **Stato:** documenti e anteprima UI; runtime non implementato.
+
+## 1. Tesi di prodotto
+
+mYagent è un **ambiente di lavoro agentico local-first**, non un chatbot. Un backend
+autonomo (`myagentd`) possiede dati, credenziali, memoria, strumenti e l'esecuzione
+degli agenti; desktop e Android sono client sottili che si collegano allo stesso
+workspace. Il backend nasce su Fedora come servizio utente, ma il core è
+indipendente dal sistema operativo e il contratto API è unico per tutti i client.
+
+Il vantaggio non sta nel numero di funzionalità. Sta nella **combinazione
+governata** di quattro capacità che oggi sono spesso separate:
+
+1. **Pool multi-chiave e multi-provider** nativo, con priorità, failover, budget,
+   rate limit e affinità di conversazione — non una chiave per provider.
+2. **Team di agenti** con contesti separati, budget ereditati, messaggi tipizzati e
+   un coordinatore che controlla il lavoro; non una chat libera tra agenti.
+3. **Autonomia sotto policy**: ogni azione passa da un motore di permessi che
+   distingue lettura, scrittura, esecuzione, rete, segreti e effetti esterni, e
+   che tratta contenuti web, file, plugin e output di altri agenti come non fidati.
+4. **Un server, molti dispositivi**: il telefono non conserva chiavi API e non
+   crea una seconda istanza dell'agente; si collega al backend via tailnet,
+   autenticato e autorizzato.
+
+## 2. Evidenze dalla ricerca
+
+La ricerca completa è in [`docs/research/`](research/README.md). I punti che
+cambiano le decisioni di progetto:
+
+- **"OpenAI-compatible" non è un contratto.** Chat Completions è il minimo comune
+  denominatore; Responses, strict tool calling, structured output, streaming
+  usage ed embedding variano. Servono adapter per dialetto, non un unico client
+  generico. Le chiavi dello stesso progetto/organizzazione **condividono** i
+  limiti: cinque chiavi non sono cinque volte la capacità. Il modello dati deve
+  avere un `quota_group`.
+- **Il failover trasparente è sicuro solo prima del primo contenuto utile.** Dopo
+  un delta di testo o un tool eseguito non si può rigiocare la richiesta senza
+  rischiare duplicazioni; si espone l'errore e si riprende dal checkpoint.
+- **MCP è lo standard di fatto, ma è in movimento.** La revisione corrente
+  (`2026-07-28`) è stateless e rompe con il modello a sessioni; serve un client
+  dual-era. Tool poisoning, tool shadowing e rug pull sono rischi documentati:
+  definizioni pinnate, consenso, sandbox e audit sono requisiti.
+- **Agent Skills (`SKILL.md`) è il formato portabile**; Claude Code aggiunge campi,
+  hook e comandi che richiedono un adattatore. Gli hook eseguono codice fuori
+  sandbox: in mYagent saranno opt-in, isolati e senza auto-approvazione.
+- **Tauri 2** è il guscio desktop migliore per Fedora-first; Electron resta il
+  piano B se WebKitGTK non raggiunge qualità o performance. **Kotlin + Compose**
+  è la scelta per Android; **FastAPI + SQLite WAL** per il backend iniziale.
+- **Flatpak non è adatto al servizio agente completo** per via del sandbox:
+  RPM/AppImage sono i canali "local full mode"; Flatpak è un thin client (o
+  richiede permessi espliciti e testati).
+- **Accesso remoto:** Tailscale + Serve (niente Funnel, niente port forwarding)
+  con pairing applicativo obbligatorio; Headscale/WireGuard come alternative.
+
+## 3. Decisioni architetturali principali
+
+| Area | Decisione | Motivo sintetico | ADR |
+|---|---|---|---|
+| Core | `myagentd`, servizio autonomo Python 3.12+ / FastAPI | Ecosistema agenti, OpenAPI, tipizzazione Pydantic; indipendente dal client | [ADR-0002](adr/0002-backend-service.md) |
+| Desktop | Tauri 2 + React 19 + TypeScript | WebView di sistema, plugin nativi, pacchetti leggeri; UI condivisa | [ADR-0001](adr/0001-desktop-tauri.md) |
+| Dati | SQLite WAL + SQLAlchemy 2 + Alembic; PostgreSQL futuro | Zero amministrazione per il single-user; percorso multi-utente | [ADR-0002](adr/0002-backend-service.md) |
+| API | REST/JSON + SSE; OpenAPI 3.1; client TS/Kotlin generati | SSE riconnette e attraversa proxy; REST è un contratto stabile | [ADR-0009](adr/0009-api-contract.md) |
+| Provider | Adapter per dialetto + pool multi-chiave con `quota_group` | Le API non sono equivalenti e le chiavi non moltiplicano la quota | [ADR-0003](adr/0003-provider-pool.md) |
+| Segreti | Vault backend, KEK nel keyring OS, AES-256-GCM; client senza chiavi | I provider key non devono mai lasciare il server | [ADR-0003](adr/0003-provider-pool.md) |
+| Agenti | Runtime durevole a step con checkpoint, policy engine e budget | Stop/ripresa, audit, costi controllabili | [ADR-0006](adr/0006-agent-runtime.md) |
+| Multi-agente | Coordinatore + task DAG + mailbox tipizzata | Collaborazione controllabile e osservabile | [ADR-0007](adr/0007-multi-agent.md) |
+| Workflow | YAML versionato come sorgente, editor visuale dopo | Testabile, diffabile, riusabile via API | [ADR-0008](adr/0008-workflow-yaml.md) |
+| Estensioni | MCP dual-era + Agent Skills + manifest nativo `myagent-plugin.yaml` | Standard aperti, permessi espliciti, nessuna compatibilità dichiarata per sentito dire | [ADR-0005](adr/0005-extensibility.md) |
+| Android | Kotlin + Jetpack Compose | Integrazione Keystore/notifiche/background e UX nativa | [ADR-0004](adr/0004-android-native.md) |
+| Remoto | Tailscale + Serve + pairing; nessuna esposizione pubblica | Zero port forwarding; auth applicativa indipendente dalla rete | [ADR-0010](adr/0010-remote-access.md) |
+| Licenza | Apache-2.0 (con notice MIT per parti apicluster) | Garanzia brevettuale e adozione ampia; compatibile con l'ecosistema | [ADR-0011](adr/0011-license.md) |
+
+## 4. Cosa è stato verificato nel repository
+
+- La root contiene solo `apicluster/` (repository Git annidato, branch
+  `release/v1.0.0`, 56 file modificati non committati) e il brief originale in
+  `Untitled 1.odt`. **Non esiste ancora un repository Git mYagent.**
+- `apicluster` è un proxy multi-router OpenAI/Anthropic maturo, MIT, con 1.414
+  test raccolti, console web e un modello di pool di chiavi molto curato. È un
+  **riferimento e una sorgente di idee**, non va copiato in blocco: gestisce
+  router upstream, non provider nativi, e conserva le chiavi in `.env` in chiaro.
+- `.env` e `apikeys.txt` esistono e sono ignorati da Git; non sono stati letti né
+  riportati. Il riuso dovrà preservare l'attribuzione MIT.
+- L'ambiente non ha ancora `webkit2gtk4.1-devel`, quindi il guscio Tauri non è
+  stato compilato. La UI è stata verificata come build Vite reale in Chromium.
+
+Dettagli: [`docs/research/apicluster-analysis.md`](research/apicluster-analysis.md).
+
+## 5. Funzionalità: priorità
+
+**Must per l'MVP desktop (Fase 4–5)**
+
+- Backend servizio, SQLite, auth locale/dispositivi, pairing con conferma,
+  admin API su listener locale separato.
+- Provider adapter per OpenAI (Responses/Chat), Anthropic, Google Gemini,
+  DeepSeek e OpenAI-compatible (che copre OpenRouter/Groq/Mistral), Ollama,
+  LM Studio; modello con più chiavi e `quota_group`.
+- Chat streaming, conversazioni, storico, modello/provider selector, slash
+  commands di base, costi e token.
+- Runtime agente: piano, tool, checkpoint, stop/riavvio, budget, modalità
+  manuale/assistita/autonoma, approvazioni.
+- Tool iniziali Must: filesystem nel workspace, shell con approvazione, git,
+  HTTP allowlist, memoria locale, richieste all'utente.
+- Desktop Tauri Fedora RPM con tray, notifiche, collegamento al daemon.
+- Sicurezza di base: vault, redazione log, API auth, audit, CSP, backup.
+
+**Release 0.1 completa (fino a Fase 8)**
+
+- Android APK con pairing confermato, chat, attività, stop, approvazioni,
+  notifiche e accesso remoto via tailnet.
+- Porting e stabilizzazione secondo Fase 9–10 (release 1.0).
+
+**Should (Fase 6–7)**
+
+- MCP dual-era, skill native/import Claude, manifest plugin, hook sandboxati.
+- Workflow YAML, team multi-agente, memoria semantica per progetto, azioni
+  programmate, ricerca web/RAG, lettura documenti, delega ad agente, editor e
+  terminale, export/import, token API per automazioni.
+
+**Could / dopo MVP**
+
+- Editor visuale dei workflow, webhook, marketplace firmato, A2A/ACP, sandbox VM
+  per codice non fidato, multi-utente, provider extra, sincronizzazione tra più
+  server.
+
+Non obiettivi di v1: SaaS multi-tenant, esposizione pubblica, iOS, provider key
+sui client, "compatibilità Claude Code totale". Vedi
+[`docs/01-requirements.md`](01-requirements.md) per i requisiti numerati.
+
+## 6. Stato dei deliverable
+
+| Deliverable | Stato | Evidenza |
+|---|---|---|
+| Ispezione repository e apicluster | Completata | [`docs/research/apicluster-analysis.md`](research/apicluster-analysis.md) |
+| Ricerca panorama agenti, protocolli, piattaforme, provider | Completata | [`docs/research/`](research/README.md) |
+| Requisiti, architettura, sicurezza, API, design system, roadmap | Completata | [`docs/`](README.md) |
+| Logo e design token | Completati | [`apps/desktop/public/brand/mark.svg`](../apps/desktop/public/brand/mark.svg), [`docs/04-design-system.md`](04-design-system.md) |
+| Dashboard desktop reale (anteprima) | Completata e compilata | [`apps/desktop`](../apps/desktop), screenshot [`01-dashboard-preview.png`](screenshots/01-dashboard-preview.png) |
+| Backend `myagentd`, Tauri, Android | **Non iniziati** | Fase 4–8; nessuna funzionalità finta |
+| Repository Git mYagent (main) + commit iniziale | Fatto | `apicluster` escluso; storia e licenza separate |
+
+**Regola di verità:** la dashboard attuale mostra **dati dimostrativi** e lo dice in
+tre punti (badge topbar, pill del runtime, nota nel composer). Le azioni che
+richiedono il backend spiegano di non essere collegate. Nessun risultato di
+agente, provider o connessione è simulato.
+
+## 7. Prossimi passi immediati
+
+1. Inizializzare il repository Git mYagent e proteggere `apicluster` come
+   riferimento esterno (submodule o directory esclusa) senza toccarne il working
+   tree.
+2. Congelare lo schema OpenAPI 3.1 minimo (health, auth, providers, models,
+   conversations, runs, approvals) e generare i client TS/Kotlin.
+3. Implementare lo scheletro `myagentd` con health, SQLite/Alembic, auth e
+   contratto SSE; test di integrazione con un provider finto deterministico.
+4. Implementare il vault e il pool credenziali con test di failover, 429, quota
+   condivisa e stream interrotto.
+5. Collegare la dashboard al backend reale e rimuovere la fixture demo.
+6. Aggiungere il guscio Tauri e un RPM Fedora di sviluppo; poi Android con il
+   flusso di pairing e la chat.
+
+La sequenza dettagliata è in [`docs/05-roadmap.md`](05-roadmap.md) e
+[`docs/06-initial-tasks.md`](06-initial-tasks.md).
+
+## 8. Rischi principali
+
+| Rischio | Impatto | Mitigazione |
+|---|---|---|
+| Scope troppo ampio (agenti + team + workflow + mobile + 5 OS) | Alto | MVP a fette verticali; gate per ogni fase; niente feature "per figura" |
+| Packaging Python/sidecar e WebKitGTK su Fedora | Medio-alto | POC misurabile prima di bloccare lo stack; Electron come piano B |
+| Prompt injection / esfiltrazione dati | Alto | Policy engine, provenienza, egress, approvazioni, sandbox, nessun segreto nei client |
+| Provider API in rapida evoluzione | Medio | Adapter per dialetto, capability fail-closed, test di contratto, cataloghi versionati |
+| Chiavi multiple non aumentano la quota | Medio | `quota_group`, budget ledger, errori per progetto/organizzazione |
+| Flatpak non compatibile con l'agente locale completo | Medio | RPM/AppImage primari; Flatpak thin client |
+| Churn di standard (MCP, A2A, ACP) | Medio | Versioni pinnate, dual-era, interfacce isolate |
+| Sovraccarico cognitivo della UI | Medio | Gerarchia, modalità progressive, design system e test utente per schermata |
+
+Le stime relative e i criteri di uscita sono in [`docs/05-roadmap.md`](05-roadmap.md).

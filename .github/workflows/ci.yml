@@ -1,0 +1,145 @@
+name: CI
+
+# CI della fase attuale (preview): verifica il frontend desktop e i
+# documenti/contratto presenti nel repository.
+#
+# Non ancora coperti (da aggiungere nelle fasi successive, quando le directory
+# e gli strumenti esisteranno davvero):
+#   - backend Python (lint, typecheck, test, test di contratto);
+#   - guscio desktop Tauri (Rust: cargo fmt/clippy/test, build della app);
+#   - app Android (Gradle: lint, unit test, build debug);
+#   - packaging multi-OS (Windows/macOS/Linux) e firma/notarizzazione.
+#
+# Questa CI non contiene segreti, non firma artefatti e non esegue deploy.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# Permessi minimi: sola lettura del repository.
+permissions:
+  contents: read
+
+# Un solo run per ref: annulla i run precedenti ancora in corso sullo stesso
+# branch/PR quando arriva un nuovo push.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend (apps/desktop)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # La versione di pnpm è quella dichiarata in packageManager nel
+      # package.json di root (pnpm@11.28.5): pnpm/action-setup la legge da lì,
+      # senza duplicarla nel workflow. L'ordine è importante: pnpm va
+      # installato prima di setup-node per poterne usare la cache.
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          run_install: false
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+  docs:
+    name: Docs e contratto
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Verifica la presenza dei file chiave.
+      - name: Check key files
+        run: |
+          set -euo pipefail
+          missing=0
+          for f in \
+            README.md \
+            LICENSE \
+            NOTICE \
+            package.json \
+            pnpm-workspace.yaml \
+            pnpm-lock.yaml \
+            apps/desktop/package.json \
+            apps/desktop/index.html \
+            docs/00-decision-brief.md \
+            docs/01-requirements.md \
+            docs/02-architecture.md \
+            docs/03-security.md \
+            docs/04-design-system.md \
+            docs/api/contract.md \
+            docs/api/openapi.yaml \
+            docs/adr/0012-admin-listener.md; do
+            if [ ! -f "$f" ]; then
+              echo "::error::File chiave mancante: $f"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+          echo "Tutti i file chiave sono presenti."
+
+      # Verifica che lo spec sia YAML valido e che la radice sia un oggetto.
+      # La validazione semantica OpenAPI completa e' aggiunta nella fase
+      # backend, quando lo spec e' congelato e il server lo implementa.
+      - name: Validate OpenAPI spec
+        run: |
+          set -euo pipefail
+          spec="docs/api/openapi.yaml"
+          if ! python3 -c 'import yaml' >/dev/null 2>&1; then
+            python3 -m pip install --quiet --disable-pip-version-check pyyaml
+          fi
+          python3 - "$spec" <<'PY'
+          import sys
+
+          import yaml
+
+          path = sys.argv[1]
+          with open(path, encoding="utf-8") as fh:
+              data = yaml.safe_load(fh)
+
+          if not isinstance(data, dict):
+              sys.exit(f"{path}: contenuto YAML non valido (atteso un oggetto alla radice)")
+
+          version = data.get("openapi") or data.get("swagger") or "non dichiarata"
+          print(f"{path}: YAML valido (versione OpenAPI: {version})")
+          PY
+
+      - name: Setup Node.js for OpenAPI lint
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Lint OpenAPI with Redocly (pinned)
+        run: npx --yes @redocly/cli@2.97.0 lint docs/api/openapi.yaml --skip-rule no-unused-components

@@ -1,0 +1,128 @@
+# mYagent
+
+> **Agenti AI sotto il tuo controllo.** Ambiente di lavoro local-first con team di
+> agenti, workflow, plugin/skill, provider multipli e più chiavi API, accessibile
+> da desktop e Android attraverso un unico backend.
+
+**Stato: Fase 1–3 — discovery, architettura e prima anteprima UI.** Il backend
+`myagentd`, il guscio Tauri e l'app Android non sono ancora implementati. La
+dashboard è un'anteprima React reale con **dati dimostrativi dichiarati**.
+
+![Anteprima della dashboard mYagent](docs/screenshots/01-dashboard-preview.png)
+
+*Dashboard desktop, tema scuro/viola, 1600×900. I dati sono di esempio: nessun
+agente o provider è realmente connesso in questa build.*
+
+## Perché mYagent
+
+Non un altro chatbot. Un ambiente che combina, sotto policy e budget:
+
+- **Server locale persistente + client sottili**: desktop e Android usano lo
+  stesso workspace; le API key restano solo nel backend.
+- **Pool multi-provider e multi-chiave**: più chiavi per provider, priorità,
+  failover, budget, rate limit e `quota_group` consapevoli che le chiavi dello
+  stesso progetto condividono spesso i limiti.
+- **Autonomia graduata**: Manuale / Assistita / Autonoma decise da una policy
+  engine, non da un prompt; approvazioni legate all'hash dell'azione.
+- **Team di agenti governati**: coordinatore, task DAG, mailbox, contesti
+  separati, budget e ownership dei file.
+- **Workflow durevoli**: YAML versionato e testabile, con checkpoint, retry,
+  approvazioni e scheduler; editor visuale solo quando il motore è stabile.
+- **Estensibilità aperta**: MCP dual-era, Agent Skills, `AGENTS.md`, import di
+  skill/plugin Claude con report di compatibilità, manifest nativo con permessi
+  default-deny.
+
+## Documentazione
+
+| Area | Documento |
+|---|---|
+| Decisioni in una pagina | [Decision brief](docs/00-decision-brief.md) |
+| Requisiti funzionali e non funzionali | [Requisiti](docs/01-requirements.md) |
+| Architettura, provider, runtime, team, workflow, multipiattaforma | [Architettura](docs/02-architecture.md) |
+| Sicurezza, autonomia, segreti, prompt injection | [Sicurezza](docs/03-security.md) |
+| Design system, logo, token, schermate | [Design system](docs/04-design-system.md) |
+| Fasi, stime relative, milestone, rischi | [Roadmap](docs/05-roadmap.md) |
+| Primi task implementativi | [Backlog](docs/06-initial-tasks.md) |
+| Valutazione funzionalità aggiuntive | [Features](docs/features-evaluation.md) |
+| Contratto API e eventi SSE | [API contract](docs/api/contract.md) / [OpenAPI](docs/api/openapi.yaml) |
+| Design mobile Android | [Specifica Android](docs/design/android.md) |
+| Decisioni architetturali | [ADR](docs/adr/) |
+| Ricerca con fonti datate e analisi apicluster | [Ricerca](docs/research/README.md) |
+
+## Anteprima UI
+
+Requisiti: Node.js 22+, pnpm, un browser Chromium/Firefox.
+
+```bash
+pnpm install
+pnpm dev            # http://127.0.0.1:5173
+# oppure build di produzione:
+pnpm build
+pnpm preview        # http://127.0.0.1:4173
+```
+
+Test e verifica:
+
+```bash
+pnpm typecheck
+pnpm test
+pnpm build
+# con la preview attiva su 4173 e Chromium installato:
+CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot
+```
+
+La dashboard è in [`apps/desktop`](apps/desktop). Il logo è sostituibile da
+[`public/brand/`](apps/desktop/public/brand) e da
+[`src/config/brand.ts`](apps/desktop/src/config/brand.ts). Il design system e
+l'inventario delle schermate sono in
+[`docs/04-design-system.md`](docs/04-design-system.md).
+
+La fixture demo è isolata in
+[`apps/desktop/src/preview/dashboard.ts`](apps/desktop/src/preview/dashboard.ts).
+Nessun pulsante che richieda un backend finge di funzionare: le azioni non
+collegate sono disabilitate o mostrano un avviso esplicito. La modalità demo è
+dichiarata nella topbar, nel riquadro runtime e nel composer.
+
+## Struttura del repository
+
+```text
+.
+├── apps/
+│   └── desktop/          # anteprima React/Vite; guscio Tauri in Fase 4
+├── docs/                 # ricerca, requisiti, architettura, ADR, API, design
+├── packages/             # (previsto) codice condiviso
+├── services/             # (previsto) myagentd
+├── apicluster/           # checkout di riferimento locale, NON versionato in questo repo
+├── package.json          # workspace pnpm
+└── pnpm-workspace.yaml
+```
+
+`apicluster` è un progetto separato, con il proprio repository e licenza MIT: è
+stato analizzato come riferimento per il pool di chiavi e la gestione errori. Non
+è una dipendenza di mYagent e non è incluso nella storia Git di questo
+repository; l'analisi e le raccomandazioni di riuso sono in
+[`docs/research/apicluster-analysis.md`](docs/research/apicluster-analysis.md).
+
+## Cosa è reale e cosa no
+
+| Elemento | Stato |
+|---|---|
+| Ricerca, requisiti, architettura, sicurezza, API, roadmap, ADR | Documenti prodotti e revisionabili |
+| Logo provvisorio, design token, componenti React | Implementati |
+| Dashboard desktop compilata e screenshot reale | Implementati (demo) |
+| Test frontend, typecheck, build | Eseguiti |
+| `myagentd`, Tauri, Android, provider reali | **Non implementati** |
+| CI/CD multi-piattaforma, firme, SBOM | Struttura iniziale; da completare |
+| Release installabile | Non ancora |
+
+## Licenza
+
+Codice nuovo: [Apache License 2.0](LICENSE). Vedi [NOTICE](NOTICE) per copyright,
+marchi e parti di terze parti. Il progetto non concede l'uso del nome o del logo
+provvisorio come marchio.
+
+## Sicurezza
+
+Segnalazioni: vedi [SECURITY.md](SECURITY.md). Il modello di sicurezza tecnico è
+in [`docs/03-security.md`](docs/03-security.md). Non includere segreti in issue,
+screenshot, log o pull request.

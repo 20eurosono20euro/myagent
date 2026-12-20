@@ -1,0 +1,51 @@
+# Documentazione mYagent
+
+**Data di riferimento:** 20 dicembre 2026 · **Stato:** Fasi 1–3 (documenti e
+anteprima UI). Il runtime non è implementato.
+
+## Percorso di lettura consigliato
+
+1. [Decision brief](00-decision-brief.md) — visione, decisioni, cosa è reale.
+2. [Requisiti](01-requirements.md) — requisiti numerati e criteri MVP.
+3. [Architettura](02-architecture.md) — componenti, dati, provider, runtime, team,
+   workflow, multipiattaforma.
+4. [Sicurezza](03-security.md) — minacce, controlli, autonomia, segreti.
+5. [Design system](04-design-system.md) — identità, token, componenti, schermate.
+6. [Roadmap](05-roadmap.md) e [backlog](06-initial-tasks.md) — fasi, stime, task.
+7. [Features](features-evaluation.md) — funzionalità extra valutate.
+8. [Contratto API](api/contract.md) e [OpenAPI](api/openapi.yaml) — superficie
+   REST/SSE.
+9. [ADR](adr/) — decisioni architetturali con alternative e conseguenze.
+10. [Ricerca](research/README.md) — fonti datate e analisi competitiva.
+
+## Mappa dei file
+
+| File | Stato | Contenuto |
+|---|---|---|
+| `00-decision-brief.md` | completo | Sintesi decisionale e stato |
+| `01-requirements.md` | completo | Requisiti funzionali/non funzionali |
+| `02-architecture.md` | completo | Architettura di sistema |
+| `03-security.md` | completo | Threat model e controlli |
+| `04-design-system.md` | completo | Brand, token, UI, accessibilità |
+| `05-roadmap.md` | completo | Fasi, stime relative, rischi |
+| `06-initial-tasks.md` | completo | Task iniziali e DoD |
+| `features-evaluation.md` | completo | Valutazione funzionalità |
+| `api/contract.md` | bozza da congelare | Contratto REST/SSE |
+| `api/openapi.yaml` | bozza | Schema OpenAPI 3.1 |
+| `adr/0001…0013` | accettati | Decisioni di Fase 1–2 |
+| `research/*` | completo | Ricerca con fonti al 2026-12-20 |
+| `design/android.md` | specifica | UX mobile e schermate |
+| `screenshots/*` | evidencia | Screenshot reali dell'anteprima |
+| `../apps/desktop/` | implementato | Dashboard demo React |
+| `../docs/03-security.md` | — | Modello tecnico (non è la security policy) |
+
+## Convenzioni
+
+- Le fonti esterne sono citate con URL e data; "non verificato" è usato
+  esplicitamente.
+- Le decisioni che cambiano l'architettura vivono in un ADR.
+- Una funzionalità non implementata è marcata come pianificata; nessun risultato è
+  simulato.
+- Le stime sono relative e indicative, non impegni.
+- Le modifiche all'API aggiornano contratto, OpenAPI e client generati nella
+  stessa variazione.

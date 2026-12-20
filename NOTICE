@@ -1,0 +1,67 @@
+mYagent
+Copyright 2026 mYagent contributors
+
+mYagent è un progetto open source distribuito con licenza Apache License 2.0.
+Il testo completo della licenza è nel file LICENSE. Questo NOTICE raccoglie gli
+avvisi di copyright, marchi e terze parti che devono accompagnare le
+distribuzioni del progetto.
+
+## Marchi
+
+La licenza Apache-2.0 non concede alcun diritto di usare marchi, nomi
+commerciali, loghi o marchi di servizio. Nomi, loghi e marchi associati a
+mYagent o a terze parti restano dei rispettivi titolari. È consentito citare il
+nome mYagent per descrivere l'origine del software e riprodurre il contenuto di
+questo NOTICE, come previsto dalla licenza; ogni altro uso richiede
+autorizzazione.
+
+## Third-party notices
+
+### apicluster
+
+- **Progetto:** apicluster
+- **Licenza:** MIT License
+- **Copyright:** Copyright (c) 2026 neokov
+- **Uso in mYagent:** apicluster è un repository locale separato, usato
+  esclusivamente come riferimento di analisi e progettazione. Alla data del
+  20 dicembre 2026 nessun codice sorgente, test o configurazione di apicluster
+  è stato copiato, adattato o incorporato nel codice di mYagent. L'analisi di
+  riferimento è documentata in `docs/research/apicluster-analysis.md`.
+- **Porzioni derivate future:** se in futuro porzioni di apicluster saranno
+  estratte, adattate o incorporate in mYagent, manterranno l'avviso di
+  copyright e il testo MIT riportati di seguito, insieme all'indicazione dei
+  file originali e della revisione usata. Il nuovo codice mYagent resta sotto
+  Apache-2.0.
+
+Il testo seguente si applica esclusivamente ad apicluster e alle eventuali
+porzioni derivate da apicluster. Non si applica al nuovo codice mYagent, che è
+soggetto ad Apache-2.0.
+
+MIT License
+
+Copyright (c) 2026 neokov
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## Altre dipendenze di terze parti
+
+Le dipendenze di terze parti usate da mYagent restano soggette alle proprie
+licenze. L'inventario completo (SBOM) e gli eventuali avvisi richiesti saranno
+aggiunti prima della release; le licenze devono essere compatibili con
+Apache-2.0 secondo la policy dell'ADR-0011.

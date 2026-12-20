@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+dist/
+build/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage/
+htmlcov/
+
+# Local secrets and runtime data
+.env
+.env.*
+!.env.example
+apikeys.txt
+**/apikeys.txt
+data/
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.db
+
+# Local reference checkout: separate repository, not part of mYagent history
+/apicluster/
+
+# Local design source provided by the user
+Untitled 1.odt
+
+# Editors / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Local secrets files
+*.pem
+*.key
+!**/public/**/*.key
