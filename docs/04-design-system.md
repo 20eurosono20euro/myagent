@@ -147,19 +147,19 @@ Sorgente: [`apps/desktop/src/styles/tokens.css`](../apps/desktop/src/styles/toke
 | `Button` | primary, ghost, small; hover, active, disabled, focus visibile; label orientata al verbo |
 | `IconButton` | 34px, aria-label obbligatoria, tooltip |
 | `Panel` | header con eyebrow + titolo + meta/azione; contenuto; stato vuoto/errore |
-| `MetricCard` | label, valore, trend, hint, micrografico testuale etichettato |
+| `MetricCard` | label, valore, trend, hint, micrografico testuale etichettato (non usato nella home; per la futura schermata Usage) |
 | `StatusChip` | active/waiting/queued; sempre testo + colore; dot animato solo se attivo |
 | `Progress` | ruolo `progressbar`, valore accessibile; animazione solo su cambi |
 | `Avatar`/`AvatarStack` | iniziali, tint, bordo; stack con indicatore agenti |
-| `RunRow` | riga selezionabile, orb di stato, titolo, contesto, progresso, agenti, tempo, costo |
-| `TeamOrbit` | nodi agente con linea, stato leggibile, legenda, budget; titolo accessibile |
-| `WorkflowSteps` | timeline con stato done/active/queued; icone e testo |
-| `ProviderPool` | monogramma, nome, note, pallini chiave healthy/cooldown; footer di sicurezza |
+| `RunRow` | titolo, stato testuale, contesto, barra sottile, tempo e costo; niente orb o avatar nella home |
+| `TeamOrbit` | nodi agente con linea, stato leggibile, legenda, budget; riservato alla futura schermata Agenti & team |
+| `WorkflowSteps` | timeline con stato done/active/queued; icone e testo; riservato alla futura schermata Workflow |
+| `ProviderPool` | monogramma, nome, note, pallini chiave healthy/cooldown; riservato alla futura schermata Provider |
 | `ApprovalCard` | comando esatto, rischio, scadenza, azioni; decisione locale nell'anteprima |
 | `CommandPalette` | ricerca, gruppi, frecce, Invio, Esc; ogni comando indica se è disponibile/pianificato |
 | `NewTaskDrawer` | obiettivo, autonomia, contesto demo, nota che l'invio non è collegato; submit disabilitato senza testo |
 | `Toast` | aria-live, messaggi onesti, auto-dismiss |
-| `PreviewPill` / `RuntimeMini` | dichiarano sempre la modalità demo |
+| `RuntimeLine` | riga di stato demo in fondo alla sidebar (sostituisce il riquadro RuntimeMini) |
 
 ### 4.3 Stati e comportamento
 
@@ -227,7 +227,7 @@ identità.
 
 | # | Schermata | Contenuto | Stato |
 |---|---|---|---|
-| 1 | **Panoramica** | Metriche, run, team orbit, workflow, approvazioni, provider pool, runtime | **Anteprima implementata** (demo) |
+| 1 | **Panoramica** | Saluto con data, attività in corso, richieste da approvare, nota demo | **Anteprima implementata** (demo) |
 | 2 | **Conversazione** | **cronologia, thread, tool call espandibili, composer con slash, selettore modello, inspector con piano/budget/contesto/permessi, stop/riprendi** | **Anteprima implementata** (demo) |
 | 3 | Provider | elenco provider, adapter, endpoint, strategia, quota group, test | Da realizzare |
 | 4 | Chiavi provider | più chiavi, priorità/peso, stato, cooldown, budget, rotazione, mascheratura | Da realizzare |
