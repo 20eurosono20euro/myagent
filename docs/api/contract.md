@@ -80,7 +80,7 @@ della porta admin.
   `pairing_rate_limited`, `pairing_pending`, `pairing_not_confirmed`,
   `reauth_token_invalid`,
   `approval_expired`, `approval_hash_mismatch`, `input_required`,
-  `run_not_waiting_input`, `artifact_too_large`, `plan_version_conflict`,
+  `run_not_waiting_input`, `input_expired`, `artifact_too_large`, `plan_version_conflict`,
   `invalid_state`, `restore_failed`, `checkpoint_conflict`,
   `checkpoint_unavailable`,
   `credential_disabled`, `credential_quota_exhausted`, `provider_error`,
@@ -288,7 +288,7 @@ Regole:
 | `GET /api/v1/runs/{run_id}` | Stato, piano, budget, costi, contatori, step summary, errore/azione consigliata. |
 | `POST /api/v1/runs/{run_id}/pause` | Pausa cooperativa; `409` se già in stato non pausabile. |
 | `POST /api/v1/runs/{run_id}/resume` | Riprende dal checkpoint; richiede che la condizione di pausa sia superseded. |
-| `POST /api/v1/runs/{run_id}/input` | Risponde a una domanda mentre il run è `waiting_input`: `{input_id, text}`; `409 run_not_waiting_input` se non applicabile. |
+| `POST /api/v1/runs/{run_id}/input` | Risponde a una domanda mentre il run è `waiting_input`: `{input_id, text}`; `202` con il run; `409 run_not_waiting_input` se stato/ID non corrispondono, `409 input_expired` se il TTL è scaduto; `Idempotency-Key` opzionale. |
 | `PATCH /api/v1/runs/{run_id}/plan` | Modifica il piano in `planning`/`paused` con `If-Match` su `plan_version`; non consentito durante l'esecuzione di un'azione; incrementa la versione e produce audit/evento. |
 | `POST /api/v1/runs/{run_id}/plan/approve` | Approva il piano in `paused` con `pause_reason=plan_review`: body `{plan_version, note?}`; versione errata → `409 plan_version_conflict`; stato errato → `409 invalid_state`; riprende il run. Non sostituisce le approvazioni dei tool. |
 | `GET /api/v1/runs/{run_id}/checkpoints` | Checkpoint del workspace del run (solo metadati): iniziale e dopo i tool che modificano file; `404` se il run non esiste. |
@@ -426,6 +426,29 @@ eventi. Cancellazione/pausa del parent ferma il figlio al boundary successivo
 (la chiamata LLM in volo può completare). Non ci sono background/parallelo,
 override modello, ripresa del figlio o R2+ in questa fetta.
 
+### 7.1.5 Chiarimenti: tool `ask` e `waiting_input`
+
+Un run agent può chiedere un chiarimento bloccante con il tool `ask`
+(`R0`, args `{question, options?}`; domanda 1–2000 caratteri, opzioni 1–10).
+Il run passa a `waiting_input` senza `pause_reason`; `Run.pending_input` espone
+`InputRequest {input_id, step_id, prompt, created_at, expires_at}` e il
+checkpoint conserva la call. Lo step `wait` è `running`.
+
+`POST /runs/{run_id}/input` con `{input_id, text}` (testo 1–8000) risponde
+`202` e rimette il run in coda; `409 run_not_waiting_input` se stato/ID non
+corrispondono, `409 input_expired` se il TTL (`ask_ttl_seconds`, default 600) è
+scaduto (il run resta `waiting_input`: va annullato/rilanciato). `/resume` su
+`waiting_input` risponde `409 input_required`; `/pause` è rifiutato; `/cancel`
+annulla. Una sola richiesta pendente per run; le opzioni sono suggerimenti, la
+risposta resta testo libero. Il tool è escluso da chat e subagenti; i subagenti
+non possono rispondere a domande.
+
+Eventi `input.requested {run_id, input_id, step_id, prompt, created_at, expires_at}`
+e `input.provided {run_id, input_id, step_id, answered_at, answered_by}`; nessun
+testo della risposta in eventi/audit/log. La risposta entra nel contesto del
+modello come tool result (`provenance=untrusted`) e vale come input utente, non
+come permesso.
+
 ### 7.2 Eventi SSE
 
 **Endpoint unico:** `GET /api/v1/events` con `Authorization` e filtri
@@ -466,6 +489,8 @@ text/event-stream`.
 | `checkpoint.restored` | `{checkpoint_id, run_id, restored_count, deleted_count, skipped_count, overwritten_count}` |
 | `subagent.started` | `{parent_run_id, child_run_id, profile}`; envelope `run_id` = parent |
 | `subagent.finished` | `{parent_run_id, child_run_id, profile, status, iterations, tool_calls}`; envelope `run_id` = parent |
+| `input.requested` | `{run_id, input_id, step_id, prompt, created_at, expires_at}` |
+| `input.provided` | `{run_id, input_id, step_id, answered_at, answered_by}`; nessun testo della risposta |
 | `run.completed` | `{status, summary, artifacts, usage}` |
 | `run.error` | `{code, message, retryable, trace_id}` |
 | `workflow.node.started` / `workflow.node.finished` | `{node_id, status}`; il workflow run è `run_id` dell'evento |

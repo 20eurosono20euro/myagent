@@ -240,6 +240,8 @@ x-event-data:
   checkpoint.restored: '#/components/schemas/CheckpointRestoredEventData'
   subagent.started: '#/components/schemas/SubagentStartedEventData'
   subagent.finished: '#/components/schemas/SubagentFinishedEventData'
+  input.requested: '#/components/schemas/InputRequestedEventData'
+  input.provided: '#/components/schemas/InputProvidedEventData'
   message.delta: '#/components/schemas/MessageDeltaEventData'
   reasoning.delta: '#/components/schemas/MessageDeltaEventData'
   tool_call.start: '#/components/schemas/ToolCallStartEventData'
@@ -1918,8 +1920,9 @@ paths:
         il run e' in `waiting_input`; il run torna in esecuzione e gli
         aggiornamenti arrivano via SSE `run.status`. Se il run non e'
         `waiting_input` o `input_id` non corrisponde: 409
-        `run_not_waiting_input`. Non duplica side effect. Idempotency-Key
-        opzionale (estensione proposta) per retry di rete. `input_id` e' quello
+        `run_not_waiting_input`; se il TTL della richiesta e' scaduto: 409
+        `input_expired` (il run resta `waiting_input`). Non duplica side effect.
+        Idempotency-Key opzionale per retry di rete; `input_id` e' quello
         esposto in `Run.pending_input.input_id` (o in messaggio/evento).
       parameters:
         - $ref: '#/components/parameters/RunId'
@@ -1947,8 +1950,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
-        '429':
-          $ref: '#/components/responses/RateLimited'
         default:
           $ref: '#/components/responses/UnexpectedError'
   /runs/{run_id}/plan:
@@ -6456,6 +6457,7 @@ components:
             - approval_hash_mismatch
             - input_required
             - run_not_waiting_input
+            - input_expired
             - artifact_too_large
             - plan_version_conflict
             - invalid_state
@@ -9223,9 +9225,13 @@ components:
       properties:
         input_id:
           type: string
+          minLength: 1
+          maxLength: 80
           description: ID della richiesta di chiarimento (InputRequest.input_id / Run.pending_input.input_id).
         text:
           type: string
+          minLength: 1
+          maxLength: 8000
           description: Testo della risposta dell'utente.
     TraceNode:
       type: object
@@ -9359,6 +9365,8 @@ components:
             - checkpoint.restored
             - subagent.started
             - subagent.finished
+            - input.requested
+            - input.provided
             - message.delta
             - reasoning.delta
             - artifact.created
@@ -9873,6 +9881,43 @@ components:
         tool_calls:
           type: integer
           minimum: 0
+    InputRequestedEventData:
+      type: object
+      description: Payload di `input.requested` (run in attesa di chiarimento).
+      required: [run_id, input_id, step_id, prompt, created_at, expires_at]
+      properties:
+        run_id:
+          type: string
+        input_id:
+          type: string
+        step_id:
+          type: string
+        prompt:
+          type: string
+          description: Domanda posta all'utente, redatta; nessun segreto.
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+    InputProvidedEventData:
+      type: object
+      description: Payload di `input.provided`; nessun testo della risposta.
+      required: [run_id, input_id, step_id, answered_at, answered_by]
+      properties:
+        run_id:
+          type: string
+        input_id:
+          type: string
+        step_id:
+          type: string
+        answered_at:
+          type: string
+          format: date-time
+        answered_by:
+          type: string
+          description: ID del dispositivo/attore che ha risposto.
     StreamTicket:
       type: object
       description: Ticket monouso per aprire lo stream SSE via EventSource (query `ticket`).

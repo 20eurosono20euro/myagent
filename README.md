@@ -13,7 +13,7 @@ use sono capacità/client collegati all'harness, non il prodotto.
 funzionante (settings, SQLite/Alembic, vault, auth/pairing, provider adapter,
 tool registry, policy, approvazioni, runtime agentico minimale, conversazioni,
 SSE, usage, Auto Prompting v2 con loop annidati, Plan Review, checkpoint/rewind
-del workspace e subagenti read-only) con test automatici. Il verifier è
+del workspace, subagenti read-only e chiarimenti `ask`) con test automatici. Il verifier è
 `model_self_review` (stessa famiglia del modello, non indipendente), i task del
 piano sono sequenziali, Plan Review non include ancora l'esplorazione read-only,
 il rewind non annulla shell/rete/DB e i subagenti v1 sono sincroni/read-only.
@@ -167,7 +167,7 @@ repository; l'analisi e le raccomandazioni di riuso sono in
 | Logo provvisorio, design token, componenti React | Implementati |
 | Dashboard, Usage e Conversazione compilate con screenshot reali | Implementati (demo) |
 | Test frontend, typecheck, build | Eseguiti (13 test Vitest nella UI) |
-| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, pool multi-chiave, tool/policy/approvazioni, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only; 218 test |
+| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, pool multi-chiave, tool/policy/approvazioni, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input; 221 test |
 | Tauri, Android, packaging, release installabile | **Non implementati** |
 | CI/CD multi-piattaforma, firme, SBOM | Struttura iniziale; da completare |
 | Collegamento UI ↔ backend reale | **Non ancora**: le schermate usano fixture demo |

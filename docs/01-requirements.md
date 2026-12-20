@@ -136,6 +136,7 @@ prodotto.
 | AGENT-14 | Replan con feedback del verifier entro budget | S | 5 | Il feedback guida il piano successivo; `plan_version` incrementa; a fine round il run non dichiara "verified" senza evidenza; nessun loop oltre i limiti |
 | AGENT-15 | Plan Review (Plan & Act): il piano viene approvato prima di eseguire | S | 5 | `plan_review=true` richiede `auto_prompt=true`; run in `paused`/`plan_review` prima di task/tool; piano modificabile con `If-Match`; approvazione legata a `plan_version`; le approvazioni dei tool restano distinte |
 | AGENT-16 | Subagenti con contesto isolato | S | 7 | Run figlio con `parent_run_id`, permessi sottoinsieme del padre, budget e limite di profondità; report sintetico al padre; nessun accesso implicito al contesto; niente auto-approvazione ereditata |
+| AGENT-17 | Chiarimenti bloccanti con tool `ask` e stato `waiting_input` | S | 5 | Domanda circoscritta, `pending_input` con TTL, risposta via `POST /runs/{id}/input` (202), nessun timeout automatico, annullamento esplicito; nessun testo della risposta in eventi/audit/log |
 
 ### 2.6 Strumenti (`TOOL`)
 
