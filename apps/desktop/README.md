@@ -4,7 +4,7 @@ Questa cartella contiene l'**anteprima reale** di Panoramica, Impostazioni > Usa
 e Conversazione:
 
 - React 19 + TypeScript + Vite.
-- Design token viola/scuro in [`src/styles/tokens.css`](src/styles/tokens.css).
+- Design token caldi/scuri (Newsreader + Inter) in [`src/styles/tokens.css`](src/styles/tokens.css).
 - Componenti riutilizzabili in [`src/components`](src/components).
 - Fixture dichiaratamente dimostrative in [`src/preview/dashboard.ts`](src/preview/dashboard.ts),
   [`src/preview/usage.ts`](src/preview/usage.ts) e

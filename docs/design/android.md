@@ -46,13 +46,13 @@ Grandi aree viola sature vietate; il viola pieno è per CTA, focus e stati attiv
 
 | Stile | Font | Peso | Dimensione/riga | Uso |
 |---|---|---|---|---|
-| Display / Headline | Sora | 600 | 30/36, 24/30 sp | Home, titolo schermata, stato vuoto |
-| Title large / medium | Sora | 600 | 20/26, 16/22 sp | Sezioni, header card/sheet |
+| Display / Headline | Newsreader | 500 | 30/36, 24/30 sp | Home, titolo schermata, stato vuoto |
+| Title large / medium | Newsreader | 500 | 20/26, 16/22 sp | Sezioni, header card/sheet |
 | Body large / medium | Sans di sistema | 400 | 16/24, 14/20 sp | Messaggi chat / testo UI |
 | Label large | Sans di sistema | 600 | 14/20 sp | Bottoni, tab, chip |
 | Monospace | JetBrains Mono | 400/500 | 13/18 sp | Comandi, hash, ID, percorsi, costi |
 
-Sora e JetBrains Mono sono inclusi nell'APK (OFL); il testo corrente usa il font di sistema come da design system §7.3, non Inter. Minimo operativo 12 sp; nessun maiuscolo salvo etichette brevi; tracking negativo solo ≥24 sp; cifre tabulari per costi e contatori; dimensioni in `sp` e altezze flessibili (testo che va a capo, mai clipping).
+Newsreader e JetBrains Mono sono inclusi nell'APK (OFL); il testo corrente usa il font di sistema come da design system §7.3, non Inter. Minimo operativo 12 sp; nessun maiuscolo salvo etichette brevi; tracking negativo solo ≥24 sp; cifre tabulari per costi e contatori; dimensioni in `sp` e altezze flessibili (testo che va a capo, mai clipping).
 
 ### 2.3 Forma, spazio, movimento
 

@@ -1,4 +1,4 @@
-import { Check, Clock3, ShieldAlert, ShieldCheck, Terminal, X } from "lucide-react";
+import { Check, Clock3, ShieldCheck, Terminal, X } from "lucide-react";
 import type { ApprovalPreview } from "../preview/dashboard";
 
 export type ApprovalDecision = "pending" | "approved" | "rejected";
@@ -13,33 +13,24 @@ export function ApprovalsCard({ approval, decision, onDecision }: ApprovalsCardP
   return (
     <section className="panel approvals-panel" aria-labelledby="approvals-title">
       <header className="panel__head">
-        <div>
-          <span className="panel__eyebrow">Sicurezza</span>
-          <h2 id="approvals-title">Approvazioni</h2>
-        </div>
+        <h2 id="approvals-title">Da approvare</h2>
         {decision === "pending" ? (
-          <span className="count-badge" aria-label="1 richiesta in attesa">
-            1 in attesa
-          </span>
+          <span className="panel__meta">1 richiesta</span>
         ) : (
-          <span className="soft-badge">
-            <Check size={11} strokeWidth={2.2} aria-hidden="true" /> gestita
-          </span>
+          <span className="panel__meta">gestita</span>
         )}
       </header>
 
       {decision === "pending" ? (
         <div className="approval">
           <div className="approval__owner">
-            <span className="avatar avatar--sm avatar--violet" aria-hidden="true">
+            <span className="avatar avatar--sm" aria-hidden="true">
               D
             </span>
             <div>
               <strong>{approval.agent}</strong>
-              <span>Richiede il tuo consenso</span>
+              <span>chiede il permesso</span>
             </div>
-            <span className="soft-badge">demo</span>
-            <ShieldAlert size={16} strokeWidth={1.7} aria-hidden="true" />
           </div>
 
           <span className="approval__action">{approval.action}</span>
@@ -97,7 +88,7 @@ export function ApprovalsCard({ approval, decision, onDecision }: ApprovalsCardP
 
       <footer className="approval-policy">
         <ShieldCheck size={13} strokeWidth={1.8} aria-hidden="true" />
-        <span>Policy attiva: conferma per comandi shell e scritture fuori progetto.</span>
+        <span>Le azioni sensibili richiedono sempre una conferma esplicita.</span>
       </footer>
     </section>
   );

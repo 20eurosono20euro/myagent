@@ -7,7 +7,7 @@ describe("mYagent dashboard preview", () => {
     render(<App />);
 
     expect(
-      screen.getByRole("heading", { name: "Centro di orchestrazione" }),
+      screen.getByRole("heading", { name: "Bentornato." }),
     ).toBeTruthy();
     expect(screen.getAllByText(/dati demo/i).length).toBeGreaterThan(0);
     expect(
@@ -18,7 +18,8 @@ describe("mYagent dashboard preview", () => {
   it("explains that planned screens are not implemented yet", () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /Agenti & team/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Cerca o esegui un comando" }));
+    fireEvent.click(screen.getByRole("option", { name: /Agenti & team/ }));
 
     expect(
       screen.getByText(/pianificata per una fase successiva/i),

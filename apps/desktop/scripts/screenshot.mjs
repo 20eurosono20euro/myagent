@@ -55,7 +55,7 @@ const output = explicitOutput
         : "docs/screenshots/01-dashboard-preview.png",
     );
 const viewport = isSettings
-  ? { width: 1600, height: 1120 }
+  ? { width: 1600, height: 1200 }
   : isConversation
     ? { width: 1600, height: 1000 }
     : { width: 1600, height: 900 };

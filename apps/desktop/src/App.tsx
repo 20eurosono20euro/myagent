@@ -1,31 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Plus, Sparkles } from "lucide-react";
+import { Plus } from "lucide-react";
 import { ActiveRuns } from "./components/ActiveRuns";
 import type { ApprovalDecision } from "./components/ApprovalsCard";
 import { ApprovalsCard } from "./components/ApprovalsCard";
 import { CommandPalette } from "./components/CommandPalette";
 import type { PaletteCommand } from "./components/CommandPalette";
 import { ConversationView } from "./components/ConversationView";
-import { MetricsRow } from "./components/MetricsRow";
 import { NewTaskDrawer } from "./components/NewTaskDrawer";
 import type { AutonomyLevel, NewTaskDraft } from "./components/NewTaskDrawer";
-import { ProviderPool } from "./components/ProviderPool";
 import { SettingsView } from "./components/SettingsView";
 import { Sidebar } from "./components/Sidebar";
-import { TeamOrbit } from "./components/TeamOrbit";
 import { Toast } from "./components/Toast";
 import type { ToastMessage } from "./components/Toast";
 import { Topbar } from "./components/Topbar";
-import { WorkflowCard } from "./components/WorkflowCard";
 import { navItems, type NavItem } from "./config/navigation";
 import {
-  agents,
   approval,
-  metrics,
-  providers,
   runs,
   runtime,
-  workflow,
 } from "./preview/dashboard";
 
 type ViewId = "dashboard" | "conversations" | "settings";
@@ -85,7 +77,7 @@ export function App() {
         ? "mYagent · Impostazioni"
         : activeView === "conversations"
           ? "mYagent · Conversazione"
-        : "mYagent · Centro di orchestrazione";
+        : "mYagent · Panoramica";
   }, [activeView]);
 
   useEffect(() => {
@@ -179,7 +171,15 @@ export function App() {
     );
   }
 
-  const activeAgents = agents.filter((agent) => agent.state === "active").length;
+  const todayLabel = useMemo(
+    () =>
+      new Intl.DateTimeFormat("it-IT", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+      }).format(new Date()),
+    [],
+  );
   const overlayOpen = paletteOpen || drawerOpen;
   const dismissToast = useCallback(() => setToast(null), []);
 
@@ -210,54 +210,37 @@ export function App() {
           <main className="workspace" id="main-content">
             {activeView === "dashboard" ? (
               <>
-                <header className="page-head">
-                  <div className="page-head__copy">
-                    <span className="page-head__eyebrow">
-                      <span className="eyebrow-spark" aria-hidden="true">
-                        <Sparkles size={13} strokeWidth={1.8} />
-                      </span>
-                      Centro operativo
-                    </span>
-                    <h1>Centro di orchestrazione</h1>
-                    <p>Progetti, agenti e workflow in un unico spazio operativo.</p>
+                <header className="home-head">
+                  <div className="home-head__copy">
+                    <span className="home-date">{todayLabel}</span>
+                    <h1>Bentornato.</h1>
+                    <p>Ecco dove eravamo rimasti.</p>
                   </div>
-                  <div className="page-head__actions">
-                    <span className="workforce-note">
-                      <span className="status-dot status-dot--mint" aria-hidden="true" />
-                      {activeAgents} agenti al lavoro
-                    </span>
-                    <button
-                      type="button"
-                      className="button button--primary"
-                      onClick={() => {
-                        setDrawerFeedback(null);
-                        setDrawerOpen(true);
-                      }}
-                    >
-                      <Plus size={16} strokeWidth={2.1} aria-hidden="true" />
-                      Nuova attività
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    className="button button--primary"
+                    onClick={() => {
+                      setDrawerFeedback(null);
+                      setDrawerOpen(true);
+                    }}
+                  >
+                    <Plus size={16} strokeWidth={2.1} aria-hidden="true" />
+                    Nuova attività
+                  </button>
                 </header>
 
-                <MetricsRow metrics={metrics} />
-
-                <div className="content-grid">
+                <div className="home-grid">
                   <ActiveRuns runs={runs} />
                   <ApprovalsCard
                     approval={approval}
                     decision={approvalDecision}
                     onDecision={handleApprovalDecision}
                   />
-                  <TeamOrbit agents={agents} />
-                  <WorkflowCard
-                    name={workflow.name}
-                    meta={workflow.meta}
-                    progress={workflow.progress}
-                    steps={workflow.steps}
-                  />
-                  <ProviderPool providers={providers} />
                 </div>
+
+                <p className="home-demo">
+                  Dati demo · questa è un’anteprima locale, nessun server è collegato.
+                </p>
               </>
             ) : activeView === "settings" ? (
               <SettingsView onPlanned={handleSettingsPlanned} />

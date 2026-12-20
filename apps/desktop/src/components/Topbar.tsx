@@ -1,5 +1,4 @@
-import { Plus, Radio, Search } from "lucide-react";
-import { brand } from "../config/brand";
+import { Plus, Search } from "lucide-react";
 
 interface TopbarProps {
   onOpenPalette: () => void;
@@ -26,16 +25,9 @@ export function Topbar({ onOpenPalette, onNewTask, currentPage }: TopbarProps) {
           aria-label="Cerca o esegui un comando"
         >
           <Search size={15} strokeWidth={1.8} aria-hidden="true" />
-          <span className="command-trigger__label">Cerca o esegui un comando</span>
+          <span className="command-trigger__label">Cerca</span>
           <kbd className="command-trigger__kbd">Ctrl K</kbd>
         </button>
-
-        <span className="preview-pill" title="Questa build mostra solo dati dimostrativi">
-          <Radio size={13} strokeWidth={2} aria-hidden="true" />
-          {brand.previewLabel}
-          <span className="preview-pill__dot" aria-hidden="true" />
-          dati demo
-        </span>
 
         <button
           type="button"

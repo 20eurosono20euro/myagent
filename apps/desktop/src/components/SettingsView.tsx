@@ -34,15 +34,8 @@ export function SettingsView({ onPlanned }: SettingsViewProps) {
     <div className="settings-view">
       <header className="page-head">
         <div className="page-head__copy">
-          <span className="page-head__eyebrow">Impostazioni</span>
           <h1>Impostazioni</h1>
-          <p>Preferenze, autonomia degli agenti e controllo dei consumi del workspace.</p>
-        </div>
-        <div className="page-head__actions">
-          <span className="settings-preview-note">
-            <span className="status-dot status-dot--amber" aria-hidden="true" />
-            Altre sezioni in arrivo
-          </span>
+          <p>Preferenze, autonomia degli agenti e consumi del workspace.</p>
         </div>
       </header>
 

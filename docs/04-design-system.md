@@ -8,22 +8,26 @@
 
 ## 1. Personalità
 
-mYagent non deve sembrare un chatbot con un tema scuro. Deve sembrare una
-**console di orchestrazione**: un luogo dove il lavoro di più agenti è visibile,
-le priorità sono chiare e l'utente mantiene il controllo.
+mYagent non deve sembrare un chatbot con un tema scuro, né una dashboard da
+startup. Deve sembrare un **posto di lavoro tranquillo**: una scrivania dove si
+capisce subito cosa è in corso, cosa aspetta una risposta e da dove riprendere.
 
-Parole chiave: *precisa, calma, profonda, operativa, luminosa solo dove serve*.
+Parole chiave: *calma, umana, concreta, sobria*.
 
-- **Fondo quasi nero violaceo**, non grigio neutro.
-- **Viola dominante** in accenti e superfici, mai un'arcobaleno di gradienti.
-- **Mint** per lo stato vivo e operativo, **ambra** per attenzione/approvazione,
-  **rosa** per errore/distruttivo. Il colore non è mai l'unico segnale.
-- **Tipografia tecnica ma leggibile**: Sora per titoli e numeri, Inter per il
-  testo, JetBrains Mono per comandi, ID e costi.
-- **Dettagli orbitali**: linee sottili, nodi, anelli. Un motivo riconoscibile,
-  non un tema.
-- **Densità controllata**: una dashboard operativa può essere densa, ma ogni
-  schermata deve avere una gerarchia evidente e un solo prossimo passo.
+- **Fondo carbone caldo**, non nero-blu né viola fluorescente.
+- **Un solo accento lilla spento**, usato per stati selezionati e focus; il
+  primario è crema. Il colore non è mai l'unico segnale.
+- **Titoli editoriale in Newsreader**, testi in Inter, codice in JetBrains Mono.
+  Nessun titolo in maiuscolo con tracking; i titoli sono frasi, non etichette.
+- **Niente gradienti, glow, griglie decorative, vetro o bagliori orbitali.**
+  Un bordo sottile e una superficie piatta fanno quasi tutto.
+- **Meno componenti in scena**: la Panoramica è una home con saluto, attività in
+  corso e richieste da approvare. Team, workflow e provider hanno le proprie
+  schermate future, non devono riempire la home.
+- **Microcopy in italiano naturale**: "Bentornato.", "Ecco dove eravamo
+  rimasti.", "Da approvare", non "Centro operativo" o "workforce".
+- **Densità controllata**: una sola azione primaria per schermata e un solo
+  prossimo passo evidente. Il resto può aspettare.
 
 ## 2. Logo e identità sostituibile
 
@@ -32,7 +36,7 @@ Parole chiave: *precisa, calma, profonda, operativa, luminosa solo dove serve*.
   di un brand esistente, adatto a icona 16–512 px.
 - Asset: [`../apps/desktop/public/brand/mark.svg`](../apps/desktop/public/brand/mark.svg)
   e favicon [`favicon.svg`](../apps/desktop/public/brand/favicon.svg).
-- Wordmark: `mYagent` in Sora 600, letter-spacing negativo. La `Y` maiuscola
+- Wordmark: `mYagent` in Newsreader 500, letter-spacing negativo. La `Y` maiuscola
   aiuta la lettura e resta riconoscibile in piccolo.
 - **Sostituibilità**: il percorso del logo, il nome, la tagline e la versione
   vivono in [`apps/desktop/src/config/brand.ts`](../apps/desktop/src/config/brand.ts).
@@ -51,28 +55,27 @@ Sorgente: [`apps/desktop/src/styles/tokens.css`](../apps/desktop/src/styles/toke
 
 | Token | Valore | Uso |
 |---|---|---|
-| `--bg` | `#07050e` | Fondo applicazione |
-| `--bg-deep` | `#050309` | Bordo/fondo massimo |
-| `--panel-top` / `--panel-bottom` | `rgba(20,14,36,.9)` → `rgba(11,8,22,.94)` | Superfici pannelli |
-| `--text` | `#f5f2ff` | Testo primario |
-| `--text-2` | `#c1b9d7` | Testo secondario |
-| `--muted` | `#8a80a2` | Metadati; contrasto 5,3:1 sul pannello |
-| `--faint` | `#877ea1` | Testo terziario; contrasto minimo 4,93:1 sul pannello (AA) |
-| `--violet-500` | `#8b5cf6` | Accento principale |
-| `--violet-600` | `#7c3aed` | Pressione/gradiente primario |
-| `--violet-300` | `#c4b5fd` | Accento luminoso, focus, link |
-| `--mint` | `#7df0c4` | Attivo/operativo |
-| `--amber` | `#f5c77e` | Attenzione/in attesa |
-| `--blue` | `#93c5fd` | Dato/grafico |
-| `--rose` | `#fb8fa3` | Errore/distruttivo |
-| `--border` | `rgba(196,181,253,.10)` | Bordi normali |
-| `--border-strong` | `rgba(196,181,253,.20)` | Hover/focus di contenitore |
+| `--bg` | `#15120f` | Fondo applicazione |
+| `--bg-deep` | `#100e0c` | Fondo sidebar e blocchi codice |
+| `--surface` | `#1b1713` | Pannelli e card |
+| `--text` | `#f2eadf` | Testo primario |
+| `--text-2` | `#cec2b0` | Testo secondario |
+| `--muted` | `#9a8e7d` | Metadati |
+| `--faint` | `#8c8170` | Testo terziario; contrasto AA sul pannello |
+| `--violet-300` / `--violet-400` | `#c9b7d5` / `#b29bc3` | Accento spento, focus, stati attivi |
+| `--mint` | `#a4bd9b` | Attivo/operativo |
+| `--amber` | `#d4b07a` | Attenzione/in attesa |
+| `--blue` | `#9eb3bf` | Dato/grafico |
+| `--rose` | `#c7a0a2` | Errore/distruttivo |
+| `--border` | `rgba(243,235,222,.10)` | Bordi normali |
+| `--border-strong` | `rgba(243,235,222,.19)` | Hover/focus di contenitore |
 
 **Regole**
 
-- Il viola pieno è riservato a primario, focus e stati attivi. Grandi aree viola
-  sature sono vietate: il fondo usa gradienti radiali a bassa opacità.
-- I gradienti sono brevi, diagonali e a due stop; nessun arcobaleno.
+- L'accento lilla è riservato a focus, link e stato attivo; il primario usa un
+  crema caldo. Grandi aree sature sono vietate.
+- **Nessun gradiente decorativo o glow.** Il fondo è piatto; eventuali
+  gradienti sono solo nei grafici dei dati e devono essere leggibili.
 - Successo/attenzione/errore non sono mai comunicati solo dal colore: icone,
   testo o forma.
 - Contrasto minimo: testo normale 4,5:1; testo grande 3:1; UI 3:1. `--faint` è
@@ -83,35 +86,33 @@ Sorgente: [`apps/desktop/src/styles/tokens.css`](../apps/desktop/src/styles/toke
 
 | Ruolo | Font | Pesi | Note |
 |---|---|---|---|
-| Display/titoli/numeri | Sora Variable | 600 | Titoli con letter-spacing −0,03/−0,045em |
-| Testo/UI | Inter Variable | 400/500/600 | Base 13px; micro-metadati ≥9,5px |
+| Display/titoli | Newsreader Variable | 500 | Titoli con letter-spacing −0,02/−0,035em; H1 42–58px |
+| Testo/UI | Inter Variable | 400/500/600 | Base 14px; metadati ≥11px; testi operativi ≥12px |
 | Codice/ID/costi | JetBrains Mono Variable | 400/500/700 | Comandi, percorsi, badge numerici |
 
-- Scala usata nell'anteprima: 8,5–9,5px per etichette decorative; 10–11,5px per
-  metadati; 12–13px per testi; 14,5–15px per titoli pannello; 26–32px per numeri
-  e H1. Dopo la revisione, i testi operativi non scendono sotto 10px;
-  monogrammi, iniziali e la stringa di versione possono essere 9–9,5px.
+- Scala usata nell'anteprima: 10–11px per etichette e metadati; 12–14px per
+  testi; 19–27px per titoli pannello; 36–58px per H1. I testi operativi non
+  scendono sotto 10px; nella Panoramica non ci sono testi sotto 10px.
 - Font con licenza SIL OFL, inclusi nel bundle; nessun caricamento da CDN a
   runtime (privacy e offline).
-- Non usare mai text-transform uppercase su testi lunghi: solo etichette brevi.
+- Non usare `text-transform: uppercase` come stile di default; le etichette
+  sono in minuscolo, con peso e colore a dare gerarchia.
 
 ### 3.3 Spaziatura, forma, profondità
 
-- Base 4px: 4/8/12/16/20/24/28/32. Padding pannelli 14–16px desktop, 12px
-  sidebar; gap griglia 14–16px.
-- Radii: 8px controlli piccoli, 10px bottoni/input, 12–13px card interne, 16–18px
-  pannelli, 999px pillole/avatar.
-- Bordi: 1px con alpha basso; l'ombra è secondaria al bordo.
-- Profondità: pannello `0 18px 50px rgba(0,0,0,.22)` + highlight interno; popover
-  `0 28px 80px rgba(0,0,0,.6)`. Niente ombre nere pesanti.
-- Texture: griglia 64px con mask radiale e opacità ~2,6%, solo sullo sfondo.
+- Base 4px: 4/8/12/16/20/24/28/32. Padding pannelli 22–26px sulla Panoramica,
+  14–16px nelle schermate dense; gap griglia 20px sulla home.
+- Radii: 6px controlli piccoli, 8px bottoni/input, 10px card interne, 14–16px
+  pannelli; pillole solo per avatar e badge minimi.
+- Bordi: 1px con alpha basso. **Nessuna ombra sui pannelli**, nessun blur.
+  Solo i popover hanno un'ombra perché devono staccarsi dal piano.
+- **Nessuna texture**: niente griglia di sfondo.
 
 ### 3.4 Movimento
 
-- Durate 140–260ms, easing `cubic-bezier(.22,1,.36,1)`.
-- Solo feedback: hover, apertura drawer, toast, pulsazione di stato. Niente
-  animazioni decorative infinite oltre al pulse degli agenti attivi e allo spin
-  del workflow.
+- Durate 120–220ms, easing `cubic-bezier(.22,1,.36,1)`.
+- Solo feedback: hover, apertura drawer, toast. Niente pulsazioni o orbite
+  decorative; lo spinner compare solo per un'operazione in corso.
 - `prefers-reduced-motion: reduce` azzera animazioni e transizioni.
 - Lo stato non dipende dall'animazione: quando è ferma, resta leggibile.
 
@@ -126,16 +127,16 @@ Sorgente: [`apps/desktop/src/styles/tokens.css`](../apps/desktop/src/styles/toke
 
 ### 4.1 Shell desktop
 
-- **Sidebar 264px** (238px a 1340px, rail 76px a 980px, nascosta <760px):
-  brand, workspace, gruppi *Opera / Estendi / Sistema*, stato runtime in basso.
-  La sidebar non è un menu di marketing: è il controllo del workspace.
-- **Topbar 60px**: breadcrumb, trigger comandi (`Ctrl K`), badge anteprima,
-  azione rapida nuova attività. Sticky, con blur leggero.
-- **Area principale**: intestazione (eyebrow, H1, sottotitolo, una CTA primaria),
-  riga metriche, griglia 12 colonne.
-- La griglia dell'anteprima:
-  - riga 1: Attività 8 colonne, Approvazioni 4 colonne;
-  - riga 2: Team, Workflow, Provider pool 4 colonne ciascuno.
+- **Sidebar 224px** (rail 76px a 980px, nascosta <760px): brand, solo le sezioni
+  disponibili (*Panoramica, Conversazioni, Impostazioni*) e una riga di stato
+  runtime in basso. Niente workspace-card, niente voci pianificate nel menu:
+  restano nel command palette (`Ctrl K`), dove non fanno rumore.
+- **Topbar 56px**: breadcrumb, ricerca (`Cerca`, `Ctrl K`) e pulsante nuova
+  attività. Nessun badge promozionale, nessun blur.
+- **Area principale**: intestazione con data e H1 serif, una CTA primaria, poi
+  il contenuto. La home ha due pannelli: *In corso* e *Da approvare*.
+- Team, workflow, provider, metriche e orbite non stanno nella home: hanno
+  schermate dedicate nel backlog. Una cosa per schermata.
 - Tutte le schermate future usano la stessa shell; nessuna "pagina speciale" che
   rompe il modello.
 
@@ -192,8 +193,7 @@ Sorgente: [`apps/desktop/src/styles/tokens.css`](../apps/desktop/src/styles/toke
 
 - Target: **WCAG 2.2 AA** per i flussi principali.
 - Contrasto: corpo ≥4,5:1; testi grandi ≥3:1; UI ≥3:1. I token sono stati
-  calcolati; `--faint` è stato portato a `#877ea1` (≥4,93:1 sulle superfici dei
-  pannelli).
+  calcolati; `--faint` è `#8c8170` (≥4,66:1 sul pannello `--surface`).
 - Semantica: `<aside aria-label>`, `<nav>`, `<main>`, `<section aria-labelledby>`,
   `role="dialog"` con `aria-modal`, `role="status"` per il runtime, `aria-live`
   per i toast, `role="progressbar"` con valori.
@@ -273,8 +273,8 @@ identità.
 - Notifiche: completamento, errore, richiesta di approvazione; deep link alla
   schermata corretta. Le notifiche non espongono comandi o contenuti sensibili
   per default.
-- Chroma viola/scuro coerente ma Material 3: superfici più piatte, tipografia
-  system + Sora per titoli, target 48dp.
+- Chroma caldo/scuro coerente ma Material 3: superfici più piatte, tipografia
+  system + Newsreader per titoli, target 48dp.
 
 ### 7.4 Usage dentro Impostazioni (implementata come anteprima)
 
@@ -301,7 +301,7 @@ identità.
   2 colonne; la tabella scorre orizzontalmente nel proprio contenitore; nessun
   overflow orizzontale del documento da 320 a 1600px.
 - **Screenshot**: [`docs/screenshots/02-settings-usage-preview.png`](screenshots/02-settings-usage-preview.png)
-  (1600×1120, dati demo).
+  (1600×1200, dati demo).
 
 ### 7.5 Conversazione (implementata come anteprima)
 
@@ -341,9 +341,9 @@ identità.
   aperte in Chromium reale; gli screenshot sono PNG dell'app in esecuzione, non
   mockup.
 - Verifiche eseguite: typecheck, **13 test Vitest**, build, screenshot,
-  assenza di overflow orizzontale da 320 a 1600px, nessun overlap dei nodi del
-  team, nessun clipping dei testi, altezza documento = viewport per le tre
-  schermate (900 dashboard, 1120 Usage, 1000 Conversazione); ispezione DOM con
+  assenza di overflow orizzontale da 320 a 1600px, audit della Panoramica con
+  **0 gradienti** e **0 testi sotto i 10px**, altezza documento = viewport per
+  le tre schermate (900 dashboard, 1200 Usage, 1000 Conversazione); ispezione DOM con
   Playwright di focus trap, `inert`, ripristino del focus, palette (combobox,
   `aria-activedescendant`, scroll della voce attiva), toast persistente,
   filtro periodo 7g/30g/90g e interazioni Conversazione (cambio thread,
