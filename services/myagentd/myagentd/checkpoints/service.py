@@ -128,6 +128,66 @@ class WorkspaceCheckpointService:
         )
 
     # =====================================================================
+    # Evidenze reali per il verifier (diff file tra snapshot iniziale e ultimo)
+    # =====================================================================
+    def file_changes(self, session: Session, run_id: str) -> list[dict[str, Any]]:
+        """File creati/modificati/eliminati nel run (initial completo vs ultimo completo)."""
+
+        if not self.enabled:
+            return []
+        rows = list(
+            session.scalars(
+                select(WorkspaceCheckpoint)
+                .where(
+                    WorkspaceCheckpoint.run_id == run_id,
+                    WorkspaceCheckpoint.status == "complete",
+                )
+                .order_by(WorkspaceCheckpoint.ordinal.asc())
+            )
+        )
+        initial = next((row for row in rows if row.kind == "initial"), None)
+        if initial is None or not rows:
+            return []
+        latest = rows[-1]
+        if latest.id == initial.id:
+            return []
+        initial_files = {
+            str(item["path"]): item for item in self._files_of(initial) if isinstance(item.get("path"), str)
+        }
+        latest_files = {
+            str(item["path"]): item for item in self._files_of(latest) if isinstance(item.get("path"), str)
+        }
+        changes: list[dict[str, Any]] = []
+        for path in sorted(set(initial_files) | set(latest_files)):
+            before = initial_files.get(path)
+            after = latest_files.get(path)
+            if before is None and after is not None:
+                changes.append(
+                    {
+                        "path": path,
+                        "change": "added",
+                        "sha256": str(after.get("sha256") or ""),
+                        "size": int(after.get("size") or 0),
+                    }
+                )
+            elif after is None and before is not None:
+                changes.append({"path": path, "change": "deleted", "sha256": "", "size": 0})
+            elif (
+                before is not None
+                and after is not None
+                and str(before.get("sha256") or "") != str(after.get("sha256") or "")
+            ):
+                changes.append(
+                    {
+                        "path": path,
+                        "change": "modified",
+                        "sha256": str(after.get("sha256") or ""),
+                        "size": int(after.get("size") or 0),
+                    }
+                )
+        return changes
+
+    # =====================================================================
     # Cattura
     # =====================================================================
     def capture(

@@ -270,7 +270,7 @@ def test_ask_from_conversation_and_auto_prompt(tmp_path: Path) -> None:
             name="Fake ask chat",
             tool_plan=[
                 {"tool": "ask", "arguments": {"question": "Confermi di elencare i file?"}},
-                {"tool": "fs.list", "arguments": {"path": "."}},
+                {"tool": "fs.write", "arguments": {"path": "esito.txt", "content": "fatto\n"}},
             ],
             final_text="Fatto in chat.",
         )
@@ -313,7 +313,7 @@ def test_ask_from_conversation_and_auto_prompt(tmp_path: Path) -> None:
             verify_json=VERIFY_OK,
             tool_plan=[
                 {"tool": "ask", "arguments": {"question": "Cosa devo elencare?"}},
-                {"tool": "fs.list", "arguments": {"path": "."}},
+                {"tool": "fs.write", "arguments": {"path": "esito.txt", "content": "fatto\n"}},
             ],
             final_text="Elenco fatto.",
         )

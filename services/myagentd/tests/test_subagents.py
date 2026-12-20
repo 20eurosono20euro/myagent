@@ -627,7 +627,10 @@ def test_subagent_in_auto_prompt_and_validation(tmp_path: Path) -> None:
             name="Fake auto sub",
             plan_json=PLAN_1,
             verify_json=VERIFY_OK,
-            tool_plan=[{"tool": "subagent", "arguments": {"task": "Elenca i file", "profile": "researcher"}}],
+            tool_plan=[
+                {"tool": "subagent", "arguments": {"task": "Elenca i file", "profile": "researcher"}},
+                {"tool": "fs.write", "arguments": {"path": "esito.txt", "content": "fatto\n"}},
+            ],
             final_text="Task completato dal parent.",
             subagent_tool_plan=[{"tool": "fs.list", "arguments": {"path": "."}}],
             subagent_final_text="Figlio: elenco ottenuto.",
@@ -649,7 +652,7 @@ def test_subagent_in_auto_prompt_and_validation(tmp_path: Path) -> None:
         assert result_text.startswith("Piano demo\nEsiti dei task:")
         assert "t1 (Elenca i file) → done: Task completato dal parent." in result_text
         assert "Verifica (verified): tutto ok" in result_text
-        assert "Evidenze: 1/1" in result_text
+        assert "Evidenze: 2/2 passed (verifier: model_self_review; reali: 1/1)." in result_text
         child_id = _child_id(container, parent_id)
         child = operator.get(f"/api/v1/runs/{child_id}", headers=headers).json()
         assert child["kind"] == "subagent" and child["status"] == "completed"

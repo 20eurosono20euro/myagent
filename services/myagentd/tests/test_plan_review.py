@@ -140,7 +140,7 @@ def test_plan_review_pauses_before_any_task_then_approve_completes(tmp_path: Pat
         _provider(
             admin,
             headers,
-            tool_plan=[{"tool": "fs.list", "arguments": {"path": "."}}],
+            tool_plan=[{"tool": "fs.write", "arguments": {"path": "esito.txt", "content": "fatto\n"}}],
             final_text="Elenco fatto.",
             plan_json=PLAN_1,
             verify_json=VERIFY_OK,
@@ -266,7 +266,7 @@ def test_plan_review_patch_plan_then_approve_new_version(tmp_path: Path) -> None
         _provider(
             admin,
             headers,
-            tool_plan=[{"tool": "fs.list", "arguments": {"path": "."}}],
+            tool_plan=[{"tool": "fs.write", "arguments": {"path": "esito.txt", "content": "fatto\n"}}],
             final_text="Fatto.",
             plan_json=PLAN_1,
             verify_json=VERIFY_OK,
@@ -457,7 +457,7 @@ def test_plan_review_cancel_during_review(tmp_path: Path) -> None:
         _provider(
             admin,
             headers,
-            tool_plan=[{"tool": "fs.list", "arguments": {"path": "."}}],
+            tool_plan=[{"tool": "fs.write", "arguments": {"path": "esito.txt", "content": "fatto\n"}}],
             final_text="Fatto.",
             plan_json=PLAN_1,
             verify_json=VERIFY_OK,
@@ -492,7 +492,7 @@ def test_plan_review_round2_replan_automatic_no_new_pause(tmp_path: Path) -> Non
         _provider(
             admin,
             headers,
-            tool_plan=[{"tool": "fs.list", "arguments": {"path": "."}}],
+            tool_plan=[{"tool": "fs.write", "arguments": {"path": "esito.txt", "content": "fatto\n"}}],
             final_text="Fatto.",
             plan_json=PLAN_1,
             replan_json=PLAN_2,
@@ -540,7 +540,7 @@ def test_plan_review_validation_and_message_agent(tmp_path: Path) -> None:
         _provider(
             admin,
             headers,
-            tool_plan=[{"tool": "fs.list", "arguments": {"path": "."}}],
+            tool_plan=[{"tool": "fs.write", "arguments": {"path": "esito.txt", "content": "fatto\n"}}],
             final_text="Fatto.",
             plan_json=PLAN_1,
             verify_json=VERIFY_OK,

@@ -296,7 +296,7 @@ def test_auto_prompt_plan_task_tool_final_verify_verified(tmp_path: Path) -> Non
         _provider(
             admin,
             headers,
-            tool_plan=[{"tool": "fs.list", "arguments": {"path": "."}}],
+            tool_plan=[{"tool": "fs.write", "arguments": {"path": "esito.txt", "content": "fatto\n"}}],
             final_text="Task completato: elenco ottenuto.",
             plan_json=PLAN_1,
             verify_json=VERIFY_OK,
@@ -324,9 +324,21 @@ def test_auto_prompt_plan_task_tool_final_verify_verified(tmp_path: Path) -> Non
         assert verification["verifier"] == "model_self_review"
         assert verification["round"] == 1
         assert verification["summary"] == "tutto ok"
-        assert verification["evidence"] == [
-            {"kind": "reviewer", "summary": "README letto davvero", "passed": True}
-        ]
+        # Evidenze reali (file dal checkpoint del workspace) + reviewer del modello
+        assert len(verification["evidence"]) == 2
+        real = verification["evidence"][0]
+        assert real["kind"] == "file"
+        assert real["reference"] == "esito.txt"
+        assert real["passed"] is True
+        assert real["artifact_id"] is None
+        assert real["summary"].startswith("File added: esito.txt")
+        assert verification["evidence"][1] == {
+            "kind": "reviewer",
+            "summary": "README letto davvero",
+            "passed": True,
+            "reference": None,
+            "artifact_id": None,
+        }
         assert verification["checked_at"].endswith("Z")
         # Contatori
         counters = run["counters"]
@@ -351,7 +363,7 @@ def test_auto_prompt_plan_task_tool_final_verify_verified(tmp_path: Path) -> Non
         assert result_text.startswith("Piano demo")
         assert "t1 (Elenca i file) → done: Task completato: elenco ottenuto." in result_text
         assert "Verifica (verified): tutto ok" in result_text
-        assert "Evidenze: 1/1" in result_text
+        assert "Evidenze: 2/2 passed (verifier: model_self_review; reali: 1/1)." in result_text
         # Eventi del loop annidato
         events = _events(container, run_id)
         types = [event.type for event in events]
@@ -380,7 +392,7 @@ def test_auto_prompt_plan_task_tool_final_verify_verified(tmp_path: Path) -> Non
             {
                 "run_id": run_id,
                 "status": "verified",
-                "evidence_count": 1,
+                "evidence_count": 2,
                 "verifier": "model_self_review",
                 "round": 1,
             }
@@ -415,7 +427,7 @@ def test_replan_round2_verified(tmp_path: Path) -> None:
         _provider(
             admin,
             headers,
-            tool_plan=[{"tool": "fs.list", "arguments": {"path": "."}}],
+            tool_plan=[{"tool": "fs.write", "arguments": {"path": "esito.txt", "content": "fatto\n"}}],
             final_text="Task fatto.",
             plan_json=PLAN_1,
             replan_json=PLAN_2,
@@ -469,7 +481,7 @@ def test_max_loop_rounds_exhausted_not_verified(tmp_path: Path) -> None:
         _provider(
             admin,
             headers,
-            tool_plan=[{"tool": "fs.list", "arguments": {"path": "."}}],
+            tool_plan=[{"tool": "fs.write", "arguments": {"path": "esito.txt", "content": "fatto\n"}}],
             final_text="Fatto.",
             plan_json=PLAN_1,
             verify_json=VERIFY_FAIL,
@@ -555,7 +567,7 @@ def test_budget_max_iterations_with_verifier(tmp_path: Path) -> None:
         _provider(
             admin,
             headers,
-            tool_plan=[{"tool": "fs.list", "arguments": {"path": "."}}],
+            tool_plan=[{"tool": "fs.write", "arguments": {"path": "esito.txt", "content": "fatto\n"}}],
             final_text="Fatto.",
             plan_json=PLAN_1,
             verify_json=VERIFY_OK,

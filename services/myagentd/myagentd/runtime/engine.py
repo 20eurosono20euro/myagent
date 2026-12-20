@@ -75,6 +75,7 @@ from myagentd.providers.types import (
 )
 from myagentd.runtime.autoprompt import (
     PLAN_SYSTEM_PROMPT,
+    apply_evidence_rules,
     build_final_text,
     parse_plan,
     parse_verification,
@@ -2179,6 +2180,81 @@ class RunEngine:
             return "blocked"
 
     # =====================================================================
+    # Evidenze reali per il verifier (raccolte dall'harness, non dal modello)
+    # =====================================================================
+    def _collect_real_evidence(self, session: Session, run: Run) -> list[dict[str, Any]]:
+        """Evidenze oggettive del round/run: file modificati (checkpoint) e comandi shell del round.
+
+        - `file`: diff tra snapshot iniziale e ultimo checkpoint completo del run (solo
+          se i checkpoint del workspace sono abilitati e lo snapshot iniziale è completo);
+        - `command`: step `shell.exec` eseguiti nel round corrente (dopo l'ultimo step
+          plan/verify), con esito exit 0 / fallito; massimo 50 voci.
+        """
+
+        evidence: list[dict[str, Any]] = []
+        if self.checkpoints is not None and run.project_id is not None:
+            try:
+                changes = self.checkpoints.file_changes(session, run.id)
+            except Exception:
+                changes = []
+            for change in changes[:50]:
+                size = int(change.get("size") or 0)
+                sha = str(change.get("sha256") or "")
+                if change.get("change") == "deleted":
+                    summary = f"File eliminato: {change.get('path')}"
+                else:
+                    summary = (
+                        f"File {change.get('change')}: {change.get('path')} ({size} byte, sha256 {sha[:12]}…)"
+                    )
+                evidence.append(
+                    {
+                        "kind": "file",
+                        "summary": summary[:500],
+                        "passed": True,
+                        "reference": str(change.get("path") or ""),
+                        "artifact_id": None,
+                    }
+                )
+        steps = list(
+            session.scalars(select(RunStep).where(RunStep.run_id == run.id).order_by(RunStep.index.asc()))
+        )
+        boundary = -1
+        for step in steps:
+            if step.kind in ("plan", "verify"):
+                boundary = max(boundary, step.index)
+        commands: list[dict[str, Any]] = []
+        for step in steps:
+            if step.index <= boundary or step.kind != "tool":
+                continue
+            input_data = step.input if isinstance(step.input, dict) else {}
+            if input_data.get("tool") != "shell.exec":
+                continue
+            raw_arguments = input_data.get("arguments")
+            arguments: dict[str, Any] = raw_arguments if isinstance(raw_arguments, dict) else {}
+            argv_raw = arguments.get("argv")
+            command = (
+                " ".join(str(part) for part in argv_raw)[:200] if isinstance(argv_raw, list) else "shell.exec"
+            )
+            output = step.output if isinstance(step.output, dict) else {}
+            ok = bool(output.get("ok"))
+            if ok:
+                summary = f"Comando riuscito (exit 0): {command}"
+            else:
+                error = self.redactor.redact_text(str(output.get("error") or "uscita diversa da zero")[:160])
+                summary = f"Comando fallito: {command} — {error}"
+            commands.append(
+                {
+                    "kind": "command",
+                    "summary": summary[:500],
+                    "passed": ok,
+                    "reference": command,
+                    "artifact_id": None,
+                }
+            )
+        evidence.extend(commands[-50:])
+        return evidence
+
+    # =====================================================================
     # Auto Prompting v2: loop annidati round → task → tool
     # =====================================================================
     def _emit_round_finished(
@@ -2568,12 +2644,14 @@ class RunEngine:
                 round_no = int(checkpoint.get("round") or 1)
                 plan_dict = dict(checkpoint.get("plan") or {})
                 history = list(checkpoint.get("task_history") or [])
+                real_evidence = self._collect_real_evidence(session, run)
                 verify_messages = verifier_messages(
                     task_text=task_text,
                     plan=plan_dict,
                     task_history=history,
                     verification_criteria=list(plan_dict.get("verification_criteria") or []),
                     round_no=round_no,
+                    real_evidence=real_evidence,
                 )
                 verifier_error: str | None = None
                 try:
@@ -2587,15 +2665,11 @@ class RunEngine:
                         round_no=round_no,
                         limits=limits,
                     )
-                    verification = parse_verification(vtext, round_no=round_no)
-                    if checkpoint.get("plan_source") not in ("model", "manual"):
-                        # Piano fallback: non si dichiara mai "verified".
-                        if verification["status"] == "verified":
-                            verification["status"] = "unverified"
-                        verification["summary"] = (
-                            str(verification.get("summary") or "")
-                            + " — piano fallback: verifica non affidabile"
-                        ).strip()
+                    verification = apply_evidence_rules(
+                        parse_verification(vtext, round_no=round_no),
+                        real_evidence,
+                        plan_source=checkpoint.get("plan_source"),
+                    )
                 except _RunFailure as failure:
                     if failure.status == "budget_exhausted":
                         self._emit_round_finished(
@@ -2606,15 +2680,19 @@ class RunEngine:
                     if failure.code != "provider_error":
                         raise
                     verifier_error = failure.message
-                    verification = {
-                        "status": "unverified",
-                        "evidence": [],
-                        "verifier": "model_self_review",
-                        "checked_at": iso_z(utc_now()),
-                        "round": round_no,
-                        "summary": "Verifica non riuscita (errore del verifier).",
-                        "feedback": f"verifier error: {self.redactor.redact_text(failure.message)[:400]}",
-                    }
+                    verification = apply_evidence_rules(
+                        {
+                            "status": "unverified",
+                            "evidence": [],
+                            "verifier": "model_self_review",
+                            "checked_at": iso_z(utc_now()),
+                            "round": round_no,
+                            "summary": "Verifica non riuscita (errore del verifier).",
+                            "feedback": f"verifier error: {self.redactor.redact_text(failure.message)[:400]}",
+                        },
+                        real_evidence,
+                        plan_source=checkpoint.get("plan_source"),
+                    )
                 run.verification = copy.deepcopy(verification)
                 verified = verification["status"] == "verified"
                 outcome = "verified" if verified else ("error" if verifier_error else "needs_work")

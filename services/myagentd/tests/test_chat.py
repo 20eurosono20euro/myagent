@@ -660,7 +660,7 @@ def test_agent_message_auto_prompt_creates_plan_task_verify(tmp_path: Path) -> N
         _auto_provider(
             admin,
             headers,
-            tool_plan=[{"tool": "fs.list", "arguments": {"path": "."}}],
+            tool_plan=[{"tool": "fs.write", "arguments": {"path": "esito.txt", "content": "fatto\n"}}],
             final_text="Elenco fatto.",
             plan_json=PLAN_1,
             verify_json=VERIFY_OK,
@@ -794,7 +794,7 @@ def test_agent_message_auto_prompt_respects_max_loop_rounds(tmp_path: Path) -> N
         _auto_provider(
             admin,
             headers,
-            tool_plan=[{"tool": "fs.list", "arguments": {"path": "."}}],
+            tool_plan=[{"tool": "fs.write", "arguments": {"path": "esito.txt", "content": "fatto\n"}}],
             final_text="Fatto.",
             plan_json=PLAN_1,
             verify_json=[VERIFY_FAIL, VERIFY_OK],
@@ -820,7 +820,19 @@ def test_agent_message_auto_prompt_respects_max_loop_rounds(tmp_path: Path) -> N
         assert run_one["counters"]["replans"] == 0
         assert run_one["counters"]["tasks_completed"] == 1
         assert run_one["counters"]["iterations"] == 4
-        # Default (max_loop_rounds assente) → 2 round: round 1 needs_work, round 2 verified
+    # Default (max_loop_rounds assente) → 2 round: round 1 needs_work, round 2 verified.
+    # Env separato: il workspace parte pulito, quindi il file scritto nel task è
+    # un'evidenza reale (diff del checkpoint) per il verifier.
+    with _env(tmp_path / "default", **TIMING) as (container, admin, operator, headers, ws):
+        project = _make_project(operator, headers, ws)
+        _auto_provider(
+            admin,
+            headers,
+            tool_plan=[{"tool": "fs.write", "arguments": {"path": "esito.txt", "content": "fatto\n"}}],
+            final_text="Fatto.",
+            plan_json=PLAN_1,
+            verify_json=[VERIFY_FAIL, VERIFY_OK],
+        )
         conv_default = _conv(operator, headers, project_id=project["id"])
         accepted_default = _turn(
             operator,
@@ -839,9 +851,10 @@ def test_agent_message_auto_prompt_respects_max_loop_rounds(tmp_path: Path) -> N
         assert run_default["counters"]["loop_rounds"] == 2
         assert run_default["counters"]["replans"] == 1
         assert run_default["counters"]["tasks_completed"] == 2
+        evidence = run_default["verification"]["evidence"]
+        assert [item["kind"] for item in evidence] == ["file", "reviewer"]
+        assert evidence[0]["reference"] == "esito.txt" and evidence[0]["passed"] is True
         with container.db.session() as session:
-            run_row = session.get(
-                __import__("myagentd.db.models", fromlist=["Run"]).Run, accepted_default.json()["run_id"]
-            )
+            run_row = session.get(Run, accepted_default.json()["run_id"])
             assert run_row is not None and run_row.budget == {}
             assert run_row.input["auto_prompt"] is True

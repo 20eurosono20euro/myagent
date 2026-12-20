@@ -755,7 +755,7 @@ def test_streaming_limits_auto_prompt_standalone_and_subagent(tmp_path: Path) ->
             name="Fake auto no stream",
             plan_json=PLAN_1,
             verify_json=VERIFY_OK,
-            tool_plan=[{"tool": "fs.list", "arguments": {"path": "."}}],
+            tool_plan=[{"tool": "fs.write", "arguments": {"path": "esito.txt", "content": "fatto\n"}}],
             final_text="Fatto.",
             secret="sk-fake-auto-nostream",
         )

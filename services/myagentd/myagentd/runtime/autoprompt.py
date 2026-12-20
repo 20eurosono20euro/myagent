@@ -27,13 +27,14 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from myagentd.core.logging import iso_z, utc_now
 from myagentd.tools.registry import RiskClass
 
 MAX_PLAN_TASKS = 20
+REAL_EVIDENCE_KINDS = frozenset({"file", "command", "test", "lint", "schema"})
 PLAN_RISK_CLASSES = frozenset(member.value for member in RiskClass)
 MANUAL_TASK_STATUSES = ("pending", "running", "done", "blocked", "skipped", "failed")
 
@@ -47,9 +48,12 @@ VERIFIER_SYSTEM_PROMPT = (
     "valuti solo le evidenze riportate. Rispondi SOLO con un oggetto JSON valido, senza testo "
     'prima o dopo: {"status": "verified"|"failed", "summary": string, '
     '"evidence": [{"kind": "reviewer", "summary": string, "passed": true|false}], '
-    '"feedback": string|null}. Usa status=verified solo se ogni criterio di verifica è '
-    "soddisfatto da almeno un'evidenza passed=true; altrimenti status=failed con feedback "
-    "azionabile per il replan."
+    '"feedback": string|null}. Le voci in `real_evidence` sono l\'unica prova oggettiva: le '
+    "raccoglie l'harness (file modificati nei checkpoint del workspace e comandi shell eseguiti "
+    "nel round) e non puoi modificarle né aggiungerne di nuove; le tue evidenze devono avere "
+    "kind=reviewer. Usa status=verified solo se ogni criterio di verifica è soddisfatto, esiste "
+    "almeno un'evidenza reale passed=true e nessuna evidenza reale è failed; altrimenti "
+    "status=failed con feedback azionabile per il replan."
 )
 
 _PLAN_SHAPE = (
@@ -320,6 +324,12 @@ def task_prompt(
     return "\n".join(lines)
 
 
+def is_real_evidence(item: Mapping[str, Any]) -> bool:
+    """Evidenza "reale" = raccolta dall'harness (file/comandi/test/lint/schema), non dal modello."""
+
+    return str(item.get("kind") or "") in REAL_EVIDENCE_KINDS
+
+
 def verifier_messages(
     *,
     task_text: str,
@@ -327,10 +337,13 @@ def verifier_messages(
     task_history: list[Mapping[str, Any]],
     verification_criteria: list[str],
     round_no: int,
+    real_evidence: Sequence[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, str]]:
     raw_tasks = plan.get("tasks")
     tasks: list[Any] = raw_tasks if isinstance(raw_tasks, list) else []
+    real = [dict(item) for item in (real_evidence or []) if isinstance(item, Mapping)]
     payload = {
+        "real_evidence": real,
         "objective": task_text,
         "round": round_no,
         "plan_summary": plan.get("summary"),
@@ -364,7 +377,13 @@ def verifier_messages(
             "role": "user",
             "content": (
                 "Valuta se l'obiettivo e i criteri di verifica sono soddisfatti dalle evidenze dei task. "
-                "Non eseguire tool. Dati del round:\n" + json.dumps(payload, ensure_ascii=False, indent=2)
+                "Le voci in `real_evidence` sono l'unica prova oggettiva: le raccoglie l'harness "
+                "(file creati/modificati nei checkpoint del workspace, comandi shell eseguiti in questo "
+                "round con il loro esito) e non puoi modificarle né aggiungerne di nuove. Le tue "
+                "evidenze devono avere kind=reviewer. Usa status=verified solo se ogni criterio è "
+                "soddisfatto, esiste almeno un'evidenza reale passed=true e nessuna evidenza reale è "
+                "failed; altrimenti status=failed con feedback azionabile. Non eseguire tool. Dati del round:\n"
+                + json.dumps(payload, ensure_ascii=False, indent=2)
             ),
         },
     ]
@@ -397,9 +416,13 @@ def parse_verification(text: str, *, round_no: int) -> dict[str, Any]:
             continue
         evidence.append(
             {
-                "kind": str(item.get("kind") or "reviewer")[:40],
+                # Le evidenze del modello sono sempre etichettate `reviewer`: non possono
+                # spacciarsi per evidenze reali raccolte dall'harness.
+                "kind": "reviewer",
                 "summary": str(item.get("summary") or "")[:500],
                 "passed": passed,
+                "reference": None,
+                "artifact_id": None,
             }
         )
     any_passed = any(item["passed"] is True for item in evidence)
@@ -426,6 +449,60 @@ def parse_verification(text: str, *, round_no: int) -> dict[str, Any]:
     return result
 
 
+def apply_evidence_rules(
+    verification: Mapping[str, Any],
+    real_evidence: Sequence[Mapping[str, Any]],
+    *,
+    plan_source: str | None,
+) -> dict[str, Any]:
+    """Combina evidenze reali (harness) e reviewer e applica le regole deterministiche.
+
+    - evidenze reali failed (es. comando con exit != 0) → `failed` anche se il modello dice
+      `verified` (il verdetto del modello non prevale sui fatti);
+    - `verified` richiede: verdetto del verifier `verified` con almeno un'evidenza reviewer
+      passed=true, almeno un'evidenza reale passed=true e nessuna evidenza reale failed;
+    - piano fallback (`plan_source` non `model`/`manual`) → mai `verified`.
+    Le evidenze reali vengono messe per prime; il verifier resta `model_self_review`.
+    """
+
+    result: dict[str, Any] = dict(verification)
+    real = [dict(item) for item in real_evidence if isinstance(item, Mapping)]
+    reviewer_raw = result.get("evidence")
+    reviewer: list[dict[str, Any]] = [
+        dict(item)
+        for item in (reviewer_raw if isinstance(reviewer_raw, list) else [])
+        if isinstance(item, Mapping)
+    ]
+    result["evidence"] = [*real, *reviewer]
+    real_failed = [item for item in real if item.get("passed") is False]
+    real_passed = [item for item in real if item.get("passed") is True]
+    reviewer_passed = any(item.get("passed") is True for item in reviewer)
+    if real_failed:
+        result["status"] = "failed"
+        result["summary"] = ("Evidenza reale fallita: " + str(real_failed[0].get("summary") or ""))[:1000]
+        result["feedback"] = (
+            result.get("feedback") or "Correggere le evidenze reali fallite e rieseguire la verifica."
+        )
+    elif result.get("status") == "verified" and not (real_passed and reviewer_passed):
+        result["status"] = "unverified"
+        if not real_passed:
+            note = "nessuna evidenza reale passed=true (solo reviewer): non verificato"
+        else:
+            note = "nessuna evidenza reviewer passed=true: non verificato"
+        result["summary"] = (str(result.get("summary") or "") + " — " + note).strip()[:1000]
+    elif result.get("status") == "unverified" and not real_passed and not real_failed:
+        result["summary"] = (
+            str(result.get("summary") or "") + " — nessuna evidenza reale passed=true"
+        ).strip()[:1000]
+    if plan_source not in ("model", "manual"):
+        if result.get("status") == "verified":
+            result["status"] = "unverified"
+        result["summary"] = (
+            str(result.get("summary") or "") + " — piano fallback: verifica non affidabile"
+        ).strip()[:1000]
+    return result
+
+
 def build_final_text(
     plan: Mapping[str, Any], task_history: list[Mapping[str, Any]], verification: Mapping[str, Any]
 ) -> str:
@@ -448,9 +525,13 @@ def build_final_text(
     lines.append(f"Verifica ({status}): {ver_summary or 'nessun esito'}")
     evidence = verification.get("evidence") or []
     if evidence:
-        passed = sum(1 for item in evidence if isinstance(item, Mapping) and item.get("passed") is True)
+        items = [item for item in evidence if isinstance(item, Mapping)]
+        passed = sum(1 for item in items if item.get("passed") is True)
+        real = [item for item in items if is_real_evidence(item)]
+        real_passed = sum(1 for item in real if item.get("passed") is True)
         lines.append(
-            f"Evidenze: {passed}/{len(evidence)} passed (verifier: {verification.get('verifier') or 'model_self_review'})."
+            f"Evidenze: {passed}/{len(items)} passed (verifier: {verification.get('verifier') or 'model_self_review'}; "
+            f"reali: {real_passed}/{len(real)})."
         )
     feedback = verification.get("feedback")
     if isinstance(feedback, str) and feedback.strip() and status != "verified":
@@ -549,9 +630,12 @@ def validate_manual_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
 __all__ = [
     "MAX_PLAN_TASKS",
     "PLAN_SYSTEM_PROMPT",
+    "REAL_EVIDENCE_KINDS",
     "VERIFIER_SYSTEM_PROMPT",
+    "apply_evidence_rules",
     "build_final_text",
     "fallback_plan",
+    "is_real_evidence",
     "normalize_tasks",
     "parse_plan",
     "parse_verification",

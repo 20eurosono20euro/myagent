@@ -19,6 +19,15 @@
 > iniziale e prima di ogni task/tool; `POST /runs/{id}/plan/approve` e
 > `PATCH /runs/{id}/plan` (If-Match su `plan_version`) gestiscono revisione e
 > approvazione. I replan dei round successivi restano automatici.
+> **Verifier con evidenze reali fatto**: al verifier di Auto Prompting vengono
+> aggiunte evidenze raccolte dall'harness — `file` (diff tra snapshot iniziale
+> e ultimo checkpoint del workspace: aggiunto/modificato/eliminato), `command`
+> (`shell.exec` del round con esito exit 0/fallito) — più le evidenze
+> `reviewer` del modello (sempre etichettate reviewer). `verified` richiede
+> verdetto verified + almeno un'evidenza reale `passed=true` + almeno una
+> reviewer `passed=true` e nessuna reale fallita; un comando fallito
+> sovrascrive il verdetto del modello a `failed`; senza evidenze reali (es.
+> solo R0, checkpoint disabilitati) non si dichiara mai `verified`.
 > **Streaming token-per-token (CHAT-02 v1) fatto**: per conversazioni
 > `mode="chat"` e `mode="agent"` senza `auto_prompt`, le chiamate LLM usano
 > `adapter.stream()`; ogni delta di testo è un evento `message.delta`
@@ -125,6 +134,7 @@ Vedi [`myagentd/core/settings.py`](myagentd/core/settings.py) per l'elenco compl
 | Subagenti isolati read-only v1: tool `subagent` (R0, profili), run figlio `kind="subagent"` sincrono con `parent_run_id`, contesto separato, toolset R0, budget aggregato sul parent, eventi `subagent.started/finished`, `RunCounters.subagent_calls` | fatto | `runtime/subagents.py`, `runtime/engine.py`, `tools/registry.py`, `runtime/service.py` |
 | Ask user / waiting_input (A-12): tool `ask` (R0), `Run.pending_input` (migrazione `5dfc65f6b231`), stato `waiting_input`, `POST /runs/{id}/input`, eventi `input.requested/provided`, step `wait`, TTL `ask_ttl_seconds`, audit | fatto | `runtime/engine.py`, `runtime/service.py`, `api/routers/runs.py`, `tools/registry.py` |
 | Streaming token-per-token (CHAT-02 v1): `adapter.stream()` per chat e agent da conversazione senza auto_prompt; delta `message.delta` reali committati per evento; tool call da `done`; fallback `complete()` con tool call; failover solo pre-delta; cancel/pausa con parziale; usage una volta | fatto | `providers/adapters.py`, `runtime/engine.py` |
+| Verifier con evidenze reali: evidenze `file` (checkpoint diff), `command` (`shell.exec` del round), `reviewer`; regole deterministiche (`verified` richiede evidenza reale passed, comando fallito → failed); prompt arricchito; `file_changes` nei checkpoint | fatto | `runtime/autoprompt.py`, `runtime/engine.py`, `checkpoints/service.py` |
 | B-05: adapter canonici (`openai_chat`, `openai_responses`, `openai_compatible`, `anthropic_messages`, `gemini`, `ollama`, `lmstudio`, `fake`), error mapping, SSRF base; CRUD provider/credenziali (secret write-only nel vault, masked/fingerprint, ETag/If-Match, rotazione, kill switch); test/probe con consenso; catalogo modelli | fatto | `myagentd/providers/`, `api/routers/providers.py`, `core/netguard.py` |
 | B-13 audience: route admin solo sul listener admin (404 sull'operatore); `/status`, `/openapi.json` autenticati | fatto | `api/app.py`, `api/deps.py`, `api/routers/system.py` |
 | Rate limit auth/pairing in memoria + `Retry-After`/`X-RateLimit-*` | fatto (per-processo) | `auth/rate_limit.py` |
@@ -263,6 +273,68 @@ solo NON rinnova la freschezza. Sul listener operatore la rotta non esiste (404)
 - **Setting** `MYAGENTD_POOL_*`: `pool_lease_ttl_seconds`, `pool_max_attempts`,
   `pool_circuit_failures`, `pool_circuit_cooldown_seconds`,
   `pool_rate_limit_cooldown_seconds`, `pool_default_cooldown_seconds`.
+
+## Verifier con evidenze reali (Auto Prompting)
+
+Al verifier di Auto Prompting (`model_self_review`, chiamata LLM senza tool) il
+runtime aggiunge **evidenze reali** raccolte dall'harness, distinte da quelle
+dichiarate dal modello:
+
+- **`file`** — diff tra il checkpoint `initial` e l'ultimo checkpoint `complete`
+  del run (richiede checkpoint del workspace abilitati e `initial` completo):
+  file `added`/`modified`/`deleted`, `reference` = path relativo, `summary`
+  `File added: <path> (<n> byte, sha256 <12>…)` (o `File eliminato: …`),
+  `passed=true`, `artifact_id=null`. Le modifiche sono cumulative sul run (non
+  per round). Massimo 50 voci.
+- **`command`** — step `shell.exec` eseguiti nel **round corrente** (dopo
+  l'ultimo step `plan`/`verify`): `passed=true` se exit 0,
+  `reference` = argv unito (≤200, dall'input step già redatto),
+  `summary` `Comando riuscito (exit 0): …` oppure `Comando fallito: … — errore`.
+  Massimo 50 voci. Solo `shell.exec`: non c'è (ancora) classificazione
+  automatica `test`/`lint`/`schema`.
+- **`reviewer`** — evidenze prodotte dal modello: vengono **sempre** normalizzate
+  a `kind="reviewer"` (con `reference=null`, `artifact_id=null`), quindi il
+  modello non può fingersi un'evidenza `file`/`command`.
+
+`Run.verification.evidence` = evidenze reali (prima) + reviewer; `verifier`
+resta `model_self_review`; `evidence_count` dell'evento
+`verification.updated` conta tutte. Il prompt del verifier (system + user)
+riceve `real_evidence` e la regola "le evidenze reali sono l'unica prova
+oggettiva, non puoi modificarle; il tuo `verified` richiede almeno
+un'evidenza reale passed=true e nessuna failed".
+
+**Regole deterministiche** (`apply_evidence_rules`):
+1. se esiste un'evidenza reale `passed=false` (comando fallito) → `status =
+   failed` anche se il modello dice `verified`; `summary` `Evidenza reale
+   fallita: …`; `feedback` = feedback del modello o "Correggere le evidenze reali
+   fallite e rieseguire la verifica.";
+2. `verified` richiede: verdetto del verifier `verified`, ≥1 evidenza reviewer
+   `passed=true`, ≥1 evidenza reale `passed=true` e nessuna reale fallita;
+   altrimenti → `unverified` con nota `nessuna evidenza reale passed=true (solo
+   reviewer): non verificato` (o `nessuna evidenza reviewer passed=true`);
+3. verdetto `failed` del modello resta `failed`; parse fallito/evidenze vuote
+   restano `unverified` (regole già esistenti);
+4. piano fallback → mai `verified` (nota "piano fallback: verifica non
+   affidabile"); piano `manual` è valido;
+5. se il verifier fallisce (errore provider) le evidenze reali raccolte restano
+   attaccate e le regole si applicano comunque (es. comando fallito → failed).
+
+`build_final_text` riporta `Evidenze: p/t passed (verifier: model_self_review;
+reali: r/n).`; il verifier è sempre una self-review del modello (non una
+verifica indipendente).
+
+**Limiti**: le evidenze reali valgono solo per il verifier di Auto Prompting
+(per i run non-auto `verification` resta `unverified`); niente classificazione
+`test`/`lint`/`schema` dei comandi (tutti `command`); niente evidenze
+`artifact`/`source`; il verifier non esegue tool; con checkpoint disabilitati o
+`initial` non completo non ci sono evidenze `file` → `verified` impossibile
+(resta `unverified`, onesto); un run che fa solo tool R0 (nessuna modifica né
+comando) non può risultare `verified`. **Test**: `tests/test_verification_evidence.py`
+(6: R0-only → unverified vs fs.write → verified con evidenza file; checkpoint
+disabilitati senza evidenza file; comando exit 0 → verified e comando fallito
+che sovrascrive il `verified` del modello a `failed`; comando scoped per round e
+file cumulativi con replan; unità su `apply_evidence_rules`/`parse_verification`
+reviewer-forzato; prompt con `real_evidence` e `build_final_text`).
 
 ## Streaming token-per-token (CHAT-02 v1)
 
