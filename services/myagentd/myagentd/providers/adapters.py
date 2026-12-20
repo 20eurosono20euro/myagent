@@ -176,20 +176,31 @@ class ProviderAdapter:
         raise NotImplementedError
 
     def stream(self, call: AdapterCall, request: CompletionRequest) -> Iterator[StreamEvent]:
-        """Fallback non-streaming: un solo delta con il testo completo, poi `done`."""
+        """Fallback non-streaming: tutto il testo in un `text_delta`, tool call e usage in `done`.
+
+        Gli adapter senza streaming vero ereditano questo metodo: testo e tool call
+        restano completi (nessuna perdita) e il motore li tratta come stream.
+        """
 
         result = self.complete(call, request)
         if result.text:
             yield StreamEvent("text_delta", {"delta": result.text})
-        yield StreamEvent(
-            "done",
-            {
-                "model": result.model,
-                "finish_reason": result.finish_reason,
-                "usage": result.usage.to_dict(),
-                "cost_usd": str(result.cost_usd) if result.cost_usd is not None else None,
-            },
-        )
+        yield StreamEvent("done", _result_done_payload(result))
+
+
+def _result_done_payload(result: CompletionResult) -> dict[str, Any]:
+    """Payload canonico dell'evento `done` di uno stream (testo, tool call, usage, costo)."""
+
+    return {
+        "model": result.model,
+        "finish_reason": result.finish_reason,
+        "usage": result.usage.to_dict(),
+        "cost_usd": str(result.cost_usd) if result.cost_usd is not None else None,
+        "tool_calls": [
+            {"id": call.id, "name": call.name, "arguments": dict(call.arguments)}
+            for call in result.tool_calls
+        ],
+    }
 
 
 # =========================================================================
@@ -373,18 +384,65 @@ class FakeAdapter(ProviderAdapter):
         return self._result(call, request)
 
     def stream(self, call: AdapterCall, request: CompletionRequest) -> Iterator[StreamEvent]:
+        """Stream deterministico a chunk (testo, tool_call_start/delta/end, done).
+
+        Opzioni di test: `stream_chunk_size` (8), `stream_delay_seconds` (0),
+        `stream_error` + `stream_error_after_chunks` per simulare un errore a metà stream.
+        """
+
         result = self._result(call, request)
-        chunk_size = 8
+        chunk_size = max(1, int(call.options.get("stream_chunk_size") or 8))
+        delay = float(call.options.get("stream_delay_seconds") or 0.0)
+        error_spec = call.options.get("stream_error")
+        error_after = int(call.options.get("stream_error_after_chunks") or 1)
+        chunks = 0
         for index in range(0, len(result.text), chunk_size):
+            if error_spec and chunks >= error_after:
+                self._raise_stream_error(str(error_spec))
+            if delay > 0:
+                time.sleep(delay)
             yield StreamEvent("text_delta", {"delta": result.text[index : index + chunk_size]})
-        yield StreamEvent(
-            "done",
-            {
-                "model": result.model,
-                "finish_reason": result.finish_reason,
-                "usage": result.usage.to_dict(),
-                "cost_usd": str(result.cost_usd) if result.cost_usd is not None else None,
-            },
+            chunks += 1
+        if error_spec and chunks < error_after:
+            self._raise_stream_error(str(error_spec))
+        for position, tool_call in enumerate(result.tool_calls):
+            if delay > 0:
+                time.sleep(delay)
+            yield StreamEvent(
+                "tool_call_start",
+                {"index": position, "id": tool_call.id, "name": tool_call.name},
+            )
+            encoded = json.dumps(tool_call.arguments, ensure_ascii=False)
+            for offset in range(0, len(encoded), chunk_size):
+                yield StreamEvent(
+                    "tool_call_delta",
+                    {"index": position, "id": tool_call.id, "delta": encoded[offset : offset + chunk_size]},
+                )
+            yield StreamEvent(
+                "tool_call_end",
+                {
+                    "index": position,
+                    "id": tool_call.id,
+                    "name": tool_call.name,
+                    "arguments": dict(tool_call.arguments),
+                },
+            )
+        yield StreamEvent("done", _result_done_payload(result))
+
+    def _raise_stream_error(self, spec: str) -> None:
+        parts = spec.split(":")
+        try:
+            error_class = ErrorClass(parts[0])
+        except ValueError as exc:
+            raise ProviderError(
+                ErrorClass.UNKNOWN, f"classe di errore stream simulata sconosciuta: {parts[0]}"
+            ) from exc
+        retry_after = float(parts[1]) if len(parts) > 1 and parts[1] else None
+        raise ProviderError(
+            error_class,
+            f"errore simulato mid-stream: {error_class.value}",
+            retry_after_s=retry_after,
+            status_code=429 if error_class is ErrorClass.RATE_LIMIT else 500,
         )
 
     def estimate_cost(self, call: AdapterCall, request: CompletionRequest) -> Decimal | None:
@@ -542,11 +600,8 @@ class OpenAIChatAdapter(ProviderAdapter):
         )
 
     def stream(self, call: AdapterCall, request: CompletionRequest) -> Iterator[StreamEvent]:
-        if request.tools:
-            raise ProviderError(
-                ErrorClass.INVALID_REQUEST,
-                "streaming con tool non supportato in questa fase: usare complete",
-            )
+        """Streaming Chat Completions con tool calling (accumulo delta `tool_calls`)."""
+
         body: dict[str, Any] = {
             "model": request.model,
             "messages": _openai_messages(request.messages),
@@ -556,9 +611,25 @@ class OpenAIChatAdapter(ProviderAdapter):
             body["max_tokens"] = request.max_tokens
         if request.temperature is not None:
             body["temperature"] = request.temperature
+        if request.tools:
+            body["tools"] = [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": tool.name,
+                        "description": tool.description,
+                        "parameters": tool.parameters,
+                    },
+                }
+                for tool in request.tools
+            ]
+        if self.kind == "openai_chat":
+            # Solo per il provider OpenAI canonico: usage nell'ultimo chunk.
+            body["stream_options"] = {"include_usage": True}
         usage = Usage()
         finish_reason: str | None = None
         model = request.model
+        tool_acc: dict[int, dict[str, str]] = {}
         try:
             with (
                 self._client(call, self._auth_headers(call)) as client,
@@ -590,20 +661,61 @@ class OpenAIChatAdapter(ProviderAdapter):
                         if not isinstance(choice, dict):
                             continue
                         delta = choice.get("delta") or {}
-                        if isinstance(delta, dict) and delta.get("content"):
-                            yield StreamEvent("text_delta", {"delta": str(delta["content"])})
+                        if isinstance(delta, dict):
+                            content = delta.get("content")
+                            if content:
+                                yield StreamEvent("text_delta", {"delta": str(content)})
+                            raw_calls = delta.get("tool_calls")
+                            if isinstance(raw_calls, list):
+                                for item in raw_calls:
+                                    if not isinstance(item, dict):
+                                        continue
+                                    index = int(item.get("index") or 0)
+                                    entry = tool_acc.setdefault(
+                                        index, {"id": "", "name": "", "arguments": ""}
+                                    )
+                                    first = not entry["id"] and not entry["name"] and not entry["arguments"]
+                                    if item.get("id"):
+                                        entry["id"] = str(item["id"])
+                                    function = item.get("function") or {}
+                                    if isinstance(function, dict):
+                                        if function.get("name"):
+                                            entry["name"] += str(function["name"])
+                                        if function.get("arguments") is not None:
+                                            piece = str(function["arguments"])
+                                            entry["arguments"] += piece
+                                            if piece:
+                                                yield StreamEvent(
+                                                    "tool_call_delta",
+                                                    {
+                                                        "index": index,
+                                                        "id": entry["id"] or None,
+                                                        "delta": piece,
+                                                    },
+                                                )
+                                    if first:
+                                        yield StreamEvent(
+                                            "tool_call_start",
+                                            {
+                                                "index": index,
+                                                "id": entry["id"] or None,
+                                                "name": entry["name"],
+                                            },
+                                        )
                         if choice.get("finish_reason"):
                             finish_reason = str(choice["finish_reason"])
                     usage_raw = chunk.get("usage")
                     if isinstance(usage_raw, dict):
+                        details = usage_raw.get("prompt_tokens_details")
+                        cached = 0
+                        if isinstance(details, dict):
+                            cached = int(details.get("cached_tokens") or 0)
+                        if not cached:
+                            cached = int(usage_raw.get("prompt_cache_hit_tokens") or 0)
                         usage = Usage(
                             tokens_in=int(usage_raw.get("prompt_tokens") or 0),
                             tokens_out=int(usage_raw.get("completion_tokens") or 0),
-                            tokens_cache=int(
-                                usage_raw.get("prompt_tokens_details", {}).get("cached_tokens") or 0
-                            )
-                            if isinstance(usage_raw.get("prompt_tokens_details"), dict)
-                            else 0,
+                            tokens_cache=cached,
                         )
         except ProviderError:
             raise
@@ -611,9 +723,39 @@ class OpenAIChatAdapter(ProviderAdapter):
             raise ProviderError(ErrorClass.TIMEOUT, "timeout dello stream") from exc
         except httpx.HTTPError as exc:
             raise ProviderError(ErrorClass.NETWORK, f"errore di rete: {type(exc).__name__}") from exc
+        tool_calls: list[ToolCall] = []
+        for index in sorted(tool_acc):
+            entry = tool_acc[index]
+            raw_args = entry["arguments"]
+            try:
+                parsed_args = json.loads(raw_args) if raw_args.strip() else {}
+            except json.JSONDecodeError as exc:
+                raise ProviderError(ErrorClass.UNKNOWN, "argomenti tool non JSON") from exc
+            if not isinstance(parsed_args, dict):
+                parsed_args = {}
+            tool_call = ToolCall(id=entry["id"] or f"call_{index}", name=entry["name"], arguments=parsed_args)
+            tool_calls.append(tool_call)
+            yield StreamEvent(
+                "tool_call_end",
+                {
+                    "index": index,
+                    "id": tool_call.id,
+                    "name": tool_call.name,
+                    "arguments": parsed_args,
+                },
+            )
         yield StreamEvent(
             "done",
-            {"model": model, "finish_reason": finish_reason, "usage": usage.to_dict()},
+            {
+                "model": model,
+                "finish_reason": finish_reason,
+                "usage": usage.to_dict(),
+                "cost_usd": None,
+                "tool_calls": [
+                    {"id": tool_call.id, "name": tool_call.name, "arguments": dict(tool_call.arguments)}
+                    for tool_call in tool_calls
+                ],
+            },
         )
 
 

@@ -19,6 +19,16 @@
 > iniziale e prima di ogni task/tool; `POST /runs/{id}/plan/approve` e
 > `PATCH /runs/{id}/plan` (If-Match su `plan_version`) gestiscono revisione e
 > approvazione. I replan dei round successivi restano automatici.
+> **Streaming token-per-token (CHAT-02 v1) fatto**: per conversazioni
+> `mode="chat"` e `mode="agent"` senza `auto_prompt`, le chiamate LLM usano
+> `adapter.stream()`; ogni delta di testo è un evento `message.delta`
+> persistito e committato subito (visibile su `GET /events` durante il run) e il
+> placeholder assistente viene aggiornato incrementalmente; tool call
+> accumulati e eseguiti dopo la fine dello stream; fallback `complete()` per
+> adapter senza streaming vero (tool call preservate); failover solo prima del
+> primo delta; cancel/pausa fermano lo stream al boundary conservando il
+> parziale. Fuori perimetro: run standalone `/runs`, subagenti, plan/verify e
+> task loop Auto Prompting restano su `complete()`.
 > **Ask user / waiting_input (A-12) fatto**: tool `ask` (R0) con domanda
 > strutturata; il run passa in `waiting_input` con `Run.pending_input`
 > (`input_id`, `step_id`, `prompt`, `created_at`, `expires_at`), eventi
@@ -114,6 +124,7 @@ Vedi [`myagentd/core/settings.py`](myagentd/core/settings.py) per l'elenco compl
 | Checkpoint del workspace e rewind (CKPT-01..03): modelo `WorkspaceCheckpoint` (migrazione `2c7664d42b7d`), store ombra sha256 0700/0600, cattura initial/after_tool, API lista/dettaglio/rewind con conferma+conflitto+force, retention+GC; tool `fs.patch` R1 | fatto | `checkpoints/`, `runtime/engine.py`, `api/routers/runs.py`, `tools/registry.py` |
 | Subagenti isolati read-only v1: tool `subagent` (R0, profili), run figlio `kind="subagent"` sincrono con `parent_run_id`, contesto separato, toolset R0, budget aggregato sul parent, eventi `subagent.started/finished`, `RunCounters.subagent_calls` | fatto | `runtime/subagents.py`, `runtime/engine.py`, `tools/registry.py`, `runtime/service.py` |
 | Ask user / waiting_input (A-12): tool `ask` (R0), `Run.pending_input` (migrazione `5dfc65f6b231`), stato `waiting_input`, `POST /runs/{id}/input`, eventi `input.requested/provided`, step `wait`, TTL `ask_ttl_seconds`, audit | fatto | `runtime/engine.py`, `runtime/service.py`, `api/routers/runs.py`, `tools/registry.py` |
+| Streaming token-per-token (CHAT-02 v1): `adapter.stream()` per chat e agent da conversazione senza auto_prompt; delta `message.delta` reali committati per evento; tool call da `done`; fallback `complete()` con tool call; failover solo pre-delta; cancel/pausa con parziale; usage una volta | fatto | `providers/adapters.py`, `runtime/engine.py` |
 | B-05: adapter canonici (`openai_chat`, `openai_responses`, `openai_compatible`, `anthropic_messages`, `gemini`, `ollama`, `lmstudio`, `fake`), error mapping, SSRF base; CRUD provider/credenziali (secret write-only nel vault, masked/fingerprint, ETag/If-Match, rotazione, kill switch); test/probe con consenso; catalogo modelli | fatto | `myagentd/providers/`, `api/routers/providers.py`, `core/netguard.py` |
 | B-13 audience: route admin solo sul listener admin (404 sull'operatore); `/status`, `/openapi.json` autenticati | fatto | `api/app.py`, `api/deps.py`, `api/routers/system.py` |
 | Rate limit auth/pairing in memoria + `Retry-After`/`X-RateLimit-*` | fatto (per-processo) | `auth/rate_limit.py` |
@@ -252,6 +263,94 @@ solo NON rinnova la freschezza. Sul listener operatore la rotta non esiste (404)
 - **Setting** `MYAGENTD_POOL_*`: `pool_lease_ttl_seconds`, `pool_max_attempts`,
   `pool_circuit_failures`, `pool_circuit_cooldown_seconds`,
   `pool_rate_limit_cooldown_seconds`, `pool_default_cooldown_seconds`.
+
+## Streaming token-per-token (CHAT-02 v1)
+
+- **Percorsi coperti**: solo conversazioni (`conversation_id` presente, non
+  subagenti) con `mode="chat"` oppure `mode="agent"` **senza** `auto_prompt`
+  (loop tool singolo): le chiamate LLM usano `adapter.stream()`. Restano su
+  `complete()`: run standalone `POST /runs`, subagenti, `plan`/`verify` e task
+  loop di Auto Prompting; per le conversazioni Auto Prompting il `message.delta`
+  finale unico resta come prima, per run standalone/subagenti non viene emesso
+  nessun `message.delta` (nessun `message_id` inventato).
+- **Delta reali**: per ogni `text_delta` non vuoto del provider viene emesso
+  l'evento `message.delta {message_id, delta, kind:"text"}` (envelope `run_id`,
+  `seq` monotono) e la transazione viene committata **subito** (un commit per
+  delta), quindi un client SSE connesso a `GET /events` vede i delta mentre il
+  run è in corso (verificato con fake lento: delta osservati con run `running`).
+  Il placeholder `assistant` della conversazione viene aggiornato
+  incrementalmente con il testo accumulato della chiamata corrente (lo `status`
+  resta `pending` durante lo stream; a fine stream `finalize` scrive il testo
+  finale con `status=complete`; `failed`/`cancelled` conservano il parziale).
+  Nessun delta vuoto.
+- **Tool call**: il testo viene streammato e i tool call (da `done`) sono
+  eseguiti dopo la fine dello stream come prima (`tool_call.start/end` di
+  esecuzione; approvazioni invariate; una pausa per approvazione conserva il
+  testo già streammato nel placeholder). Gli adapter con streaming vero (Fake,
+  OpenAI Chat) emettono anche `tool_call_start/delta/end`, ma il motore **li
+  ignora** (nessun evento ambiguo: i tool call definitivi arrivano in `done` e
+  l'esecuzione emette i propri eventi con l'id del provider). `reasoning_delta`
+  ignorato.
+- **Interfaccia adapter**: il payload canonico di `done` è
+  `{model, finish_reason, usage {tokens_in, tokens_out, tokens_cache}, cost_usd,
+  tool_calls: [{id, name, arguments}]}`. Il fallback `ProviderAdapter.stream`
+  (usato da Anthropic, Gemini, OpenAI Responses e altri senza streaming vero)
+  chiama `complete()` ed emette un `text_delta` con il testo completo + `done`
+  con tool call/usage/costo: nulla va perso (verificato su Anthropic mock con
+  testo + tool_use). `FakeAdapter.stream` emette chunk da 8 caratteri
+  (`stream_chunk_size`), `tool_call_start/delta/end` e `done`; opzioni di test
+  `stream_delay_seconds`, `stream_error`/`stream_error_after_chunks` simulano
+  stream lenti/errori a metà. `OpenAIChatAdapter.stream` supporta `tools`,
+  invia `stream_options: {include_usage: true}` solo per `kind="openai_chat"`
+  (compatibili/Ollama/LM Studio ereditano lo stream senza quel campo), accumula
+  i delta `tool_calls` per `index` (id, name, arguments concatenati; parsing
+  JSON a fine stream), legge usage dall'ultimo chunk; se il provider non
+  riporta usage, il motore stima i token una volta (`len/4`, dichiarato).
+- **Failover**: vale solo **prima del primo delta di testo** (errore su
+  apertura/chiamata aiuto come oggi: `record_failure`, cooldown/quarantena,
+  credenziale esclusa, tentativo successivo, audit `run.failover`). Dopo il
+  primo delta un errore provider **non** fa failover silenzioso: run `failed`
+  con `error.code="provider_error"`, `error_class`, messaggio
+  `"… (stream interrotto: testo parziale conservato)"`; messaggio assistente
+  `failed` con il testo parziale; step `failed` con `streamed=true`,
+  `partial_text`/`output_preview`; audit `run.stream_interrupted`; nessun
+  `run.completed`; la credenziale viene comunque segnata (`record_failure`).
+- **Cancel/pausa**: lo stato del run è ricontrollato a ogni evento dello
+  stream (dopo i commit dei delta). `cancel`/`pause` fermano lo stream al
+  boundary successivo: step `failed` con `interrupted=true`, `reason`,
+  `partial_text`; audit `run.stream_interrupted` (`reason`
+  `cancelled`/`paused`, `text_chars`); il run resta nello stato deciso
+  dall'API (`cancelled`/`paused`, niente `failed` forzato); il placeholder
+  conserva il parziale (`cancelled` → `cancelled`, `paused` → resta `pending`).
+  Al `/resume` la chiamata riparte da capo e sostituisce il parziale con il
+  nuovo stream; il checkpoint non contiene la chiamata interrotta.
+- **Usage/budget**: una chiamata LLM = una iterazione (i delta non contano);
+  `UsageEvent`/`usage.updated` registrati **una sola volta** a fine stream
+  (o nessuno se la chiamata fallisce/interrompe: limite dichiarato, come per le
+  chiamate fallite non-stream); `iteration` +1 anche per tentativi falliti
+  pre-delta e per chiamata interrotta (coerente col conteggio tentativi
+  esistente). Nessun doppio conteggio: `run.usage` = somma delle chiamate
+  completate; `usage.updated` una volta per chiamata; budget invariati.
+- **Idempotenza**: invariata (`Idempotency-Key`/`client_message_id`): un replay
+  del POST non duplica delta, messaggi o usage.
+- **Limiti v1**: perimetro sopra (niente streaming per standalone, subagenti,
+  Auto Prompting e plan/verify); adapter non-OpenAI senza streaming reale →
+  un solo delta col testo completo; niente deltas di ragionamento; nessun usage
+  per stream interrotti/falliti; un resume dopo pausa mid-stream ripete la
+  chiamata (nessuna ripresa del parziale); i delta `tool_call_*` non sono
+  mappati in SSE; il testo intermedio streammato prima di un tool call usa lo
+  stesso `message_id` del placeholder e viene sostituito dal testo finale a
+  `run.completed`/`finalize` (i client devono usare il messaggio finale come
+  verità); nessun nuovo campo/status API (`Message.status` resta
+  `pending`/`complete`/`failed`/`cancelled`); commit per delta = più transazioni.
+- **Test**: `tests/test_streaming.py` (11): chat con 3 delta reali e messaggio
+  finale + usage una volta + replay idempotente; agent da conversazione con
+  tool call e delta; OpenAI Chat con MockTransport (testo + tool_calls
+  accumulati + usage provider + esecuzione fs.read); fallback Anthropic con
+  tool_use; eventi `tool_call_*` del fake; failover pre-delta su seconda
+  credenziale; errore mid-stream senza failover con parziale conservato;
+  cancel durante stream (parziale, nessun usage); pausa + resume (usage una
+  volta, iterazioni 2); limiti Auto Prompting/standalone/subagente.
 
 ## Ask user e waiting_input (A-12)
 

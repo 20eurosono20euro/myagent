@@ -28,6 +28,7 @@ Cosa fa davvero:
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 from collections.abc import Mapping
@@ -66,6 +67,8 @@ from myagentd.providers.registry import AdapterRegistry
 from myagentd.providers.types import (
     ChatMessage,
     CompletionRequest,
+    CompletionResult,
+    ErrorClass,
     ProviderError,
     ToolCall,
     Usage,
@@ -105,6 +108,10 @@ class _RunFailure(Exception):
         self.status = status
         self.retryable = retryable
         self.error_class = error_class
+
+
+class _RunInterrupted(Exception):
+    """Stream fermato da cancel/pausa del run: il loop esce senza marcare il run failed."""
 
 
 @dataclass(slots=True)
@@ -576,6 +583,164 @@ class RunEngine:
     # =====================================================================
     # Step LLM e piano
     # =====================================================================
+    def _should_stream(self, run: Run) -> bool:
+        """Percorsi coperti dallo streaming token-per-token (CHAT-02 v1).
+
+        Solo conversazioni: `mode="chat"` e `mode="agent"` senza `auto_prompt`.
+        Restano su `complete()`: run standalone `/runs`, subagenti, plan/verify e
+        task loop di Auto Prompting.
+        """
+
+        if run.conversation_id is None or run.kind == "subagent" or run.parent_run_id is not None:
+            return False
+        if run.mode == "chat":
+            return True
+        auto_prompt = bool(run.input.get("auto_prompt")) if isinstance(run.input, Mapping) else False
+        return not auto_prompt
+
+    def _stream_delta(
+        self,
+        session: Session,
+        run: Run,
+        assistant_message_id: str | None,
+        placeholder: Message | None,
+        delta: str,
+        accumulated: str,
+    ) -> None:
+        """Persiste un delta: aggiorna il placeholder e committa l'evento SSE subito."""
+
+        if not isinstance(assistant_message_id, str) or not assistant_message_id:
+            return
+        if placeholder is not None:
+            placeholder.content = [{"type": "text", "text": accumulated}]
+        self.emit(
+            session,
+            workspace_id=run.workspace_id,
+            type="message.delta",
+            run=run,
+            data={"message_id": assistant_message_id, "delta": delta, "kind": "text"},
+        )
+        # Commit per delta: un client SSE connesso vede i delta mentre il run è in corso.
+        session.commit()
+
+    def _stream_complete(
+        self,
+        session: Session,
+        run: Run,
+        adapter: Any,
+        target: _Target,
+        request: CompletionRequest,
+        text_parts: list[str],
+    ) -> CompletionResult:
+        """Consuma `adapter.stream()` accumulando testo/tool call; emette `message.delta` per delta."""
+
+        assistant_message_id = (
+            run.input.get("assistant_message_id") if isinstance(run.input, Mapping) else None
+        )
+        placeholder = (
+            session.get(Message, str(assistant_message_id))
+            if isinstance(assistant_message_id, str) and assistant_message_id
+            else None
+        )
+        done_payload: dict[str, Any] | None = None
+        stream = adapter.stream(self._call_for(target), request)
+        close = getattr(stream, "close", None)
+        try:
+            for event in stream:
+                session.refresh(run)
+                if run.status in ("cancelled", "paused"):
+                    raise _RunInterrupted()
+                if event.type == "text_delta":
+                    delta = str(event.data.get("delta") or "")
+                    if not delta:
+                        continue
+                    text_parts.append(delta)
+                    self._stream_delta(
+                        session,
+                        run,
+                        assistant_message_id if isinstance(assistant_message_id, str) else None,
+                        placeholder,
+                        delta,
+                        "".join(text_parts),
+                    )
+                elif event.type == "error":
+                    data = event.data if isinstance(event.data, Mapping) else {}
+                    try:
+                        error_class = ErrorClass(str(data.get("error_class") or "unknown"))
+                    except ValueError:
+                        error_class = ErrorClass.UNKNOWN
+                    status_raw = data.get("status_code")
+                    raise ProviderError(
+                        error_class,
+                        str(data.get("message") or "errore dello stream"),
+                        status_code=int(status_raw) if isinstance(status_raw, int) else None,
+                    )
+                elif event.type == "done":
+                    done_payload = dict(event.data or {})
+                    break
+                # tool_call_start/delta/end e reasoning_delta: non mappati in eventi dal
+                # motore (i tool call definitivi arrivano in `done` e l'esecuzione emette
+                # tool_call.start/end propri: nessun evento ambiguo).
+        finally:
+            if callable(close):
+                with contextlib.suppress(Exception):
+                    close()
+        if done_payload is None:
+            raise ProviderError(
+                ErrorClass.NETWORK,
+                "stream interrotto prima della fine (evento done mancante)",
+            )
+        text = "".join(text_parts)
+        tool_calls: list[ToolCall] = []
+        for item in done_payload.get("tool_calls") or []:
+            if not isinstance(item, Mapping):
+                continue
+            raw_args = item.get("arguments")
+            if isinstance(raw_args, str):
+                try:
+                    parsed = json.loads(raw_args) if raw_args.strip() else {}
+                except json.JSONDecodeError:
+                    parsed = {}
+            elif isinstance(raw_args, Mapping):
+                parsed = dict(raw_args)
+            else:
+                parsed = {}
+            if not isinstance(parsed, dict):
+                parsed = {}
+            tool_calls.append(
+                ToolCall(
+                    id=str(item.get("id") or f"call_{len(tool_calls)}"),
+                    name=str(item.get("name") or ""),
+                    arguments=parsed,
+                )
+            )
+        raw_usage = done_payload.get("usage")
+        usage_raw: Mapping[str, Any] = raw_usage if isinstance(raw_usage, Mapping) else {}
+        usage = Usage(
+            tokens_in=int(usage_raw.get("tokens_in") or 0),
+            tokens_out=int(usage_raw.get("tokens_out") or 0),
+            tokens_cache=int(usage_raw.get("tokens_cache") or 0),
+        )
+        if usage.tokens_in == 0 and usage.tokens_out == 0 and (text or tool_calls):
+            # Il provider non riporta usage nello stream: stima token (dichiarato).
+            tool_args_text = json.dumps([call.arguments for call in tool_calls], ensure_ascii=False)
+            usage = Usage(
+                tokens_in=max(1, len(request.prompt_text()) // 4),
+                tokens_out=max(1, len(text + tool_args_text) // 4),
+                tokens_cache=0,
+            )
+        cost_raw = done_payload.get("cost_usd")
+        cost = to_decimal(cost_raw) if cost_raw is not None else None
+        return CompletionResult(
+            text=text,
+            model=str(done_payload.get("model") or target.model),
+            usage=usage,
+            finish_reason=str(done_payload.get("finish_reason") or ("tool_calls" if tool_calls else "stop")),
+            raw_id="stream",
+            cost_usd=cost,
+            tool_calls=tuple(tool_calls),
+        )
+
     def _complete_with_failover(
         self,
         session: Session,
@@ -588,19 +753,26 @@ class RunEngine:
         tools: tuple[Any, ...],
         checkpoint: dict[str, Any] | None,
         limits: dict[str, Any] | None,
+        allow_stream: bool = False,
     ) -> tuple[str, tuple[ToolCall, ...], RunStep, Any]:
-        """Chiama il modello con failover tra credenziali/provider (pre-stream).
+        """Chiama il modello con failover tra credenziali/provider (solo prima del primo delta).
 
-        Selezione dal pool → lease → chiamata; su errore della chiave/provider:
+        Selezione dal pool → lease → chiamata (stream per i percorsi coperti, altrimenti
+        complete). Su errore della chiave/provider prima di qualsiasi delta di testo:
         `record_failure` (cooldown/quarantena/circuit breaker), rilascio lease,
         esclusione della credenziale e nuovo tentativo con la successiva, fino a
         `pool_max_attempts`. `invalid_request`/`unknown` non fanno failover.
-        Ogni tentativo crea il proprio step; `iteration` conta i tentativi.
+        Dopo il primo delta niente failover: il run fallisce con il testo parziale
+        conservato nel messaggio (audit `run.stream_interrupted`). Cancel/pausa
+        durante lo stream fermano il run al boundary successivo (`_RunInterrupted`),
+        con il parziale già persistito. Ogni tentativo crea il proprio step;
+        `iteration` conta i tentativi; l'usage si registra una sola volta a fine stream.
         """
 
         attempts = max(1, self.settings.pool_max_attempts)
         excluded: set[str] = set()
         last_error: ProviderError | None = None
+        streaming_enabled = allow_stream and self._should_stream(run)
         for attempt in range(attempts):
             if checkpoint is not None and limits is not None:
                 self._guard_budget(session, run, checkpoint, limits)
@@ -628,6 +800,8 @@ class RunEngine:
                 "provider_id": target.provider.id,
                 "credential_id": target.credential.id,
             }
+            if streaming_enabled:
+                input_data["stream"] = True
             if checkpoint is not None:
                 input_data.update({"purpose": purpose, "round": round_no or 1})
             step = self._new_step(session, run, kind=kind, input_data=input_data)
@@ -648,23 +822,84 @@ class RunEngine:
                     self.pool.reserve_pending(
                         credential_id=target.credential.id, group_id=group_id, amount=reserved
                     )
+            streamed_text: list[str] = []
             try:
-                result = adapter.complete(self._call_for(target), request)
+                if streaming_enabled:
+                    result = self._stream_complete(session, run, adapter, target, request, streamed_text)
+                else:
+                    result = adapter.complete(self._call_for(target), request)
+            except _RunInterrupted:
+                if reserved > 0 and self.pool is not None:
+                    self.pool.release_pending(
+                        credential_id=target.credential.id, group_id=group_id, amount=reserved
+                    )
+                partial_text = "".join(streamed_text)
+                reason = run.status if run.status in ("cancelled", "paused") else "interrupted"
+                step.status = "failed"
+                step_output: dict[str, Any] = {
+                    "interrupted": True,
+                    "reason": reason,
+                    "partial_text": self.redactor.redact_text(partial_text[:2000]),
+                    "output_preview": self.redactor.redact_text(partial_text[:200])
+                    if partial_text
+                    else "stream interrotto",
+                    "attempt": attempt + 1,
+                    "provider_id": target.provider.id,
+                    "credential_id": target.credential.id,
+                    "streamed": streaming_enabled,
+                }
+                if checkpoint is not None:
+                    step_output.update({"purpose": purpose, "round": round_no or 1})
+                    checkpoint["iteration"] = int(checkpoint.get("iteration") or 0) + 1
+                    checkpoint["provider_id"] = target.provider.id
+                    checkpoint["credential_id"] = target.credential.id
+                    checkpoint["model"] = target.model
+                    run.checkpoint = copy.deepcopy(checkpoint)
+                step.output = step_output
+                step.finished_at = utc_now()
+                if self.pool is not None:
+                    self.pool.release_lease(target.lease_id)
+                self.audit(
+                    session,
+                    workspace_id=run.workspace_id,
+                    actor_type="runtime",
+                    actor_id="runtime",
+                    action="run.stream_interrupted",
+                    target_type="run",
+                    target_id=run.id,
+                    details={
+                        "attempt": attempt + 1,
+                        "reason": reason,
+                        "text_chars": len(partial_text),
+                        "provider_id": target.provider.id,
+                        "credential_id": target.credential.id,
+                    },
+                )
+                session.flush()
+                raise
             except ProviderError as exc:
                 if reserved > 0 and self.pool is not None:
                     self.pool.release_pending(
                         credential_id=target.credential.id, group_id=group_id, amount=reserved
                     )
+                partial_text = "".join(streamed_text)
+                started = bool(partial_text)
                 step.status = "failed"
-                step.output = {
+                step_output = {
                     "error_class": exc.error_class.value,
                     "message": self.redactor.redact_text(exc.message),
                     "attempt": attempt + 1,
                     "provider_id": target.provider.id,
                     "credential_id": target.credential.id,
+                    "streamed": streaming_enabled,
                 }
                 if checkpoint is not None:
-                    step.output.update({"purpose": purpose, "round": round_no or 1})
+                    step_output.update({"purpose": purpose, "round": round_no or 1})
+                if streaming_enabled:
+                    step_output["partial_text"] = self.redactor.redact_text(partial_text[:2000])
+                    if started:
+                        step_output["output_preview"] = self.redactor.redact_text(partial_text[:200])
+                step.output = step_output
                 step.finished_at = utc_now()
                 if self.pool is not None:
                     self.pool.record_failure(session, target.credential, exc)
@@ -673,6 +908,31 @@ class RunEngine:
                     checkpoint["iteration"] = int(checkpoint.get("iteration") or 0) + 1
                     run.checkpoint = copy.deepcopy(checkpoint)
                 session.flush()
+                if started:
+                    # Dopo il primo delta niente failover silenzioso: testo parziale conservato.
+                    self.audit(
+                        session,
+                        workspace_id=run.workspace_id,
+                        actor_type="runtime",
+                        actor_id="runtime",
+                        action="run.stream_interrupted",
+                        target_type="run",
+                        target_id=run.id,
+                        details={
+                            "attempt": attempt + 1,
+                            "error_class": exc.error_class.value,
+                            "text_chars": len(partial_text),
+                            "provider_id": target.provider.id,
+                            "credential_id": target.credential.id,
+                        },
+                    )
+                    session.flush()
+                    raise _RunFailure(
+                        "provider_error",
+                        f"{exc.message} (stream interrotto: testo parziale conservato)",
+                        retryable=exc.retryable,
+                        error_class=exc.error_class.value,
+                    ) from exc
                 excluded.add(target.credential.id)
                 last_error = exc
                 if exc.error_class not in FAILOVER_CLASSES:
@@ -712,6 +972,7 @@ class RunEngine:
                 "attempt": attempt + 1,
                 "provider_id": target.provider.id,
                 "credential_id": target.credential.id,
+                "streamed": streaming_enabled,
             }
             if checkpoint is not None:
                 step.output.update({"purpose": purpose, "round": round_no or 1})
@@ -763,6 +1024,7 @@ class RunEngine:
             tools=tools,
             checkpoint=checkpoint,
             limits=None,
+            allow_stream=True,
         )
 
     # =====================================================================
@@ -2645,9 +2907,14 @@ class RunEngine:
                 return
             self._guard_budget(session, run, checkpoint, self._limits(run))
             tools = self._toolset_for(run)
-            text, tool_calls, _step, _result = self._llm_call(
-                session, run, messages, tools=tools, checkpoint=checkpoint
-            )
+            try:
+                text, tool_calls, _step, _result = self._llm_call(
+                    session, run, messages, tools=tools, checkpoint=checkpoint
+                )
+            except _RunInterrupted:
+                # Cancel/pausa durante lo stream: il run resta nello stato deciso
+                # dall'API, il parziale è già nel messaggio/eventi.
+                return
             assistant = {
                 "role": "assistant",
                 "content": text,
@@ -2671,7 +2938,13 @@ class RunEngine:
                 assistant_message_id = (
                     run.input.get("assistant_message_id") if isinstance(run.input, Mapping) else None
                 )
-                if isinstance(assistant_message_id, str) and assistant_message_id:
+                if (
+                    isinstance(assistant_message_id, str)
+                    and assistant_message_id
+                    and not self._should_stream(run)
+                ):
+                    # Percorsi non streamati: un unico delta con il testo finale (compat).
+                    # Per i percorsi streamati i delta reali sono già stati emessi.
                     self.emit(
                         session,
                         workspace_id=run.workspace_id,

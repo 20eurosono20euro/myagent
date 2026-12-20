@@ -291,19 +291,18 @@ def test_agent_turn_with_tools_updates_message_and_emits_delta(tmp_path: Path) -
         assert assistant["content"] == [{"type": "text", "text": "Letto il README."}]
         assert assistant["usage"]["tokens_in"] > 0
 
-        # Evento message.delta con il testo finale e il conversation_id del run
+        # Eventi message.delta reali (CHAT-02): i chunk compongono il testo finale
         with container.db.session() as session:
             events = list(session.scalars(select(EventRecord).order_by(EventRecord.seq)))
         deltas = [event for event in events if event.type == "message.delta"]
-        assert len(deltas) == 1
-        delta = deltas[0]
-        assert delta.run_id == body["run_id"]
-        assert delta.conversation_id == conv["id"]
-        assert delta.data == {
-            "message_id": body["assistant_message_id"],
-            "delta": "Letto il README.",
-            "kind": "text",
-        }
+        assert len(deltas) >= 2  # "Letto il README." in chunk da 8 caratteri
+        assert "".join(event.data["delta"] for event in deltas) == "Letto il README."
+        for delta in deltas:
+            assert delta.run_id == body["run_id"]
+            assert delta.conversation_id == conv["id"]
+            assert delta.data["message_id"] == body["assistant_message_id"]
+            assert delta.data["kind"] == "text"
+            assert delta.data["delta"] != ""
         # FTS: il testo dell'assistente è ricercabile
         found = operator.get("/api/v1/conversations?q=README", headers=headers).json()
         assert [item["id"] for item in found["items"]] == [conv["id"]]
@@ -533,8 +532,14 @@ def test_sse_events_stream_resume_and_validation(tmp_path: Path) -> None:
             assert envelope["schema_version"] == 1
             assert envelope["ts"].endswith("Z")
             assert isinstance(envelope["data"], dict)
-        delta_frame = next(frame for frame in frames if frame["event"] == "message.delta")
-        assert delta_frame["data"]["data"]["delta"] == "Risposta SSE."
+        delta_frames = [frame for frame in frames if frame["event"] == "message.delta"]
+        assert len(delta_frames) >= 2
+        assert "".join(frame["data"]["data"]["delta"] for frame in delta_frames) == "Risposta SSE."
+        assert all(frame["data"]["data"]["delta"] for frame in delta_frames)
+        assert all(frame["data"]["data"]["kind"] == "text" for frame in delta_frames)
+        assert {frame["data"]["data"]["message_id"] for frame in delta_frames} == {
+            accepted.json()["assistant_message_id"]
+        }
 
         # Ripresa con `after`
         midpoint = int(frames[1]["id"])
