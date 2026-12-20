@@ -13,18 +13,20 @@ use sono capacità/client collegati all'harness, non il prodotto.
 funzionante (settings, SQLite/Alembic, vault, auth/pairing, provider adapter,
 tool registry, policy, approvazioni, runtime agentico minimale, conversazioni,
 SSE, usage, Auto Prompting v2 con loop annidati, Plan Review, checkpoint/rewind
-del workspace, subagenti read-only e chiarimenti `ask`) con test automatici. Il verifier è
+del workspace, subagenti read-only, chiarimenti `ask`, streaming token-per-token
+v1, verifier con evidenze reali e sandbox R2 con bubblewrap) con test automatici. Il verifier è
 `model_self_review` (stessa famiglia del modello, non indipendente), i task del
 piano sono sequenziali, Plan Review non include ancora l'esplorazione read-only,
-il rewind non annulla shell/rete/DB e i subagenti v1 sono sincroni/read-only.
-Streaming token-per-token (CHAT-02) in corso. Guscio Tauri, app Android,
-packaging e collegamento reale delle schermate non sono ancora implementati.
+il rewind non annulla shell/rete/DB, i subagenti v1 sono sincroni/read-only e lo
+streaming copre chat e agent da conversazione senza auto-prompt (gli altri
+adapter usano il fallback). Guscio Tauri, app Android, packaging e collegamento
+reale delle schermate non sono ancora implementati.
 Dashboard, Impostazioni > Usage e Conversazione sono un'anteprima React reale
 con **dati dimostrativi dichiarati**.
 
 ![Anteprima della dashboard mYagent](docs/screenshots/01-dashboard-preview.png)
 
-*Dashboard desktop, tema scuro/viola, 1600×900. I dati sono di esempio: nessun
+*Dashboard desktop, tema scuro caldo con titoli serif e accento lilla spento, 1600×900. I dati sono di esempio: nessun
 agente o provider è realmente connesso in questa build.*
 
 ## Perché mYagent
@@ -50,6 +52,11 @@ Non un altro chatbot. Un ambiente che combina, sotto policy e budget:
 - **Subagenti isolati**: delega read-only a un run figlio con contesto separato,
   budget aggregato e report; ispirata a Codex/OpenCode. Background/parallelo,
   R2+ e team persistente arrivano dopo.
+- **Streaming e verifica**: testo in delta reali via SSE per chat e agent
+  semplici; il verifier `model_self_review` riceve evidenze reali (`file`,
+  `command`) e non può dichiarare `verified` senza di esse.
+- **Sandbox R2**: in autonomia, shell solo con allowlist e bubblewrap; sistema in
+  sola lettura, root progetto in scrittura, niente rete. Solo Linux in questa fetta.
 - **Team di agenti governati**: coordinatore, task DAG, mailbox, contesti
   separati, budget e ownership dei file.
 - **Workflow durevoli**: YAML versionato e testabile, con checkpoint, retry,
@@ -114,7 +121,7 @@ CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot:conversation
 
 *Usage è dentro Impostazioni, non nella schermata principale: KPI, andamento
 stacked per modello, mix, cache e tabella per modello. Filtro periodo 7g/30g/90g
-e dati dimostrativi dichiarati; 1600×1120.*
+e dati dimostrativi dichiarati; 1600×1200.*
 
 ### Conversazione
 
@@ -167,7 +174,7 @@ repository; l'analisi e le raccomandazioni di riuso sono in
 | Logo provvisorio, design token, componenti React | Implementati |
 | Dashboard, Usage e Conversazione compilate con screenshot reali | Implementati (demo) |
 | Test frontend, typecheck, build | Eseguiti (13 test Vitest nella UI) |
-| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, pool multi-chiave, tool/policy/approvazioni, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input; 221 test |
+| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, pool multi-chiave, tool/policy/approvazioni, sandbox R2, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, verifier con evidenze reali; 244 test |
 | Tauri, Android, packaging, release installabile | **Non implementati** |
 | CI/CD multi-piattaforma, firme, SBOM | Struttura iniziale; da completare |
 | Collegamento UI ↔ backend reale | **Non ancora**: le schermate usano fixture demo |

@@ -8764,12 +8764,15 @@ components:
       enum: [verified, unverified, failed]
     VerificationEvidence:
       type: object
-      description: Evidenza prodotta dalla verifica (test, lint, schema, reviewer, manuale); nessun segreto.
+      description: >-
+        Evidenza della verifica; nessun segreto. In Auto Prompting v2 l'harness
+        aggiunge evidenze reali `file`/`command` prima di quelle `reviewer`.
+        Test/lint/schema tipizzati non sono ancora prodotti.
       required: [kind, summary]
       properties:
         kind:
           type: string
-          description: 'Tipo di evidenza (es. test, lint, schema, reviewer, manual); da confermare.'
+          description: 'Tipo di evidenza: in v1 `file`, `command`, `reviewer`; in futuro test/lint/schema.'
         summary:
           type: string
           description: Esito sintetico redatto.
@@ -8783,8 +8786,13 @@ components:
     Verification:
       type: object
       description: >-
-        Risultato della verifica (automatica o reviewer indipendente) con
-        evidenze. Aggiunto dalla revisione tracciabilita'; forma da confermare.
+        Risultato della verifica con evidenze. In Auto Prompting v2 l'harness
+        raccoglie prima evidenze reali (`file` dal checkpoint, `command` dallo
+        step shell del round) e poi quelle del `model_self_review`. `verified`
+        richiede verdetto verified, almeno una reviewer passed, almeno una reale
+        passed e nessuna reale failed; un comando fallito forza `failed`. Senza
+        evidenza reale il risultato e' `unverified`. Il verifier non e'
+        indipendente.
       required: [status, evidence, verifier, checked_at]
       properties:
         status:
@@ -9420,7 +9428,13 @@ components:
           description: 'Motivo della transizione (es. user_requested, approval_rejected, approval_expired, plan_review, plan_approved); da confermare l''elenco.'
     MessageDeltaEventData:
       type: object
-      description: 'Payload di `message.delta` (e di `reasoning.delta`, con `kind=reasoning`); nessun provider key.'
+      description: >-
+        Payload di `message.delta` (e di `reasoning.delta`, con
+        `kind=reasoning`); nessun provider key. Nei percorsi con streaming
+        (chat e agent da conversazione senza auto_prompt) lo stesso messaggio
+        riceve più eventi con delta parziali: il client li concatena e usa il
+        contenuto finale come verità. Altri percorsi emettono al più un delta
+        col testo finale.
       required: [message_id, delta, kind]
       properties:
         message_id:
@@ -9448,7 +9462,10 @@ components:
           type: string
     ToolCallDeltaEventData:
       type: object
-      description: Payload di `tool_call.delta`.
+      description: >-
+        Payload di `tool_call.delta`. Il motore v1 non emette questo evento: i
+        delta dei tool call degli adapter sono ignorati; `tool_call.start/end`
+        rappresentano l'esecuzione.
       required: [tool_call_id, delta]
       properties:
         tool_call_id:

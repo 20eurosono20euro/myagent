@@ -78,7 +78,7 @@ La ricerca competitiva descrive il mercato; qui si concentra su ciò che convien
 1. **Plan Review** — implementato: `plan_review`, pausa `plan_review`, `PATCH /runs/{id}/plan`, `POST /runs/{id}/plan/approve`. Manca l'esplorazione read-only.
 2. **Workspace checkpoint + rewind** — implementato: shadow store content-addressed, conflitto, ripristino esplicito, limiti; resta CKPT-04 (conversazione) e la UI reale.
 3. **Subagenti read-only v1** — implementati: run figlio sincrono, R0, profondità 1, budget aggregato, report; restano background/parallelo, R2+ con approvazioni e override modello.
-4. **Streaming token-per-token** — aperto: CHAT-02 richiede delta reali e stato di avanzamento; oggi il runtime usa `complete()` e `message.delta` porta il testo finale.
+4. **Streaming token-per-token** — implementato v1: delta SSE reali per chat e agent da conversazione senza auto-prompt; restano tool-call delta, auto-prompt e streaming vero per Anthropic/Gemini/OpenAI Responses.
 5. **Comandi personalizzati, hooks, team** — nelle fasi previste (Fase 6–7), con i vincoli di sicurezza già documentati.
 
 ## 8. Fonti (consultate 2026-12-20)

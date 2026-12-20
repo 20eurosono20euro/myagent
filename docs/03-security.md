@@ -344,6 +344,17 @@ isolamento.
 - Login shell e profili utente non vengono caricati se non esplicitamente
   richiesti; variabili come `GIT_*` e token non sono passate se non necessarie.
 
+Stato Fase 5 (implementato, Linux): `shell.exec` in autonomia Autonoma è
+automatico solo con `bubblewrap` disponibile e comando nell'allowlist esplicita;
+altrimenti resta `ask`. La sandbox monta il sistema in sola lettura, la root del
+progetto in scrittura, `/tmp` tmpfs, senza rete e senza home utente; `HOME` è la
+root e l'ambiente è minimale. Limiti dichiarati: niente Windows/macOS, niente
+garanzia VM, eseguibili fuori dalle directory di sistema non sono visibili, il
+match dell'allowlist è sul nome di `argv[0]` e non interpreta la shell. Un
+comando approvato viene eseguito in sandbox se disponibile; se la sandbox non è
+disponibile, l'esecuzione automatica è negata. Il test di sandbox reale viene
+eseguito dove `bwrap` è utilizzabile e saltato altrimenti.
+
 ### 8.3 Rete in uscita
 
 - Allowlist di domini; blocco di IP privati/link-local/metadata e redirect verso

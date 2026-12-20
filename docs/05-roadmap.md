@@ -32,7 +32,7 @@
 | 1 — Ricerca | **Completata** | [`docs/research/`](research/README.md) |
 | 2 — Architettura e specifica | **Completata come documento** | [`01-requirements.md`](01-requirements.md), [`02-architecture.md`](02-architecture.md), [`03-security.md`](03-security.md), [`docs/api/contract.md`](api/contract.md), ADR |
 | 3 — Design UI/UX | **Prima schermata fatta** | logo, token, dashboard React, screenshot; altre schermate specificate |
-| 4 — MVP desktop/backend | **In corso** | `myagentd` nucleo (`e497c40`, 221 test, Auto Prompting v2, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input); UI demo; Tauri/Android non ancora |
+| 4 — MVP desktop/backend | **In corso** | `myagentd` nucleo (`fa2a021`, 244 test, Auto Prompting v2, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, evidenze reali, sandbox R2); UI demo; Tauri/Android non ancora |
 | 5–10 | **Pianificate** | sotto |
 | 11 — Computer use desktop | **Obiettivo ultimo, post-1.0** | [DeskDive v0.2.0](research/deskdive-v0.2.0.md); bridge MCP opzionale, solo sessione locale |
 
@@ -50,11 +50,11 @@ più chiavi; un utente può usarlo ogni giorno per conversazioni e run semplici.
 **Stato al 20 dicembre 2026:** `myagentd` ha scheletro, DB, vault, auth/pairing,
 step-up, provider adapter, pool multi-chiave, tool/policy/approvazioni, runtime,
 conversazioni/SSE, usage, Auto Prompting v2/loop annidati, Plan Review,
-checkpoint/rewind del workspace, subagenti read-only v1 e chiarimenti `ask`
-(commit `e497c40`);
+checkpoint/rewind del workspace, subagenti read-only v1, chiarimenti `ask`,
+streaming token v1, verifier con evidenze reali e sandbox R2 (commit `fa2a021`);
 Auto Prompting, Plan Review, checkpoint e subagenti sono stati anticipati
-rispetto alla Fase 5/7. Restano streaming token, verifier con evidenze reali,
-team/workflow, collegamento UI, Tauri e packaging.
+rispetto alla Fase 5/7. Restano team/workflow, tool di rete, collegamento UI,
+Tauri e packaging.
 
 | Attività | Stima | Dipendenze | Uscita |
 |---|---|---|---|

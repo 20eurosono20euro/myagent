@@ -349,6 +349,19 @@ negativo danno `unverified`/`failed`. Il feedback viene conservato in
 senza round residui, il run può completare con verifica fallita/non verificata,
 non con un falso `verified`.
 
+**Evidenze reali.** Prima del verifier l'harness raccoglie evidenze non
+modificabili dal modello: `kind:"file"` (diff tra checkpoint iniziale e ultimo
+completo del run, con `reference` al percorso relativo) e `kind:"command"`
+(dallo step `shell.exec` del round corrente, `passed` in base all'exit code).
+Le evidenze del modello sono sempre normalizzate a `kind:"reviewer"`. Regole:
+un comando fallito forza `failed` anche se il modello dice `verified`; `verified`
+richiede verdetto verified, almeno una evidenza reale `passed=true`, almeno una
+`reviewer` passed e nessuna reale failed; senza evidenza reale il risultato è
+`unverified`. Con checkpoint disabilitati o `initial` partial/failed non ci sono
+evidenze file; i comandi sono scoped al round, i file sono cumulativi sul run.
+Test/lint/schema tipizzati e artefatti non sono ancora prodotti; il verifier non
+esegue tool.
+
 Contatori (`RunCounters`) aggiuntivi: `loop_rounds`, `replans`,
 `tasks_completed`. Il checkpoint salva round, `task_index`, fase, piano,
 messaggi e pending: pausa, approvazione e ripresa continuano lo stesso task
@@ -463,6 +476,22 @@ text/event-stream`.
   ricarica lo stato da `/runs/{id}` e riapre.
 - Heartbeat ogni 15s come commento SSE; timeout inattività 15 min configurabile;
   un solo stream per connessione; backpressure limitata.
+- **Streaming token-per-token (v1)**: per `mode="chat"` e `mode="agent"` da
+  conversazione **senza** `auto_prompt`, il runtime consuma `adapter.stream()` e
+  emette più `message.delta` parziali, con commit per delta e visibilità SSE
+  durante il run. Il client concatena i delta; il contenuto finale del messaggio
+  resta la verità. `Message.status` resta `pending` durante lo stream, poi
+  `complete`/`failed`/`cancelled`; il parziale è conservato su errore/cancel.
+  Failover solo prima del primo delta: dopo, l'errore è terminale per il
+  tentativo (audit `run.stream_interrupted`), senza fallback silenzioso. Usage e
+  costo sono registrati una volta a fine stream; nessun UsageEvent per stream
+  interrotti/falliti.
+- **Limiti streaming v1**: run standalone, subagenti, plan/verify e task loop di
+  Auto Prompting restano su `complete()` (nessun `message.delta` o un singolo
+  delta finale in conversazione auto-prompt). Anthropic/Gemini/OpenAI Responses
+  usano il fallback non token-per-token (un delta con il testo completo). Non
+  vengono emessi eventi `tool_call.delta`; `tool_call.start/end` restano eventi
+  di esecuzione.
 - Tipi principali:
 
 | Tipo | `data` (sintesi) |
@@ -524,6 +553,20 @@ La decisione è legata all'hash; il backend esegue solo l'azione approvata. Un
 client non può approvare cambiando gli argomenti. La coda è condivisa tra
 desktop e Android; una decisione da un dispositivo si riflette sull'altro via
 evento `approval.resolved`.
+
+**Policy R2 implementata (v1).** `shell.exec` in autonomia **Manuale** e
+**Assistita** chiede sempre approvazione; in **Autonoma** è `allow` solo se la
+sandbox è disponibile e `basename(argv[0])` è nella shell allowlist esplicita.
+Senza sandbox, senza allowlist o con comando non in allowlist → `ask`
+(fail-safe). I comandi già approvati vengono eseguiti in sandbox se disponibile.
+La sandbox Linux usa `bubblewrap` (`--unshare-all`, sistema in sola lettura,
+solo la root del progetto in scrittura, `/tmp` tmpfs, niente rete né home utente,
+env minimale). Limiti: solo Linux; eseguibili fuori dalle directory di sistema
+(es. venv in home) non sono visibili e il comando fallisce in modo chiuso;
+l'allowlist è un match esatto sul nome, non un parser di shell; niente adapter
+Windows/macOS; la sandbox non è una garanzia di VM. `MYAGENTD_SANDBOX_MODE=auto|disabled`,
+`MYAGENTD_SANDBOX_BWRAP_PATH`, `MYAGENTD_SHELL_ALLOWLIST`; `tool.executed` audit
+e output dello step riportano `sandboxed`.
 
 ### 7.4 Profili di permesso, grant e anteprima
 
