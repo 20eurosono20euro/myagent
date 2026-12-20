@@ -272,7 +272,13 @@ class FakeAdapter(ProviderAdapter):
         self._maybe_error(call.secret)
         spec = self._spec(call.options, request.model)
         prompt = request.prompt_text()
+        is_subagent = bool(request.options.get("subagent"))
         plan = call.options.get("tool_plan")
+        if is_subagent and call.options.get("subagent_tool_plan") is not None:
+            plan = call.options.get("subagent_tool_plan")
+        final_option = call.options.get("final_text")
+        if is_subagent and call.options.get("subagent_final_text") is not None:
+            final_option = call.options.get("subagent_final_text")
         if request.tools and isinstance(plan, list):
             done = sum(1 for message in request.messages if message.role == "tool")
             if done < len(plan):
@@ -297,7 +303,7 @@ class FakeAdapter(ProviderAdapter):
                             ToolCall(id=f"call_fake_{done}", name=tool_name, arguments=dict(arguments)),
                         ),
                     )
-            final_text = str(call.options.get("final_text") or f"fake: completato dopo {done} tool")
+            final_text = str(final_option or f"fake: completato dopo {done} tool")
             usage = Usage(
                 tokens_in=max(1, len(prompt) // 4),
                 tokens_out=max(1, len(final_text) // 4),
@@ -338,9 +344,9 @@ class FakeAdapter(ProviderAdapter):
             if payload is not None:
                 text = json.dumps(payload, ensure_ascii=False)
             else:
-                text = str(call.options.get("final_text") or f"fake:{request.model}:{prompt[:200]}")
+                text = str(final_option or f"fake:{request.model}:{prompt[:200]}")
         else:
-            text = str(call.options.get("final_text") or f"fake:{request.model}:{prompt[:200]}")
+            text = str(final_option or f"fake:{request.model}:{prompt[:200]}")
         tokens_in = max(1, len(prompt) // 4)
         tokens_out = max(1, len(text) // 4)
         usage = Usage(tokens_in=tokens_in, tokens_out=tokens_out, tokens_cache=0)

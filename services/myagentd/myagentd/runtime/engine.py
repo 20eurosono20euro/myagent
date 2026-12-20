@@ -29,6 +29,7 @@ Cosa fa davvero:
 from __future__ import annotations
 
 import copy
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
@@ -41,7 +42,7 @@ from sqlalchemy.orm import Session
 
 from myagentd.core.decimals import decimal_str, to_decimal
 from myagentd.core.fts import fts_upsert
-from myagentd.core.ids import new_id
+from myagentd.core.ids import new_id, new_trace_id
 from myagentd.core.logging import get_logger, iso_z, utc_now
 from myagentd.core.redaction import Redactor, default_redactor
 from myagentd.core.settings import Settings
@@ -78,6 +79,7 @@ from myagentd.runtime.autoprompt import (
     task_prompt,
     verifier_messages,
 )
+from myagentd.runtime.subagents import SUBAGENT_PROFILES, subagent_system_prompt
 from myagentd.secrets.vault import Vault
 from myagentd.tools.registry import ToolContext, ToolRegistry
 
@@ -226,6 +228,47 @@ class RunEngine:
     def _select_target(self, session: Session, run: Run, *, excluded: set[str] | None = None) -> _Target:
         if self.pool is None:
             raise _RunFailure("provider_unavailable", "Pool delle credenziali non configurato nel runtime.")
+        # I subagenti ereditano il target corrente del parent (provider/credenziale/modello);
+        # se non è più eleggibile si ricade sulla selezione normale del pool.
+        if run.parent_run_id:
+            parent = session.get(Run, run.parent_run_id)
+            parent_checkpoint = (
+                parent.checkpoint if parent is not None and isinstance(parent.checkpoint, dict) else {}
+            )
+            provider = (
+                session.get(Provider, str(parent_checkpoint.get("provider_id")))
+                if parent_checkpoint.get("provider_id")
+                else None
+            )
+            credential = (
+                session.get(Credential, str(parent_checkpoint.get("credential_id")))
+                if parent_checkpoint.get("credential_id")
+                else None
+            )
+            if provider is not None and credential is not None and credential.provider_id == provider.id:
+                current = utc_now()
+                eligible = (
+                    provider.enabled
+                    and credential.enabled
+                    and credential.state in ("active", "cooldown")
+                    and (credential.cooldown_until is None or credential.cooldown_until <= current)
+                    and (credential.expires_at is None or credential.expires_at > current)
+                )
+                if eligible:
+                    try:
+                        secret = self.pool.reveal_credential(session, provider, credential)
+                    except PoolUnavailable:
+                        secret = None
+                    model = str(parent_checkpoint.get("model") or provider.default_model or "")
+                    if secret is not None and model:
+                        lease_id = self.pool.acquire_lease(credential.id, holder=str(run.id))
+                        return _Target(
+                            provider=provider,
+                            credential=credential,
+                            secret=secret,
+                            model=model,
+                            lease_id=lease_id,
+                        )
         try:
             chosen = self.pool.select_target(session, run, excluded=excluded)
         except PoolUnavailable as exc:
@@ -294,6 +337,13 @@ class RunEngine:
         return sections
 
     def _build_system_prompt(self, run: Run, project: Project | None, sections: list[dict[str, str]]) -> str:
+        if run.kind == "subagent" or run.parent_run_id is not None:
+            profile = (
+                str(run.input.get("profile") or "researcher")
+                if isinstance(run.input, Mapping)
+                else "researcher"
+            )
+            return subagent_system_prompt(profile, project, sections)
         if run.mode == "chat" or project is None:
             chat_parts = [
                 "Sei l'assistente di mYagent, un ambiente di lavoro AI locale.",
@@ -553,7 +603,7 @@ class RunEngine:
         last_error: ProviderError | None = None
         for attempt in range(attempts):
             if checkpoint is not None and limits is not None:
-                self._guard_budget(run, checkpoint, limits)
+                self._guard_budget(session, run, checkpoint, limits)
             try:
                 target = self._select_target(session, run, excluded=excluded)
             except _RunFailure:
@@ -561,11 +611,14 @@ class RunEngine:
                     raise
                 break
             adapter = self._adapter_for(target)
+            request_options: dict[str, Any] = {"purpose": purpose, "round": round_no or 1}
+            if run.kind == "subagent":
+                request_options["subagent"] = True
             request = CompletionRequest(
                 model=target.model,
                 messages=tuple(self._to_chat(message) for message in messages),
                 tools=tools,
-                options={"purpose": purpose, "round": round_no or 1},
+                options=request_options,
             )
             input_data: dict[str, Any] = {
                 "model": target.model,
@@ -712,6 +765,108 @@ class RunEngine:
             limits=None,
         )
 
+    # =====================================================================
+    # Subagenti: toolset/permessi, budget aggregato (parent = proprio + figli)
+    # =====================================================================
+    def _allowed_tool_names(self, run: Run) -> set[str]:
+        if run.mode == "chat":
+            return set()
+        if run.kind == "subagent" or run.parent_run_id is not None:
+            return {
+                name
+                for name in self.tools.names()
+                if name != "subagent" and self.tools.spec(name).risk_class.value == "R0_read"
+            }
+        return set(self.tools.names())
+
+    def _toolset_for(self, run: Run) -> tuple[Any, ...]:
+        allowed = self._allowed_tool_names(run)
+        return tuple(spec for spec in self.tools.model_tools() if spec.name in allowed)
+
+    def _child_runs(self, session: Session, run: Run) -> list[Run]:
+        return list(
+            session.scalars(select(Run).where(Run.parent_run_id == run.id).order_by(Run.created_at.asc()))
+        )
+
+    def _children_iterations(self, session: Session, run: Run) -> int:
+        total = 0
+        for child in self._child_runs(session, run):
+            child_checkpoint = child.checkpoint if isinstance(child.checkpoint, dict) else {}
+            total += int(child_checkpoint.get("iteration") or 0)
+        return total
+
+    def _children_tool_calls(self, session: Session, run: Run) -> int:
+        total = 0
+        for child in self._child_runs(session, run):
+            child_checkpoint = child.checkpoint if isinstance(child.checkpoint, dict) else {}
+            total += int(child_checkpoint.get("tool_calls_used") or 0)
+        return total
+
+    def _aggregate_usage(self, session: Session, run: Run) -> dict[str, Any]:
+        """Uso del run + uso dei figli (per i controlli di budget del parent; i run restano separati)."""
+
+        base = dict(run.usage or {})
+        tokens_in = int(base.get("tokens_in") or 0)
+        tokens_out = int(base.get("tokens_out") or 0)
+        tokens_cache = int(base.get("tokens_cache") or 0)
+        cost = to_decimal(base.get("cost_usd"))
+        for child in self._child_runs(session, run):
+            child_usage = dict(child.usage or {})
+            tokens_in += int(child_usage.get("tokens_in") or 0)
+            tokens_out += int(child_usage.get("tokens_out") or 0)
+            tokens_cache += int(child_usage.get("tokens_cache") or 0)
+            cost += to_decimal(child_usage.get("cost_usd"))
+        return {
+            "tokens_in": tokens_in,
+            "tokens_out": tokens_out,
+            "tokens_cache": tokens_cache,
+            "cost_usd": decimal_str(cost),
+        }
+
+    def _parent_interrupt_reason(self, session: Session, run: Run) -> str | None:
+        """Motivo per cui il parent ha fermato il figlio (cancel/pause), o None."""
+
+        if not run.parent_run_id:
+            return None
+        parent = session.get(Run, run.parent_run_id)
+        if parent is None:
+            return None
+        session.refresh(parent)
+        if parent.status == "cancelled":
+            return "parent_cancelled"
+        if parent.status == "paused":
+            return "parent_paused"
+        return None
+
+    def _cancel_for_parent(self, session: Session, run: Run, reason: str) -> None:
+        previous = run.status
+        run.status = "cancelled"
+        run.error = {
+            "code": reason,
+            "message": "Subagente interrotto perché il run parent è stato fermato.",
+            "retryable": False,
+            "trace_id": run.trace_id,
+        }
+        run.finished_at = utc_now()
+        self.emit(
+            session,
+            workspace_id=run.workspace_id,
+            type="run.status",
+            run=run,
+            data={"status": "cancelled", "previous_status": previous, "reason": reason},
+        )
+        self.audit(
+            session,
+            workspace_id=run.workspace_id,
+            actor_type="runtime",
+            actor_id="runtime",
+            action="run.cancelled",
+            target_type="run",
+            target_id=run.id,
+            details={"reason": reason, "parent_run_id": run.parent_run_id},
+        )
+        session.flush()
+
     def _limits(self, run: Run) -> dict[str, Any]:
         budget = dict(run.budget or {})
         return {
@@ -724,7 +879,11 @@ class RunEngine:
             else None,
         }
 
-    def _guard_budget(self, run: Run, checkpoint: dict[str, Any], limits: dict[str, Any]) -> None:
+    def _guard_budget(
+        self, session: Session, run: Run, checkpoint: dict[str, Any], limits: dict[str, Any]
+    ) -> None:
+        """Budget globale del run: iterazioni/tool/usage propri + dei subagenti (niente bypass)."""
+
         now = utc_now()
         max_seconds = int(limits["max_seconds"])
         elapsed = (now - (run.started_at or now)).total_seconds()
@@ -732,14 +891,14 @@ class RunEngine:
             raise _RunFailure(
                 "budget_exhausted", f"Limite di tempo ({max_seconds}s) superato.", status="budget_exhausted"
             )
-        iteration = int(checkpoint.get("iteration") or 0)
+        iteration = int(checkpoint.get("iteration") or 0) + self._children_iterations(session, run)
         if iteration >= int(limits["max_iterations"]):
             raise _RunFailure(
                 "budget_exhausted",
                 f"Limite di iterazioni ({limits['max_iterations']}) raggiunto.",
                 status="budget_exhausted",
             )
-        usage_now = dict(run.usage or {})
+        usage_now = self._aggregate_usage(session, run)
         max_tokens = limits["max_tokens"]
         if max_tokens is not None and (
             int(usage_now.get("tokens_in") or 0) + int(usage_now.get("tokens_out") or 0)
@@ -827,6 +986,36 @@ class RunEngine:
                 "step_id": step.id,
             },
         )
+        if tool_name not in self._allowed_tool_names(run):
+            step.status = "failed"
+            step.output = {"ok": False, "error": f"tool non disponibile in questo contesto: {tool_name}"}
+            step.finished_at = utc_now()
+            self.emit(
+                session,
+                workspace_id=run.workspace_id,
+                type="tool_call.end",
+                run=run,
+                data={"tool_call_id": call_id, "status": "error", "result_preview": "tool non disponibile"},
+            )
+            self.emit(
+                session,
+                workspace_id=run.workspace_id,
+                type="tool.result",
+                run=run,
+                data={
+                    "tool_call_id": call_id,
+                    "status": "error",
+                    "summary": "tool non disponibile in questo contesto",
+                    "provenance": "untrusted",
+                    "truncated": False,
+                },
+            )
+            session.flush()
+            return canonical_arguments(
+                {"ok": False, "error": f"tool non disponibile in questo contesto: {tool_name}", "output": ""}
+            )
+        if tool_name == "subagent":
+            return self._execute_subagent_tool(session, run, arguments, root, step, call_id)
         result = self.tools.execute(tool_name, arguments, ctx)
         step.status = "completed" if result.ok else "failed"
         step.output = {
@@ -897,6 +1086,292 @@ class RunEngine:
                         )
         session.flush()
         return result.as_model_content()
+
+    # =====================================================================
+    # Subagenti isolati read-only v1 (sincroni, profondità 1)
+    # =====================================================================
+    def _subagent_summary(self, child: Run) -> str:
+        child_checkpoint = child.checkpoint if isinstance(child.checkpoint, dict) else {}
+        messages = child_checkpoint.get("messages")
+        if isinstance(messages, list):
+            for message in reversed(messages):
+                if not isinstance(message, Mapping) or message.get("role") != "assistant":
+                    continue
+                if message.get("tool_calls"):
+                    continue
+                content = message.get("content")
+                if isinstance(content, str) and content.strip():
+                    return self.redactor.redact_text(content.strip()[:2000])
+        return "(nessun output del subagente)"
+
+    def _execute_subagent_tool(
+        self,
+        session: Session,
+        parent_run: Run,
+        arguments: Mapping[str, Any],
+        root: Path,
+        step: RunStep,
+        call_id: str,
+    ) -> str:
+        """Esegue un subagente read-only inline e restituisce il risultato tool (untrusted) al parent."""
+
+        def _tool_end(ok: bool, payload: dict[str, Any], summary: str) -> str:
+            content = json.dumps(payload, ensure_ascii=False)
+            step.status = "completed" if ok else "failed"
+            step.output = {
+                "ok": ok,
+                "output_preview": self.redactor.redact_text(summary[:2000]),
+                "error": None if ok else summary[:2000],
+                "truncated": False,
+                "subagent": True,
+            }
+            step.finished_at = utc_now()
+            status_word = "ok" if ok else "error"
+            self.emit(
+                session,
+                workspace_id=parent_run.workspace_id,
+                type="tool_call.end",
+                run=parent_run,
+                data={
+                    "tool_call_id": call_id,
+                    "status": status_word,
+                    "result_preview": self.redactor.redact_text(summary[:300]),
+                },
+            )
+            self.emit(
+                session,
+                workspace_id=parent_run.workspace_id,
+                type="tool.result",
+                run=parent_run,
+                data={
+                    "tool_call_id": call_id,
+                    "status": status_word,
+                    "summary": self.redactor.redact_text(summary[:300]),
+                    "provenance": "untrusted",
+                    "truncated": False,
+                },
+            )
+            session.flush()
+            return content
+
+        task = arguments.get("task")
+        if not isinstance(task, str) or not task.strip() or len(task) > 8000:
+            return _tool_end(
+                False,
+                {"ok": False, "error": "`task` obbligatorio (stringa di 1-8000 caratteri)."},
+                "argomenti subagent non validi",
+            )
+        profile = arguments.get("profile") or "researcher"
+        if profile not in SUBAGENT_PROFILES:
+            return _tool_end(
+                False,
+                {"ok": False, "error": f"`profile` non valido: {profile!r} (researcher|reviewer|explorer)."},
+                "profilo subagent non valido",
+            )
+        if parent_run.kind == "subagent" or parent_run.parent_run_id is not None:
+            return _tool_end(
+                False,
+                {
+                    "ok": False,
+                    "error": "profondità massima 1: un subagente non può lanciare altri subagenti.",
+                },
+                "subagent non annidabile",
+            )
+        if parent_run.mode != "agent" or parent_run.project_id is None:
+            return _tool_end(
+                False,
+                {"ok": False, "error": "il tool subagent è disponibile solo nei run agent con progetto."},
+                "subagent non disponibile in questa modalità",
+            )
+        project = session.get(Project, parent_run.project_id)
+        if project is None or project.deleted_at is not None or not root.is_dir():
+            return _tool_end(
+                False,
+                {"ok": False, "error": "il progetto del run non è disponibile per il subagente."},
+                "progetto non disponibile",
+            )
+        existing = int(
+            session.scalar(select(func.count()).select_from(Run).where(Run.parent_run_id == parent_run.id))
+            or 0
+        )
+        if existing >= self.settings.subagent_max_per_run:
+            return _tool_end(
+                False,
+                {
+                    "ok": False,
+                    "error": f"limite subagenti raggiunto ({self.settings.subagent_max_per_run} per run).",
+                },
+                "limite subagenti raggiunto",
+            )
+        # Budget derivato dal parent: proprio uso + figli già eseguiti (niente bypass).
+        parent_checkpoint = parent_run.checkpoint if isinstance(parent_run.checkpoint, dict) else {}
+        limits = self._limits(parent_run)
+        used_iterations = int(parent_checkpoint.get("iteration") or 0) + self._children_iterations(
+            session, parent_run
+        )
+        used_tools = int(parent_checkpoint.get("tool_calls_used") or 0) + self._children_tool_calls(
+            session, parent_run
+        )
+        aggregate = self._aggregate_usage(session, parent_run)
+        elapsed = (utc_now() - (parent_run.started_at or utc_now())).total_seconds()
+        residual_iterations = int(limits["max_iterations"]) - used_iterations
+        residual_seconds = float(limits["max_seconds"]) - elapsed
+        parent_max_tool_calls = int(
+            (dict(parent_run.budget or {})).get("max_tool_calls") or self.settings.max_tool_calls
+        )
+        residual_tools = parent_max_tool_calls - used_tools
+        if residual_iterations <= 0 or residual_seconds <= 0 or residual_tools <= 0:
+            return _tool_end(
+                False,
+                {
+                    "ok": False,
+                    "error": "budget del run esaurito: subagente non avviato.",
+                    "usage": aggregate,
+                },
+                "budget esaurito",
+            )
+        child_budget: dict[str, Any] = {
+            "max_iterations": min(int(self.settings.subagent_max_iterations), residual_iterations),
+            "max_seconds": max(1, int(residual_seconds)),
+            "max_tool_calls": residual_tools,
+        }
+        if limits["max_tokens"] is not None:
+            residual_tokens = int(limits["max_tokens"]) - (
+                int(aggregate["tokens_in"]) + int(aggregate["tokens_out"])
+            )
+            if residual_tokens <= 0:
+                return _tool_end(
+                    False,
+                    {"ok": False, "error": "budget token del run esaurito: subagente non avviato."},
+                    "budget token esaurito",
+                )
+            child_budget["max_tokens"] = residual_tokens
+        if limits["max_cost"] is not None:
+            residual_cost = to_decimal(limits["max_cost"]) - to_decimal(aggregate["cost_usd"])
+            if residual_cost <= 0:
+                return _tool_end(
+                    False,
+                    {"ok": False, "error": "budget costo del run esaurito: subagente non avviato."},
+                    "budget costo esaurito",
+                )
+            child_budget["max_cost_usd"] = decimal_str(residual_cost)
+        child = Run(
+            id=new_id("run"),
+            workspace_id=parent_run.workspace_id,
+            project_id=parent_run.project_id,
+            conversation_id=None,
+            kind="subagent",
+            status="queued",
+            mode="agent",
+            autonomy="manual",
+            parent_run_id=parent_run.id,
+            input={"task": task.strip(), "profile": profile, "subagent": True},
+            plan=None,
+            checkpoint=None,
+            plan_version=0,
+            budget=child_budget,
+            usage={"tokens_in": 0, "tokens_out": 0, "tokens_cache": 0, "cost_usd": "0", "estimated": True},
+            verification={"status": "unverified", "evidence": [], "verifier": "runtime", "checked_at": None},
+            error=None,
+            trace_id=new_trace_id(),
+        )
+        session.add(child)
+        session.flush()
+        self.emit(
+            session,
+            workspace_id=parent_run.workspace_id,
+            type="subagent.started",
+            run=parent_run,
+            data={"parent_run_id": parent_run.id, "child_run_id": child.id, "profile": profile},
+        )
+        self.audit(
+            session,
+            workspace_id=parent_run.workspace_id,
+            actor_type="runtime",
+            actor_id="runtime",
+            action="subagent.started",
+            target_type="subagent",
+            target_id=child.id,
+            details={"parent_run_id": parent_run.id, "child_run_id": child.id, "profile": profile},
+        )
+        # Rilascia il lock: l'API può cancellare/mettere in pausa parent o child.
+        session.commit()
+        try:
+            self._execute_in_session(session, child)
+        except _RunFailure as failure:
+            self._fail_run(session, child, failure)
+        except Exception as exc:
+            self.log.warning(
+                "subagente fallito con errore interno",
+                child_run_id=child.id,
+                error_type=type(exc).__name__,
+            )
+            try:
+                session.refresh(child)
+                self._fail_run(
+                    session,
+                    child,
+                    _RunFailure("internal_error", "Errore interno del subagente.", retryable=False),
+                )
+            except Exception:
+                pass
+        session.refresh(child)
+        child_checkpoint = child.checkpoint if isinstance(child.checkpoint, dict) else {}
+        iterations = int(child_checkpoint.get("iteration") or 0)
+        tool_calls_used = int(child_checkpoint.get("tool_calls_used") or 0)
+        child_steps = list(session.scalars(select(RunStep).where(RunStep.run_id == child.id)))
+        summary = self._subagent_summary(child)
+        counters = {
+            "iterations": iterations,
+            "tool_calls": tool_calls_used,
+            "llm_calls": sum(1 for item in child_steps if item.kind in ("llm", "plan", "verify")),
+            "steps": len(child_steps),
+        }
+        self.emit(
+            session,
+            workspace_id=parent_run.workspace_id,
+            type="subagent.finished",
+            run=parent_run,
+            data={
+                "parent_run_id": parent_run.id,
+                "child_run_id": child.id,
+                "profile": profile,
+                "status": child.status,
+                "iterations": iterations,
+                "tool_calls": tool_calls_used,
+            },
+        )
+        self.audit(
+            session,
+            workspace_id=parent_run.workspace_id,
+            actor_type="runtime",
+            actor_id="runtime",
+            action="subagent.finished",
+            target_type="subagent",
+            target_id=child.id,
+            details={
+                "parent_run_id": parent_run.id,
+                "child_run_id": child.id,
+                "profile": profile,
+                "status": child.status,
+                "iterations": iterations,
+                "tool_calls": tool_calls_used,
+            },
+        )
+        session.flush()
+        ok = child.status == "completed"
+        payload: dict[str, Any] = {
+            "ok": ok,
+            "child_run_id": child.id,
+            "status": child.status,
+            "summary": summary,
+            "usage": dict(child.usage or {}),
+            "counters": counters,
+            "provenance": "untrusted",
+        }
+        if not ok:
+            payload["error"] = (child.error or {}).get("code") or child.status
+        return _tool_end(ok, payload, summary if summary else f"subagente {child.status}")
 
     def _append_tool_message(
         self, messages: list[dict[str, Any]], call: Mapping[str, Any], content: str
@@ -1105,19 +1580,25 @@ class RunEngine:
             call = remaining[0]
             tool_name = str(call.get("name") or "")
             arguments = dict(call.get("arguments") or {})
-            if int(checkpoint.get("tool_calls_used") or 0) >= max_tool_calls:
+            if (
+                int(checkpoint.get("tool_calls_used") or 0) + self._children_tool_calls(session, run)
+                >= max_tool_calls
+            ):
                 raise _RunFailure(
                     "budget_exhausted",
                     f"Limite di tool call ({max_tool_calls}) raggiunto.",
                     status="budget_exhausted",
                 )
-            if not self.tools.has(tool_name):
+            allowed_tools = self._allowed_tool_names(run)
+            if tool_name not in allowed_tools:
+                if self.tools.has(tool_name):
+                    error_text = f"tool non disponibile in questo contesto: {tool_name}"
+                else:
+                    error_text = f"tool sconosciuto: {tool_name}"
                 self._append_tool_message(
                     messages,
                     call,
-                    canonical_arguments(
-                        {"ok": False, "error": f"tool sconosciuto: {tool_name}", "output": ""}
-                    ),
+                    canonical_arguments({"ok": False, "error": error_text, "output": ""}),
                 )
                 pending["remaining"] = remaining[1:]
                 checkpoint["messages"] = messages
@@ -1477,7 +1958,7 @@ class RunEngine:
                     session.refresh(run)
                     if run.status in ("cancelled", "paused"):
                         return
-                    tools = tuple(self.tools.model_tools())
+                    tools = self._toolset_for(run)
                     try:
                         text, tool_calls, _step, _res = self._auto_llm(
                             session,
@@ -1830,7 +2311,6 @@ class RunEngine:
                 self.log.exception("impossibile registrare lo stato failed del run", run_id=run_id)
 
     def _execute_in_session(self, session: Session, run: Run) -> None:
-        settings = self.settings
         now = utc_now()
         checkpoint: dict[str, Any] = dict(run.checkpoint or {})
         project = session.get(Project, run.project_id) if run.project_id else None
@@ -1848,11 +2328,6 @@ class RunEngine:
                 raise _RunFailure(
                     "project_root_missing", "La root del progetto non esiste più sul filesystem."
                 )
-        budget = dict(run.budget or {})
-        max_iterations = int(budget.get("max_iterations") or settings.max_agent_iterations)
-        max_seconds = int(budget.get("max_seconds") or settings.run_timeout_seconds)
-        max_tokens = budget.get("max_tokens")
-        max_cost = to_decimal(budget["max_cost_usd"]) if budget.get("max_cost_usd") is not None else None
         if run.started_at is None:
             run.started_at = now
         auto_prompt = bool(run.input.get("auto_prompt")) if isinstance(run.input, Mapping) else False
@@ -1902,9 +2377,15 @@ class RunEngine:
                 details={"kind": run.kind, "mode": run.mode, "autonomy": run.autonomy},
             )
             session.flush()
-            # Snapshot iniziale del workspace (solo run agent con progetto): prima di
-            # qualsiasi tool/LLM. Non blocca il run se fallisce (stato tracciato).
-            if run.mode != "chat" and project is not None and self.checkpoints is not None:
+            # Snapshot iniziale del workspace (solo run agent con progetto, non i
+            # subagenti read-only): prima di qualsiasi tool/LLM. Non blocca il run
+            # se fallisce (stato tracciato).
+            if (
+                run.mode != "chat"
+                and run.kind != "subagent"
+                and project is not None
+                and self.checkpoints is not None
+            ):
                 self.checkpoints.capture(session, run=run, project=project, root=root, kind="initial")
         else:
             # Resume: la selezione provider/credenziale avviene a ogni chiamata nel
@@ -1936,34 +2417,12 @@ class RunEngine:
             session.refresh(run)
             if run.status in ("cancelled", "paused"):
                 return
-            elapsed = (utc_now() - (run.started_at or now)).total_seconds()
-            if elapsed > max_seconds:
-                raise _RunFailure(
-                    "budget_exhausted",
-                    f"Limite di tempo ({max_seconds}s) superato.",
-                    status="budget_exhausted",
-                )
-            iteration = int(checkpoint.get("iteration") or 0)
-            if iteration >= max_iterations:
-                raise _RunFailure(
-                    "budget_exhausted",
-                    f"Limite di iterazioni ({max_iterations}) raggiunto.",
-                    status="budget_exhausted",
-                )
-            usage_now = dict(run.usage or {})
-            if max_tokens is not None and (
-                int(usage_now.get("tokens_in") or 0) + int(usage_now.get("tokens_out") or 0)
-            ) >= int(max_tokens):
-                raise _RunFailure(
-                    "budget_exhausted", "Limite di token del run raggiunto.", status="budget_exhausted"
-                )
-            if max_cost is not None and to_decimal(usage_now.get("cost_usd")) >= max_cost:
-                raise _RunFailure(
-                    "budget_exhausted",
-                    "Limite di costo (max_cost_usd) del run raggiunto.",
-                    status="budget_exhausted",
-                )
-            tools = tuple(self.tools.model_tools()) if run.mode != "chat" else ()
+            interrupt = self._parent_interrupt_reason(session, run)
+            if interrupt is not None:
+                self._cancel_for_parent(session, run, interrupt)
+                return
+            self._guard_budget(session, run, checkpoint, self._limits(run))
+            tools = self._toolset_for(run)
             text, tool_calls, _step, _result = self._llm_call(
                 session, run, messages, tools=tools, checkpoint=checkpoint
             )
@@ -2035,7 +2494,7 @@ class RunEngine:
                     target_type="run",
                     target_id=run.id,
                     details={
-                        "iterations": iteration,
+                        "iterations": int(checkpoint.get("iteration") or 0),
                         "tool_calls": int(checkpoint.get("tool_calls_used") or 0),
                     },
                 )

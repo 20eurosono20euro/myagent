@@ -123,6 +123,10 @@ class Settings(BaseSettings):
     # Usage (B-07)
     usage_default_window_hours: int = Field(default=24, ge=1, le=24 * 90)
 
+    # Subagenti isolati read-only v1
+    subagent_max_per_run: int = Field(default=3, ge=1, le=20)
+    subagent_max_iterations: int = Field(default=4, ge=1, le=50)
+
     # Checkpoint del workspace e rewind (CKPT-01..03)
     workspace_checkpoints_enabled: bool = True
     workspace_checkpoints_max_file_bytes: int = Field(default=2 * 1024 * 1024, ge=1, le=1024 * 1024 * 1024)

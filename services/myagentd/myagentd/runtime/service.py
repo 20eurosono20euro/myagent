@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from myagentd.auth.tokens import AuthContext
@@ -300,6 +300,10 @@ class RuntimeService:
                 "loop_rounds": int(checkpoint.get("loop_rounds") or (1 if run.started_at else 0)),
                 "replans": int(checkpoint.get("replans") or 0),
                 "tasks_completed": int(checkpoint.get("tasks_completed") or 0),
+                "subagent_calls": int(
+                    session.scalar(select(func.count()).select_from(Run).where(Run.parent_run_id == run.id))
+                    or 0
+                ),
             },
             "steps": [self._step_view(step) for step in steps],
             "result": self._result_from_checkpoint(run),

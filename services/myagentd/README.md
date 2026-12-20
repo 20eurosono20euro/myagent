@@ -19,6 +19,12 @@
 > iniziale e prima di ogni task/tool; `POST /runs/{id}/plan/approve` e
 > `PATCH /runs/{id}/plan` (If-Match su `plan_version`) gestiscono revisione e
 > approvazione. I replan dei round successivi restano automatici.
+> **Subagenti isolati read-only v1 fatti**: tool `subagent` (solo run agent del
+> parent) con profili `researcher`/`reviewer`/`explorer`, run figlio
+> `kind="subagent"` con `parent_run_id`, contesto separato, solo tool R0,
+> profondità 1, max 3 per parent, budget aggregato sul parent (iterazioni,
+> tool call, token, costo), eventi/audit `subagent.started/finished`, contatore
+> `subagent_calls`. Delega sincrona (niente background/parallelo/team).
 > **Checkpoint del workspace e rewind (CKPT-01..03) fatti**: store ombra
 > content-addressed (sha256, 0700/0600, fuori dal repo, mai commit Git), snapshot
 > iniziale + dopo tool modificanti (`fs.write`/`fs.patch`/`shell.exec`),
@@ -99,6 +105,7 @@ Vedi [`myagentd/core/settings.py`](myagentd/core/settings.py) per l'elenco compl
 | B-06: pool multi-chiave (strategie, lease, cooldown/circuit breaker, failover pre-stream), quota group CRUD+reset, budget ledger | fatto | `pool/manager.py`, `runtime/engine.py`, `providers/admin_service.py`, `api/routers/providers.py` |
 | Plan Review: `input.plan_review`/`MessageCreateRequest.plan_review`, pausa `pause_reason=plan_review` prima dei task, `POST /runs/{id}/plan/approve`, `PATCH /runs/{id}/plan` (If-Match), eventi `plan.review.requested`/`plan.approved`, `plan.updated.reason=manual` | fatto | `runtime/engine.py`, `runtime/service.py`, `runtime/autoprompt.py`, `api/routers/runs.py` |
 | Checkpoint del workspace e rewind (CKPT-01..03): modelo `WorkspaceCheckpoint` (migrazione `2c7664d42b7d`), store ombra sha256 0700/0600, cattura initial/after_tool, API lista/dettaglio/rewind con conferma+conflitto+force, retention+GC; tool `fs.patch` R1 | fatto | `checkpoints/`, `runtime/engine.py`, `api/routers/runs.py`, `tools/registry.py` |
+| Subagenti isolati read-only v1: tool `subagent` (R0, profili), run figlio `kind="subagent"` sincrono con `parent_run_id`, contesto separato, toolset R0, budget aggregato sul parent, eventi `subagent.started/finished`, `RunCounters.subagent_calls` | fatto | `runtime/subagents.py`, `runtime/engine.py`, `tools/registry.py`, `runtime/service.py` |
 | B-05: adapter canonici (`openai_chat`, `openai_responses`, `openai_compatible`, `anthropic_messages`, `gemini`, `ollama`, `lmstudio`, `fake`), error mapping, SSRF base; CRUD provider/credenziali (secret write-only nel vault, masked/fingerprint, ETag/If-Match, rotazione, kill switch); test/probe con consenso; catalogo modelli | fatto | `myagentd/providers/`, `api/routers/providers.py`, `core/netguard.py` |
 | B-13 audience: route admin solo sul listener admin (404 sull'operatore); `/status`, `/openapi.json` autenticati | fatto | `api/app.py`, `api/deps.py`, `api/routers/system.py` |
 | Rate limit auth/pairing in memoria + `Retry-After`/`X-RateLimit-*` | fatto (per-processo) | `auth/rate_limit.py` |
@@ -237,6 +244,90 @@ solo NON rinnova la freschezza. Sul listener operatore la rotta non esiste (404)
 - **Setting** `MYAGENTD_POOL_*`: `pool_lease_ttl_seconds`, `pool_max_attempts`,
   `pool_circuit_failures`, `pool_circuit_cooldown_seconds`,
   `pool_rate_limit_cooldown_seconds`, `pool_default_cooldown_seconds`.
+
+## Subagenti isolati read-only v1 (sincroni, profondità 1)
+
+- **Tool `subagent`** (rischio `R0_read`, quindi senza approvazione e senza
+  snapshot workspace): disponibile solo nei run `agent` **del parent** (non
+  chat, non subagenti figli; il tool non è nel toolset del figlio). Args
+  `{task: str 1–8000, profile?: "researcher"|"reviewer"|"explorer"}` (default
+  `researcher`); nessun system prompt libero. `POST /runs` rifiuta ancora
+  `kind="subagent"` (400).
+- **Profili** (`runtime/subagents.py`): prompt di sistema dedicati; il contesto
+  del figlio è costruito dall'harness = profilo + progetto/root + istruzioni
+  progetto (`project.instructions`, `AGENTS.md`, `CLAUDE.md`) + regole
+  read-only; il messaggio utente è solo il `task`. Il contesto del parent NON
+  viene passato implicitamente.
+- **Toolset del figlio**: solo tool con `risk_class=R0_read` tranne `subagent`
+  (`fs.list`, `fs.read`, `git.status`, `git.diff`); nessun `fs.write`/
+  `fs.patch`/`shell.exec`/`subagent`, nessuna approvazione (R0 è sempre allow),
+  autonomia del figlio `manual` (non eredita quella del parent). Se il modello
+  chiede un tool non disponibile → errore tool normale
+  (`tool non disponibile in questo contesto: …`), nessuno step tool/effetto.
+  Il figlio non genera checkpoint del workspace.
+- **Run figlio**: creato inline dal parent con `kind="subagent"`,
+  `parent_run_id`, stesso project/workspace, `mode="agent"`, autonomia
+  `manual`, `input={"task","profile","subagent":true}`, budget derivato, traccia
+  propria; visibile in `GET /runs` e `GET /runs/{id}` (con `parent_run_id`,
+  step/usage/counter propri). Eseguito **sincrono** nello stesso worker; il
+  parent resta in attesa; niente parziali/paralleli. Profondità massima 1
+  (guardia nel tool + toolset); al massimo `subagent_max_per_run` (default 3)
+  figli per parent → oltre, errore tool `limite subagenti raggiunto (N per run)`.
+- **Target/provider**: il figlio eredita il target corrente del parent
+  (`provider_id`/`credential_id`/`model` dal checkpoint del parent); se non più
+  eleggibile (cooldown/quarantena/lease/disabled) ricade sulla selezione
+  normale del pool. Lease acquisito/rilasciato per chiamata.
+- **Budget aggregato** (parent = proprio + figli; niente bypass):
+  `max_iterations` = iterazioni del parent + somma iterazioni dei figli;
+  `max_tool_calls` = tool call del parent + somma tool call dei figli;
+  `max_tokens`/`max_cost_usd` = usage del parent + somma usage dei figli;
+  `max_seconds` sul tempo del parent. Il budget del figlio è derivato dal
+  residuo del parent: `max_iterations=min(subagent_max_iterations=4, residuo)`,
+  `max_seconds=max(1, residuo)`, `max_tool_calls=residuo`,
+  `max_tokens`/`max_cost_usd=residuo` se il parent li imposta. Se il residuo è
+  esaurito il figlio non viene avviato (errore tool
+  `budget … esaurito: subagente non avviato`); se il figlio esaurisce il proprio
+  cap → run figlio `budget_exhausted`, il parent riceve un risultato tool
+  onesto `{ok:false, status:"budget_exhausted", …}` e prosegue/termina secondo
+  il proprio budget. **Contabilità**: l'usage del figlio è registrato sul run
+  figlio (step/`usage_events` con `run_id`=figlio); `run.usage` del parent resta
+  il proprio; `/usage/summary` per run separa i due (nessun doppio conteggio);
+  by_project/by_provider includono entrambi una volta. I `counters` del parent
+  (`iterations`/`llm_calls`) restano i **suoi**; il consumo per il budget è
+  quindi ≥ dei counter (dichiarato).
+- **`RunCounters`**: aggiunto `subagent_calls` (numero di run figli del run; 0
+  per i figli). Non cambia il significato di `iterations`/`llm_calls` del
+  parent.
+- **Cancel/pause**: il figlio controlla lo stato del parent (e il proprio) a
+  ogni iterazione del loop (prima di ogni chiamata LLM): parent `paused` →
+  figlio `cancelled` con `error.code="parent_paused"`; parent `cancelled` →
+  `parent_cancelled`; evento `run.status` cancelled con reason, audit
+  `run.cancelled`. Il parent riceve il risultato tool con `status="cancelled"` e
+  poi il proprio loop osserva paused/cancelled e si ferma. La chiamata LLM in
+  volo completa prima del boundary (limite v1 dichiarato); il figlio non viene
+  ripreso automaticamente. Un figlio annullato/messo in pausa via API viene
+  rispettato al boundary successivo (se in pausa resta visibile come paused).
+- **Risultato al parent** (contenuto non fidato, `provenance="untrusted"`): JSON
+  `{ok, child_run_id, status, summary, usage, counters, provenance, error?}`;
+  `summary` = ultimo testo assistant del figlio (redatto, ≤2000 char).
+  `tool.result` event con provenance untrusted; step tool del parent con
+  `output.subagent=true`.
+- **Eventi**: `subagent.started {parent_run_id, child_run_id, profile}` e
+  `subagent.finished {parent_run_id, child_run_id, profile, status, iterations,
+  tool_calls}` con envelope `run_id` = parent; il figlio ha i propri eventi
+  (`run.status`, `usage.updated`, step, `run.completed`). **Audit**:
+  `subagent.started`/`subagent.finished` (`target_type="subagent"`,
+  `target_id=child_run_id`, details con parent/child/profile[/status/iterations/
+  tool_calls]); nessun contenuto del figlio nei log/audit.
+- **Setting**: `MYAGENTD_SUBAGENT_MAX_PER_RUN` (3), `MYAGENTD_SUBAGENT_MAX_ITERATIONS`
+  (4). Fake (solo con `MYAGENTD_ENABLE_FAKE_PROVIDER=true`): opzioni
+  `subagent_tool_plan` e `subagent_final_text` per il figlio (altrimenti usa
+  `tool_plan`/`final_text`); il motore passa `options["subagent"]=true` nelle
+  chiamate del figlio (gli adapter reali ignorano `options`).
+- **Limiti v1**: sincrono, nessun background/parallelo/team, nessun contesto
+  condiviso col parent, nessun override modello/profilo agent, nessuna
+  approvazione/autonomia nel figlio, nessun checkpoint workspace per il figlio,
+  niente ripresa del figlio se interrotto (rilanciare `subagent`).
 
 ## Checkpoint del workspace e rewind (CKPT-01..03)
 

@@ -353,6 +353,11 @@ class CredentialPool:
             return "fake-chat"
         raise PoolUnavailable("model_required: indica `model` nel run o imposta `default_model` sul provider")
 
+    def reveal_credential(self, session: Session, provider: Provider, credential: Credential) -> str:
+        """Rivela il segreto di una credenziale specifica (per l'eredità del target del parent)."""
+
+        return self._reveal(session, provider, credential)
+
     def _reveal(self, session: Session, provider: Provider, credential: Credential) -> str:
         repo = CredentialSecretRepository(session, self.vault)
         try:

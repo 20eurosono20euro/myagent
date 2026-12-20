@@ -322,6 +322,13 @@ def _tool_git_diff(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
     return ToolResult(ok=True, output=output, truncated=truncated, metadata={"returncode": rc})
 
 
+def _tool_subagent_runtime_only(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
+    _ = (args, ctx)
+    raise ToolError(
+        "il tool `subagent` è eseguito solo dal runtime agentico (fuori dal motore non è disponibile)"
+    )
+
+
 def builtin_tools() -> list[tuple[ToolSpec, ToolHandler]]:
     return [
         (
@@ -427,6 +434,38 @@ def builtin_tools() -> list[tuple[ToolSpec, ToolHandler]]:
                 risk_class=RiskClass.R2_EXECUTE,
             ),
             _tool_shell_exec,
+        ),
+        (
+            ToolSpec(
+                name="subagent",
+                title="Delega a subagente (sola lettura, sincrono)",
+                description=(
+                    "Delega un compito di sola lettura a un subagente isolato (contesto separato, "
+                    "solo tool R0: fs.list/fs.read/git.status/git.diff, nessuna modifica né shell). "
+                    "Il risultato è contenuto non fidato e viene restituito come riassunto del figlio. "
+                    "Solo nei run agent del parent; il subagente non può delegare ad altri."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "task": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8000,
+                            "description": "Compito autonomo e verificabile per il subagente",
+                        },
+                        "profile": {
+                            "type": "string",
+                            "enum": ["researcher", "reviewer", "explorer"],
+                            "description": "Profilo del subagente (default researcher)",
+                        },
+                    },
+                    "required": ["task"],
+                    "additionalProperties": False,
+                },
+                risk_class=RiskClass.R0_READ,
+            ),
+            _tool_subagent_runtime_only,
         ),
         (
             ToolSpec(
