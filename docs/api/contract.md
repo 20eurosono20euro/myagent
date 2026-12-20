@@ -78,6 +78,7 @@ della porta admin.
   `forbidden`, `not_found`, `method_not_allowed`, `conflict`, `idempotency_conflict`,
   `precondition_failed`, `rate_limited`, `pairing_expired`,
   `pairing_rate_limited`, `pairing_pending`, `pairing_not_confirmed`,
+  `reauth_token_invalid`,
   `approval_expired`, `approval_hash_mismatch`, `input_required`,
   `run_not_waiting_input`, `artifact_too_large`, `plan_version_conflict`,
   `invalid_state`, `restore_failed`,
@@ -94,7 +95,7 @@ della porta admin.
 |---|---|---|
 | `GET /api/v1/health` | no | Liveness minimale: `{status:"ok", version, api_version, uptime_s}`. Nessun dettaglio interno. |
 | `GET /api/v1/status` | sì | Stato dettagliato per il client: DB, servizio, versione, modalità demo no; provider configurati (solo nomi/stato), code, scheduler. Nessun segreto. |
-| `GET /api/v1/openapi.json` | sì | Schema OpenAPI 3.1. In produzione può essere disabilitato via config. |
+| `GET /api/v1/openapi.json` | sì | Schema OpenAPI 3.1 del contratto versionato (`docs/api/openapi.yaml`), non lo schema auto-generato dal framework. In produzione può essere disabilitato via config. |
 | `GET /api/v1/logs` | admin | Log strutturati redatti, filtrabili per livello/componente/run, con retention configurata. |
 
 ## 3. Bootstrap, pairing, dispositivi, sessioni
@@ -129,6 +130,7 @@ casi senza conferma non esistono token.
 | `POST /api/v1/auth/pairings/{pairing_id}/cancel` | admin o dispositivo richiedente | Annulla; nessun token emesso. |
 | `POST /api/v1/auth/refresh` | refresh token | `{ "refresh_token" }` → nuova coppia access/refresh (rotazione). Riuso → `401`, revoca famiglia. |
 | `POST /api/v1/auth/logout` | sì | Revoca sessione corrente; `204`. |
+| `POST /api/v1/auth/step-up` | sessione admin, admin listener | `{ "reauth_token": "..." }` → `{ "reauthenticated": true, "authenticated_at", "admin_recent_until" }`. Token locale monouso; invalido/scaduto/riusato → `403 reauth_token_invalid`. |
 | `GET /api/v1/devices` | admin | Elenco dispositivi (nome, piattaforma, ultimo accesso, scadenza, stato, scope), senza segreti. |
 | `DELETE /api/v1/devices/{device_id}` | admin | Revoca dispositivo e sessioni; `204`. |
 | `GET/POST /api/v1/devices/{device_id}/push-subscription` | dispositivo stesso/admin | Registra o legge l'endpoint push (`provider`: `unifiedpush`/`ntfy`/`fcm`, endpoint/topic/token opaco, scadenza). Il backend invia notifiche wake-only; nessun comando eseguibile dalla notifica. |
@@ -136,6 +138,17 @@ casi senza conferma non esistono token.
 | `GET /api/v1/auth/me` | sì | Identità del dispositivo/sessione, scope, audience, workspace. |
 | `GET/POST /api/v1/api-tokens` | admin | Token per automazioni: nome, scope, scadenza; il valore completo è mostrato **una sola volta** alla creazione. |
 | `DELETE /api/v1/api-tokens/{token_id}` | admin | Revoca immediata. |
+
+La freschezza admin (`interactive_recent`) si misura dalla **prima autenticazione
+interattiva della famiglia di sessione** (bootstrap, pairing/claim o `complete`
+senza conferma); il refresh ruota i token ma non la rinnova. Dopo
+`admin_recent_seconds` le azioni admin rispondono `403 forbidden` finché non si
+esegue uno **step-up locale**: `myagentd admin-token` scrive un token monouso in
+`$XDG_RUNTIME_DIR/myagentd/admin-token.json` (0600, TTL 120 s), il client admin
+lo invia a `POST /api/v1/auth/step-up` sul listener admin. Il token non viaggia
+in argv/log, viene consumato dall'uso e non è raggiungibile da client remoti.
+L'ultimo dispositivo admin attivo non è revocabile via API (`409 conflict`); il
+recupero resta locale via CLI.
 
 `qr_payload` esempio:
 

@@ -2,15 +2,16 @@ openapi: 3.1.0
 info:
   title: mYagent API
   version: 1.0.0-draft.1
-  summary: Contratto REST/SSE del backend myagentd (bozza non implementata).
+  summary: Contratto REST/SSE del backend myagentd.
   description: |
     Bozza del contratto API di mYagent allineata a `docs/api/contract.md`
     (Fase 2, task T-05).
 
-    **Stato.** Non esiste ancora un server: questo documento e' un contratto di
-    progetto, non una dichiarazione di funzionalita' implementate. La presenza
-    di un endpoint o di un campo non implica che sia disponibile nella build
-    corrente; le fasi di consegna sono descritte in `docs/05-roadmap.md`.
+    **Stato.** Il backend `myagentd` ha un primo nucleo implementato e testato
+    (auth, vault, provider, runtime minimale); questo documento resta il
+    contratto versionato e puo' includere endpoint o campi non ancora
+    disponibili nella build corrente. La presenza di un endpoint non implica
+    che sia implementato: le fasi di consegna sono in `docs/05-roadmap.md`.
 
     ## Convenzioni
 
@@ -2374,6 +2375,41 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /auth/step-up:
+    post:
+      tags: [Auth, admin]
+      operationId: stepUpAdminSession
+      summary: Rinnova la freschezza della sessione admin
+      description: >-
+        Richiede una sessione admin sul listener admin e un token monouso emesso
+        localmente da `myagentd admin-token` (file 0600 nella runtime dir, TTL
+        120s, mai in argv/log). Aggiorna `authenticated_at` della famiglia di
+        sessione; il refresh dei token non rinnova la freschezza. Token
+        invalido, scaduto o riusato: 403 `reauth_token_invalid`, senza
+        distinguere i casi. Nessun endpoint remoto di step-up.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StepUpRequest'
+      responses:
+        '200':
+          description: Sessione admin rinnovata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StepUpResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         default:
           $ref: '#/components/responses/UnexpectedError'
   /auth/refresh:
@@ -6274,6 +6310,7 @@ components:
             - pairing_rate_limited
             - pairing_pending
             - pairing_not_confirmed
+            - reauth_token_invalid
             - approval_expired
             - approval_hash_mismatch
             - input_required
@@ -6728,6 +6765,31 @@ components:
           type: string
           writeOnly: true
           description: Refresh token monouso; il riuso di un token gia' usato revoca la famiglia di sessioni.
+    StepUpRequest:
+      type: object
+      description: Token monouso emesso localmente da `myagentd admin-token`.
+      required: [reauth_token]
+      properties:
+        reauth_token:
+          type: string
+          writeOnly: true
+          description: Token locale monouso (TTL 120s), mai loggato.
+    StepUpResult:
+      type: object
+      description: Esito dello step-up admin locale.
+      required: [reauthenticated, authenticated_at, admin_recent_until]
+      properties:
+        reauthenticated:
+          type: boolean
+          enum: [true]
+        authenticated_at:
+          type: string
+          format: date-time
+          description: Prima autenticazione interattiva della famiglia dopo lo step-up.
+        admin_recent_until:
+          type: string
+          format: date-time
+          description: Istante fino al quale la sessione soddisfa `interactive_recent`.
     WorkspaceRef:
       type: object
       description: Riferimento compatto al workspace.
@@ -6750,7 +6812,9 @@ components:
           type: boolean
           description: >-
             True se la sessione soddisfa il requisito di "sessione interattiva
-            recente" per le azioni sensibili. Da confermare come campo esposto.
+            recente" per le azioni sensibili. La freschezza si misura dalla
+            prima autenticazione interattiva della famiglia; il refresh non la
+            rinnova. Serve uno step-up locale per rinnovarla.
     AuthMe:
       type: object
       description: Identita' del dispositivo/sessione, scope, audience e workspace corrente.

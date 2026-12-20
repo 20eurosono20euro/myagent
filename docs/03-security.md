@@ -122,6 +122,15 @@ Questi limiti vanno comunicati chiaramente nella documentazione utente.
   (non rivela la sua esistenza).
 - La CLI locale amministra tramite socket/porta admin con permessi utente; non
   esiste un'opzione "esponi admin su 0.0.0.0".
+- Le azioni admin richiedono una **sessione interattiva recente**. La freschezza
+  si misura dalla prima autenticazione interattiva della famiglia di sessione
+  (bootstrap, pairing/claim o `complete` senza conferma); il refresh non la
+  rinnova. Scaduta, serve uno **step-up locale**: `myagentd admin-token` scrive un
+  token monouso in `$XDG_RUNTIME_DIR/myagentd/admin-token.json` (0600, TTL 120 s,
+  mai in argv/log), consumato da `POST /auth/step-up` sul listener admin con una
+  sessione admin valida. Nessun endpoint remoto di step-up.
+- L'ultimo dispositivo admin attivo non può essere revocato via API: si evita
+  l'auto-lockout dal desktop; il recupero resta locale via CLI.
 
 ### 3.3 Sessione e revoca
 
