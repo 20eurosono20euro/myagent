@@ -2295,6 +2295,10 @@ textarea:focus-visible {
   background: rgba(139, 92, 246, 0.1);
 }
 
+.autoprompt-option.is-disabled {
+  opacity: 0.55;
+}
+
 .autoprompt-option__copy {
   display: flex;
   flex: 1;
@@ -2352,6 +2356,11 @@ textarea:focus-visible {
 .switch[aria-checked="true"] .switch__thumb {
   background: #fff;
   transform: translateX(14px);
+}
+
+.switch:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .loop-rounds {

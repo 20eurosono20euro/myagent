@@ -44,6 +44,7 @@ export function App() {
   const [autonomy, setAutonomy] = useState<AutonomyLevel>("assisted");
   const [autoPrompt, setAutoPrompt] = useState(true);
   const [loopRounds, setLoopRounds] = useState(2);
+  const [planReview, setPlanReview] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [approvalDecision, setApprovalDecision] = useState<ApprovalDecision>("pending");
   const nextToastId = useRef(0);
@@ -168,7 +169,8 @@ export function App() {
     const loopLabel = draft.autoPrompt
       ? `Auto Prompting attivo, ${draft.loopRounds} round massimi`
       : "Auto Prompting disattivato";
-    const feedback = `Anteprima: nessuna attività è stata inviata. ${loopLabel}. Il runtime sarà collegato in Fase 4.`;
+    const planLabel = draft.planReview ? " · Plan Review attivo" : "";
+    const feedback = `Anteprima: nessuna attività è stata inviata. ${loopLabel}${planLabel}. Il runtime sarà collegato in Fase 4.`;
     setDrawerFeedback(feedback);
     showToast(
       `Anteprima: “${draft.goal.slice(0, 48)}${
@@ -282,14 +284,19 @@ export function App() {
           autonomy={autonomy}
           autoPrompt={autoPrompt}
           loopRounds={loopRounds}
+          planReview={planReview}
           feedback={drawerFeedback}
           onGoalChange={(value) => {
             setGoal(value);
             if (drawerFeedback) setDrawerFeedback(null);
           }}
           onAutonomyChange={setAutonomy}
-          onAutoPromptChange={setAutoPrompt}
+          onAutoPromptChange={(enabled) => {
+            setAutoPrompt(enabled);
+            if (!enabled) setPlanReview(false);
+          }}
           onLoopRoundsChange={setLoopRounds}
+          onPlanReviewChange={setPlanReview}
           onClose={() => {
             setDrawerOpen(false);
             setDrawerFeedback(null);

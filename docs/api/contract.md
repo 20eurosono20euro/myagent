@@ -246,7 +246,7 @@ stime e ledger; il catalogo prezzi è versionato internamente con fonte e data.
 | `POST /api/v1/conversations` | `{project_id?, title?, default_model?}` → conversazione. |
 | `GET/PATCH/DELETE /api/v1/conversations/{conversation_id}` | Dettaglio/modifica/eliminazione. |
 | `GET /api/v1/conversations/{conversation_id}/messages` | Messaggi paginati; includere blocchi tool/artefatti referenziati. |
-| `POST /api/v1/conversations/{conversation_id}/messages` | Crea un nuovo turno e avvia un run. Body: `{client_message_id, content, attachments:[file_id], model?, mode:"chat"|"agent", autonomy?, auto_prompt?, max_loop_rounds?, agent_id?, team_id?, workflow_id?, context_options?}`. `202` con `{run_id, user_message_id, assistant_message_id}`. |
+| `POST /api/v1/conversations/{conversation_id}/messages` | Crea un nuovo turno e avvia un run. Body: `{client_message_id, content, attachments:[file_id], model?, mode:"chat"|"agent", autonomy?, auto_prompt?, max_loop_rounds?, plan_review?, agent_id?, team_id?, workflow_id?, context_options?}`. `202` con `{run_id, user_message_id, assistant_message_id}`. |
 | `POST /api/v1/conversations/{conversation_id}/compact` | Avvia compaction; restituisce run/task ID. |
 | `POST /api/v1/conversations/{conversation_id}/export` | Esporta Markdown/JSON; redige segreti e limita allegati. |
 | `POST /api/v1/conversations/import` | Importa una conversazione esportata; valida schema/limiti, non esegue tool. |
@@ -265,6 +265,9 @@ Regole:
   annidati (7.1.1); in `chat` la richiesta è rifiutata con
   `400 validation_error`. Con `auto_prompt=true` il default di
   `max_loop_rounds` è 2, altrimenti 1.
+- `plan_review` (default `false`) è ammesso solo con `mode="agent"` e richiede
+  `auto_prompt=true`; in caso contrario `400 validation_error`. Ferma il run
+  dopo il piano iniziale per la revisione (7.1.2).
   Il campo `mode` è esplicito e non può essere cambiato dal modello.
 
 ### 6.1 Comandi slash
@@ -286,6 +289,7 @@ Regole:
 | `POST /api/v1/runs/{run_id}/resume` | Riprende dal checkpoint; richiede che la condizione di pausa sia superseded. |
 | `POST /api/v1/runs/{run_id}/input` | Risponde a una domanda mentre il run è `waiting_input`: `{input_id, text}`; `409 run_not_waiting_input` se non applicabile. |
 | `PATCH /api/v1/runs/{run_id}/plan` | Modifica il piano in `planning`/`paused` con `If-Match` su `plan_version`; non consentito durante l'esecuzione di un'azione; incrementa la versione e produce audit/evento. |
+| `POST /api/v1/runs/{run_id}/plan/approve` | Approva il piano in `paused` con `pause_reason=plan_review`: body `{plan_version, note?}`; versione errata → `409 plan_version_conflict`; stato errato → `409 invalid_state`; riprende il run. Non sostituisce le approvazioni dei tool. |
 | `POST /api/v1/runs/{run_id}/cancel` | Stop cooperativo con motivo; conserva trace e artefatti. |
 | `POST /api/v1/runs/{run_id}/retry` | Crea un **nuovo run** (`retry_of_run_id`) per run `failed`/`interrupted`/`budget_exhausted`; riusa i checkpoint e non duplica side effect confermati. |
 | `GET /api/v1/runs/{run_id}/trace` | Albero compattato di step/chiamate/approvazioni per UI e export. |
@@ -307,7 +311,7 @@ Un run ha: `id`, `kind`, `status`, `mode`, `autonomy`, `project_id`,
 Stati: `queued`, `planning`, `running`, `waiting_approval`, `waiting_input`,
 `paused`, `verifying`, `interrupted`, `completed`, `failed`, `cancelled`,
 `budget_exhausted`. Rifiuto o scadenza di una approvazione → `paused` con
-`pause_reason` (`approval_rejected` / `approval_expired`); un chiarimento →
+`pause_reason` (`approval_rejected` / `approval_expired` / `plan_review`); un chiarimento →
 `waiting_input`; uno stop esplicito → `cancelled`.
 
 ### 7.1.1 Auto Prompting v2 e loop annidati
@@ -343,6 +347,25 @@ Contatori (`RunCounters`) aggiuntivi: `loop_rounds`, `replans`,
 messaggi e pending: pausa, approvazione e ripresa continuano lo stesso task
 senza rieseguire i task `done`.
 
+### 7.1.2 Plan Review
+
+Con `input.plan_review=true` (solo run agent, richiede `input.auto_prompt=true`)
+il piano iniziale viene sottoposto all'utente prima dell'esecuzione
+([ADR-0017](../adr/0017-plan-review-gate.md)):
+
+1. Auto Prompting genera il piano; prima di ogni task/tool il run passa a
+   `paused` con `pause_reason=plan_review`.
+2. Il client può modificare il piano con `PATCH /runs/{run_id}/plan` e `If-Match`
+   su `plan_version` (incrementa la versione) e poi chiamare
+   `POST /runs/{run_id}/plan/approve` con la versione corrente.
+3. `POST /runs/{run_id}/resume` non aggira il gate: senza approvazione risponde
+   `409 invalid_state`.
+
+L'approvazione del piano **non** autorizza i tool: R2+ restano soggetti alla
+policy e alle proprie approvazioni. I replan successivi di Auto Prompting sono
+automatici. In questa fetta non c'è esplorazione read-only durante la
+pianificazione.
+
 ### 7.2 Eventi SSE
 
 **Endpoint unico:** `GET /api/v1/events` con `Authorization` e filtri
@@ -372,7 +395,9 @@ text/event-stream`.
 | `usage.updated` | `{provider_id, credential_id?, model, tokens, cost, estimated}` |
 | `artifact.created` | `{artifact_id, run_id, step_id?, kind, name, size, sha256}` |
 | `verification.updated` | `{run_id, step_id?, status, evidence_count, verifier, round?}` |
-| `plan.updated` | `{run_id, plan_version, reason:"initial"|"replan", task_count, summary?}` |
+| `plan.updated` | `{run_id, plan_version, reason:"initial"|"replan"|"manual", task_count, summary?}`; `manual` dopo `PATCH /runs/{id}/plan` |
+| `plan.review.requested` | `{run_id, plan_version, task_count}` quando il run si ferma per Plan Review |
+| `plan.approved` | `{run_id, plan_version, approved_by}` dopo l'approvazione del piano |
 | `plan.task.started` | `{run_id, round, task_id, title}` |
 | `plan.task.finished` | `{run_id, round, task_id, status, summary?}` |
 | `loop.round.started` | `{run_id, round, max_rounds}` |

@@ -32,7 +32,7 @@ anteprima UI). Il runtime non è implementato.
 | `features-evaluation.md` | completo | Valutazione funzionalità |
 | `api/contract.md` | bozza da congelare | Contratto REST/SSE |
 | `api/openapi.yaml` | bozza | Schema OpenAPI 3.1 |
-| `adr/0001…0016` | accettati | Decisioni di Fase 1–2, harness-first, loop annidati e direzione Fase 11 |
+| `adr/0001…0017` | accettati | Decisioni di Fase 1–2, harness-first, loop annidati, plan review e direzione Fase 11 |
 | `research/*` | completo | Ricerca con fonti al 2026-12-20 |
 | `design/android.md` | specifica | UX mobile e schermate |
 | `screenshots/*` | evidenza | Screenshot reali dell'anteprima |

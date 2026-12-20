@@ -426,6 +426,16 @@ il run può completare con verifica fallita/non verificata, mai con un falso
 `task_index`, fase, piano, messaggi e pending, così pausa/approvazione/ripresa
 continuano esattamente dallo stesso punto.
 
+**Plan Review (ADR-0017).** Con `input.plan_review=true` (solo run agent,
+richiede `auto_prompt=true`), dopo il piano iniziale il run entra in `paused` con
+`pause_reason=plan_review`, prima di ogni task o tool. Il piano si può
+modificare con `PATCH /runs/{run_id}/plan` e `If-Match` su `plan_version`; si
+prosegue solo con `POST /runs/{run_id}/plan/approve` e la versione corrente.
+L'approvazione del piano non concede permessi ai tool: R2+ restano soggetti alle
+proprie approvazioni e alla policy. I replan successivi di Auto Prompting sono
+automatici. In questa fetta non c'è ancora esplorazione read-only durante la
+pianificazione: è un limite dichiarato, non una capacità nascosta.
+
 ### 7.3 Contesto, memoria e compattazione
 
 - Budget di contesto per sezione: system/policy, istruzioni progetto, profilo

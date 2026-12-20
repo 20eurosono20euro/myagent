@@ -230,6 +230,8 @@ x-listeners:
 x-event-data:
   run.status: '#/components/schemas/RunStatusEventData'
   plan.updated: '#/components/schemas/PlanUpdatedEventData'
+  plan.review.requested: '#/components/schemas/PlanReviewRequestedEventData'
+  plan.approved: '#/components/schemas/PlanApprovedEventData'
   plan.task.started: '#/components/schemas/PlanTaskStartedEventData'
   plan.task.finished: '#/components/schemas/PlanTaskFinishedEventData'
   loop.round.started: '#/components/schemas/LoopRoundStartedEventData'
@@ -1950,17 +1952,14 @@ paths:
       operationId: updateRunPlan
       summary: Modifica il piano del run
       description: |
-        Modifica il piano in `planning`/`paused` con If-Match su `plan_version`
-        (header If-Match confrontato con la versione del piano; l'ETag
-        restituito da GET /runs/{run_id} e' derivato da `plan_version`). Non e'
-        consentito durante l'esecuzione di un'azione; 409 `invalid_state`
-        altrimenti. Incrementa `plan_version` e produce audit ed evento (tipo da
-        confermare: es. `run.status` o evento dedicato). 412
-        `precondition_failed` se If-Match non corrisponde; 409
-        `plan_version_conflict` se il backend rileva un conflitto di versione
-        del piano (da confermare se sostituisce 412 in questo endpoint). Deve
-        essere consentito in `planning`/`paused`; da confermare se anche in
-        `waiting_input`/`waiting_approval`.
+        Modifica il piano in `planning` o in `paused` con
+        `pause_reason=plan_review`; If-Match obbligatorio su `plan_version`
+        (accetta `"N"`, `N`, `W/"N"`, `*`). If-Match mancante: 412
+        `precondition_failed`; versione diversa: 409 `plan_version_conflict`;
+        stato diverso: 409 `invalid_state`. Sostituisce il piano, incrementa
+        `plan_version`, non cambia lo stato e produce audit/evento
+        `plan.updated` con reason `manual`. Dopo il PATCH l'approvazione deve
+        usare la nuova versione.
       parameters:
         - $ref: '#/components/parameters/RunId'
         - $ref: '#/components/parameters/IfMatch'
@@ -1992,6 +1991,44 @@ paths:
           $ref: '#/components/responses/Conflict'
         '412':
           $ref: '#/components/responses/PreconditionFailed'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /runs/{run_id}/plan/approve:
+    post:
+      tags: [Runs]
+      operationId: approveRunPlan
+      summary: Approva il piano in revisione
+      description: >-
+        Approva il piano di un run fermo in `paused` con `pause_reason=plan_review`
+        e lo rimette in coda. Richiede `plan_version` corrente (versione errata:
+        409 `plan_version_conflict`); stato diverso: 409 `invalid_state`.
+        L'approvazione non sostituisce le approvazioni dei tool. Non e'
+        idempotente: una seconda chiamata da 409.
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanApprovalRequest'
+      responses:
+        '200':
+          description: Piano approvato; il run torna in coda e il worker riparte.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         default:
           $ref: '#/components/responses/UnexpectedError'
   /runs/{run_id}/trace:
@@ -8214,8 +8251,9 @@ components:
         `client_message_id` deduplica i retry di rete; `Idempotency-Key` e'
         obbligatorio sull'endpoint. `context_options` e' un oggetto aperto (es.
         inclusione memoria/istruzioni): forma da confermare. `auto_prompt` e
-        `max_loop_rounds` sono ammessi solo con `mode="agent"`; in `chat` la
-        richiesta viene rifiutata con 400 validation_error.
+        `max_loop_rounds` e `plan_review` sono ammessi solo con `mode="agent"`
+        (`plan_review` richiede `auto_prompt=true`); in `chat` la richiesta viene
+        rifiutata con 400 validation_error.
       required: [client_message_id, content, mode]
       properties:
         client_message_id:
@@ -8249,6 +8287,13 @@ components:
             Solo `mode="agent"`: round esterni massimi di Auto Prompting. Cap
             lato motore (5); default 2 con `auto_prompt=true`, 1 altrimenti.
             In `chat` e' rifiutato con 400.
+        plan_review:
+          type: boolean
+          default: false
+          description: >-
+            Solo `mode="agent"` e richiede `auto_prompt=true`: ferma il run dopo
+            il piano iniziale per la revisione (paused/plan_review) prima di
+            ogni task/tool. In `chat` o senza auto_prompt e' 400.
         agent_id:
           type: [string, "null"]
         team_id:
@@ -8782,9 +8827,9 @@ components:
           type: [string, "null"]
           description: |
             Motivo della pausa quando `status` e' `paused` (es. `user_requested`,
-            `approval_rejected`, `approval_expired`). Rifiuto o scadenza di una
-            approval portano a `paused`, non a `cancelled`. Elenco dei valori da
-            confermare.
+            `approval_rejected`, `approval_expired`, `plan_review`). Rifiuto o
+            scadenza di una approval e Plan Review portano a `paused`, non a
+            `cancelled`. Elenco dei valori da confermare.
         pending_input:
           oneOf:
             - $ref: '#/components/schemas/InputRequest'
@@ -8800,7 +8845,9 @@ components:
         incrociata). `idempotency` e' il campo citato dal contratto nel body;
         preferire l'header `Idempotency-Key` (la semantica del campo e' da
         confermare). `input.auto_prompt=true` abilita Auto Prompting v2 con loop
-        annidati (round -> task -> tool) e verifier `model_self_review`.
+        annidati (round -> task -> tool) e verifier `model_self_review`;
+        `input.plan_review=true` (richiede `auto_prompt=true`) ferma il run dopo
+        il piano iniziale per la revisione.
       required: [kind, input]
       properties:
         kind:
@@ -8828,9 +8875,9 @@ components:
       type: object
       description: >-
         Nuovo piano completo per PATCH /runs/{run_id}/plan (If-Match). Consentito
-        solo in planning/paused; incrementa plan_version; azione in audit.
-        Aggiunto dalla revisione tracciabilita'; da confermare la forma (piano
-        completo vs modifica parziale).
+        in `planning` o `paused` con `pause_reason=plan_review`; incrementa
+        `plan_version`; azione in audit. If-Match mancante: 412; versione
+        diversa: 409 `plan_version_conflict`.
       required: [plan]
       properties:
         plan:
@@ -8838,6 +8885,19 @@ components:
         reason:
           type: [string, "null"]
           description: Motivo della modifica del piano (registrato in audit).
+    PlanApprovalRequest:
+      type: object
+      description: Approvazione del piano in revisione con versione corrente.
+      required: [plan_version]
+      properties:
+        plan_version:
+          type: integer
+          minimum: 1
+          description: Versione del piano visualizzata e approvata; deve coincidere con quella corrente.
+        note:
+          type: [string, "null"]
+          maxLength: 500
+          description: Nota opzionale registrata nell'audit.
     RunPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -8991,6 +9051,8 @@ components:
           enum:
             - run.status
             - plan.updated
+            - plan.review.requested
+            - plan.approved
             - plan.task.started
             - plan.task.finished
             - loop.round.started
@@ -9045,7 +9107,7 @@ components:
           $ref: '#/components/schemas/RunStatus'
         reason:
           type: [string, "null"]
-          description: 'Motivo della transizione (es. user_requested, approval_rejected, approval_expired); da confermare l''elenco.'
+          description: 'Motivo della transizione (es. user_requested, approval_rejected, approval_expired, plan_review, plan_approved); da confermare l''elenco.'
     MessageDeltaEventData:
       type: object
       description: 'Payload di `message.delta` (e di `reasoning.delta`, con `kind=reasoning`); nessun provider key.'
@@ -9338,13 +9400,40 @@ components:
           minimum: 1
         reason:
           type: string
-          enum: [initial, replan]
+          enum: [initial, replan, manual]
+          description: initial al primo piano, replan dopo feedback, manual dopo PATCH.
         task_count:
           type: integer
           minimum: 0
         summary:
           type: [string, "null"]
           description: Sintesi redatta del piano; il piano completo e' in Run.plan.
+    PlanReviewRequestedEventData:
+      type: object
+      description: Payload di `plan.review.requested` (run fermo in plan_review).
+      required: [run_id, plan_version, task_count]
+      properties:
+        run_id:
+          type: string
+        plan_version:
+          type: integer
+          minimum: 1
+        task_count:
+          type: integer
+          minimum: 0
+    PlanApprovedEventData:
+      type: object
+      description: Payload di `plan.approved`.
+      required: [run_id, plan_version, approved_by]
+      properties:
+        run_id:
+          type: string
+        plan_version:
+          type: integer
+          minimum: 1
+        approved_by:
+          type: string
+          description: ID del dispositivo/attore che ha approvato (non un segreto).
     PlanTaskStartedEventData:
       type: object
       description: Payload di `plan.task.started`.

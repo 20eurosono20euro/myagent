@@ -66,16 +66,22 @@ describe("mYagent dashboard preview", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Nuova attività" }));
     const toggle = screen.getByRole("switch", { name: "Auto Prompting" });
+    const planReview = screen.getByRole("switch", { name: "Plan Review" });
     const rounds = screen.getByLabelText("Round massimi") as HTMLSelectElement;
 
     expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(planReview.getAttribute("aria-checked")).toBe("false");
     expect(rounds.value).toBe("2");
     fireEvent.change(rounds, { target: { value: "3" } });
     expect(rounds.value).toBe("3");
+    fireEvent.click(planReview);
+    expect(planReview.getAttribute("aria-checked")).toBe("true");
 
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(rounds.disabled).toBe(true);
+    expect(planReview.getAttribute("aria-checked")).toBe("false");
+    expect((planReview as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("opens the command palette and marks planned commands explicitly", () => {

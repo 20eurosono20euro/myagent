@@ -318,9 +318,9 @@ identità.
 - **Modello**: select nativo con quattro modelli demo e metadati
   provider/pool; il cambio aggiorna solo l'anteprima.
 - **Composer "Nuova attività"**: switch `Auto Prompting` e select `Round
-  massimi` (1/2/3, disabilitata se lo switch è off); il draft li espone, ma
-  l'invio resta un'anteprima locale. Il cap 5 e il default 2/1 sono del motore,
-  non del client.
+  massimi` (1/2/3, disabilitata se lo switch è off), più switch `Plan Review`
+  (disabilitato senza Auto Prompting); il draft li espone, ma l'invio resta
+  un'anteprima locale. Il cap 5 e il default 2/1 sono del motore, non del client.
 - **Stop**: il pulsante Ferma/Riprendi cambia stato locally e mostra un toast
   che dichiara di non fermare processi reali. Il toast, in questa schermata, è
   sollevato sopra il composer per non coprire i pulsanti di azione.

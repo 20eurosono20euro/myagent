@@ -10,6 +10,7 @@ export interface NewTaskDraft {
   autonomy: AutonomyLevel;
   autoPrompt: boolean;
   loopRounds: number;
+  planReview: boolean;
 }
 
 interface NewTaskDrawerProps {
@@ -18,11 +19,13 @@ interface NewTaskDrawerProps {
   autonomy: AutonomyLevel;
   autoPrompt: boolean;
   loopRounds: number;
+  planReview: boolean;
   feedback?: string | null;
   onGoalChange: (goal: string) => void;
   onAutonomyChange: (autonomy: AutonomyLevel) => void;
   onAutoPromptChange: (enabled: boolean) => void;
   onLoopRoundsChange: (rounds: number) => void;
+  onPlanReviewChange: (enabled: boolean) => void;
   onClose: () => void;
   onSubmit: (draft: NewTaskDraft) => void;
 }
@@ -58,11 +61,13 @@ export function NewTaskDrawer({
   autonomy,
   autoPrompt,
   loopRounds,
+  planReview,
   feedback,
   onGoalChange,
   onAutonomyChange,
   onAutoPromptChange,
   onLoopRoundsChange,
+  onPlanReviewChange,
   onClose,
   onSubmit,
 }: NewTaskDrawerProps) {
@@ -83,7 +88,7 @@ export function NewTaskDrawer({
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!goal.trim()) return;
-    onSubmit({ goal: goal.trim(), autonomy, autoPrompt, loopRounds });
+    onSubmit({ goal: goal.trim(), autonomy, autoPrompt, loopRounds, planReview });
   }
 
   function handleAutonomyKeyDown(
@@ -247,6 +252,31 @@ export function NewTaskDrawer({
             <span className="field__hint">
               Cap 5 lato motore · ogni chiamata consuma budget
             </span>
+            <div
+              className={`autoprompt-option${planReview ? " is-on" : ""}${
+                !autoPrompt ? " is-disabled" : ""
+              }`}
+            >
+              <button
+                type="button"
+                role="switch"
+                aria-checked={planReview}
+                aria-label="Plan Review"
+                className="switch"
+                disabled={!autoPrompt}
+                onClick={() => onPlanReviewChange(!planReview)}
+              >
+                <span className="switch__thumb" />
+              </button>
+              <div className="autoprompt-option__copy">
+                <strong>Pianifica prima</strong>
+                <span>
+                  Il run si ferma dopo il piano: revisione e approvazione prima del
+                  primo task.
+                </span>
+              </div>
+              <span className="soft-badge">demo</span>
+            </div>
           </fieldset>
 
           <div className="drawer__context">

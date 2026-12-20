@@ -1,7 +1,7 @@
 # Backlog iniziale e preparazione allo sviluppo
 
 > **Stato:** task di Fase 3–4. Il backlog non è ancora riconciliato voce per
-> voce dopo il primo nucleo backend (commit `93abe28`): vedi
+> voce dopo il primo nucleo backend (commit `f524ccc`): vedi
 > [`services/myagentd/README.md`](../services/myagentd/README.md) per ciò che è
 > realmente implementato e testato. Tauri, Android e collegamento UI↔API non sono
 > completati. Le stime sono in giorni-uomo indicativi.

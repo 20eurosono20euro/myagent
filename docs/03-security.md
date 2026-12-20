@@ -589,3 +589,19 @@ Vincoli di [ADR-0016](adr/0016-autoprompt-nested-loops.md) per il runtime con
   reviewer indipendente, la UI e l'API devono mostrare `model_self_review` e
   distinguere `verified`, `unverified` e `failed`. Nessuna promessa di
   correttezza del risultato.
+
+## 19. Plan Review — vincoli di sicurezza (Fase 5)
+
+- Il gate `plan_review` ferma il run **prima** di ogni task/tool; nessun effetto
+  collaterale parte finché il piano non è approvato con la versione corrente.
+- Il piano è contenuto generato dal modello, non policy: modificarlo o approvarlo
+  non concede scope, non riduce le classi di rischio e non autorizza shell,
+  scritture o rete. Le approvazioni dei tool restano separate.
+- `PATCH /runs/{id}/plan` richiede `If-Match` e produce solo una nuova versione;
+  un'approvazione su una versione vecchia è rifiutata (`plan_version_conflict`).
+  `POST /runs/{id}/resume` non deve aggirare il gate.
+- L'approvazione è un'azione di controllo del run, non admin: può arrivare dal
+  desktop o dal client operatore autorizzato, come pausa/stop. Non è un
+  auto-approvamento di azioni sensibili.
+- Audit ed eventi registrano versione, attore e decisione; nessun segreto o
+  contenuto di tool nel piano approvato.

@@ -134,6 +134,8 @@ prodotto.
 | AGENT-12 | Risposta "chat" diretta senza tool e run agentico sono distinguibili | M | 4–5 | UI e API mostrano modalità; nessun tool eseguito in chat pura |
 | AGENT-13 | Loop annidati: round esterno (plan/verify/replan) → task loop → tool loop | S | 5 | `max_loop_rounds`; eventi per round/task; ogni round e task sono nel checkpoint; resume dopo approvazione continua lo stesso task |
 | AGENT-14 | Replan con feedback del verifier entro budget | S | 5 | Il feedback guida il piano successivo; `plan_version` incrementa; a fine round il run non dichiara "verified" senza evidenza; nessun loop oltre i limiti |
+| AGENT-15 | Plan Review (Plan & Act): il piano viene approvato prima di eseguire | S | 5 | `plan_review=true` richiede `auto_prompt=true`; run in `paused`/`plan_review` prima di task/tool; piano modificabile con `If-Match`; approvazione legata a `plan_version`; le approvazioni dei tool restano distinte |
+| AGENT-16 | Subagenti con contesto isolato | S | 7 | Run figlio con `parent_run_id`, permessi sottoinsieme del padre, budget e limite di profondità; report sintetico al padre; nessun accesso implicito al contesto; niente auto-approvazione ereditata |
 
 ### 2.6 Strumenti (`TOOL`)
 
@@ -301,6 +303,19 @@ e una base multipiattaforma già stabili. Vedi
 
 **Fuori dall'MVP:** CUSE-01..09 non bloccano 0.1/1.0. Un eventuale POC può essere
 eseguito dopo la Fase 10 con un ADR dedicato e un threat model aggiornato.
+
+### 2.16 Checkpoint del workspace e rewind (`CKPT`)
+
+Ispirati ai checkpoint di Claude Code/Cline e agli snapshot di OpenCode. Sono
+distinti dal checkpoint di run (resume/approvazioni) e non sostituiscono Git né i
+backup. Dettagli in [`research/agent-feature-adoption.md`](research/agent-feature-adoption.md).
+
+| ID | Requisito | Pri | Fase | Criterio di accettazione |
+|---|---|---|---|---|
+| CKPT-01 | Snapshot del workspace prima/dopo i tool che modificano file, in uno store ombra separato dal Git dell'utente | S | 5 | File modificati recuperabili; Git del progetto non riceve commit; dimensione/retention limitate |
+| CKPT-02 | Confronto e ripristino espliciti con anteprima, avviso su modifiche esterne e audit | S | 5 | Il ripristino richiede conferma; mostra i file coinvolti; non avviene in automatico; azione tracciata |
+| CKPT-03 | Limiti dichiarati e storage locale sensibile | S | 5 | Shell, rete, processi, DB e Git non sono annullati; file ignorati/oversize esclusi; directory 0600/0700; pulizia |
+| CKPT-04 | Rewind della conversazione separato dal ripristino codice | C | 5+ | Possibile scegliere codice, conversazione o entrambi; originale conservato; nessuna cancellazione definitiva silenziosa |
 
 ## 3. Requisiti non funzionali
 

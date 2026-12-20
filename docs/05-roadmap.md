@@ -32,7 +32,7 @@
 | 1 — Ricerca | **Completata** | [`docs/research/`](research/README.md) |
 | 2 — Architettura e specifica | **Completata come documento** | [`01-requirements.md`](01-requirements.md), [`02-architecture.md`](02-architecture.md), [`03-security.md`](03-security.md), [`docs/api/contract.md`](api/contract.md), ADR |
 | 3 — Design UI/UX | **Prima schermata fatta** | logo, token, dashboard React, screenshot; altre schermate specificate |
-| 4 — MVP desktop/backend | **In corso** | `myagentd` nucleo (`93abe28`, 183 test, Auto Prompting v2); UI demo; Tauri/Android non ancora |
+| 4 — MVP desktop/backend | **In corso** | `myagentd` nucleo (`f524ccc`, 202 test, Auto Prompting v2 e Plan Review); UI demo; Tauri/Android non ancora |
 | 5–10 | **Pianificate** | sotto |
 | 11 — Computer use desktop | **Obiettivo ultimo, post-1.0** | [DeskDive v0.2.0](research/deskdive-v0.2.0.md); bridge MCP opzionale, solo sessione locale |
 
@@ -48,10 +48,10 @@ completa finché UI e backend non sono collegati e impacchettati.
 più chiavi; un utente può usarlo ogni giorno per conversazioni e run semplici.
 
 **Stato al 20 dicembre 2026:** `myagentd` ha scheletro, DB, vault, auth/pairing,
-step-up, provider adapter, tool/policy/approvazioni, runtime, conversazioni/SSE,
-usage e Auto Prompting v2/loop annidati (commit `93abe28`); quest'ultimo è stato
-anticipato rispetto alla Fase 5. Restano pool, collegamento UI, Tauri e
-packaging.
+step-up, provider adapter, pool multi-chiave, tool/policy/approvazioni, runtime,
+conversazioni/SSE, usage, Auto Prompting v2/loop annidati e Plan Review (commit
+`f524ccc`); Auto Prompting e Plan Review sono stati anticipati rispetto alla
+Fase 5. Restano checkpoint/rewind, collegamento UI, Tauri e packaging.
 
 | Attività | Stima | Dipendenze | Uscita |
 |---|---|---|---|
@@ -88,6 +88,7 @@ approvazioni, si ferma e riprende.
 | Tool base: fs read/write, shell, git, http, documenti, memoria, ask | L (2,5 sett.) | test permessi/path/SSRF |
 | Policy engine, classi di rischio, approvazioni con hash, grant | L (2 sett.) | test bypass e prompt injection |
 | Ciclo agente, planner, verifier, Auto Prompting v2, loop annidati, budget | L (4 sett.) | task reale completato con evidenze; replan tracciato |
+| Plan Review, checkpoint/rewind workspace, streaming token-per-token | L (3 sett.) | piano approvato prima dell'esecuzione; rewind sicuro e onesto; delta reali su CHAT-02 |
 | Memoria progetto, istruzioni `AGENTS.md`, FTS, compact | M (2 sett.) | test isolamento e cancellazione |
 | Trace, audit, cost ledger, UI attività/run/approvazioni | M (2 sett.) | timeline e costo per run |
 | Test sicurezza, chaos, E2E | M (1,5 sett.) | gate |

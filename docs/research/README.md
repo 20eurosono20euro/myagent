@@ -14,6 +14,7 @@ analisi legale vincolante è stata prodotta.
 | [`technology-and-platforms.md`](technology-and-platforms.md) | Tauri/Electron/Qt/Flutter, FastAPI/Axum, SQLite/Postgres, Android, packaging, Tailscale/WireGuard, CI/CD, matrice OS, rischi. | 298 |
 | [`apicluster-analysis.md`](apicluster-analysis.md) | Analisi del repository locale `apicluster`: architettura, pool, sicurezza, licenza MIT, ciò che riusare e ciò che riscrivere. | 186 |
 | [`deskdive-v0.2.0.md`](deskdive-v0.2.0.md) | DeskDive v0.2.0: computer use desktop nativo, tool MCP, gate distruttivo locale, limiti Wayland, licenza e collocazione come obiettivo post-1.0. | 112 |
+| [`agent-feature-adoption.md`](agent-feature-adoption.md) | Pattern dai competitor da adottare: Plan & Act, checkpoint/rewind, subagenti, limiti dichiarati e ordine di adozione per mYagent. | 93 |
 
 ## 1. Sintesi per decisioni
 
