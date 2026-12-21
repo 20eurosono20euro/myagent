@@ -1,14 +1,22 @@
 name: CI
 
-# CI della fase attuale (preview): verifica il frontend desktop e i
+# CI della fase attuale: verifica il backend Python, il frontend desktop e i
 # documenti/contratto presenti nel repository.
 #
-# Non ancora coperti (da aggiungere nelle fasi successive, quando le directory
-# e gli strumenti esisteranno davvero):
-#   - backend Python (lint, typecheck, test, test di contratto);
+# Job:
+#   - backend: ruff + mypy + pytest su services/myagentd (Python 3.12 e 3.13);
+#   - frontend: typecheck, test e build di apps/desktop;
+#   - docs: presenza dei file chiave, YAML OpenAPI valido, lint Redocly.
+#
+# Non ancora coperti in CI:
+#   - screenshot Playwright/Chromium: lo script richiede un path Chromium
+#     specifico (/usr/bin/chromium-browser, Fedora), un server `pnpm preview`
+#     attivo e asserzioni sul testo della UI; troppo fragile finche' non viene
+#     parametrizzato, quindi resta un controllo manuale;
 #   - guscio desktop Tauri (Rust: cargo fmt/clippy/test, build della app);
 #   - app Android (Gradle: lint, unit test, build debug);
-#   - packaging multi-OS (Windows/macOS/Linux) e firma/notarizzazione.
+#   - packaging multi-OS (Windows/macOS/Linux) e firma/notarizzazione;
+#   - secret scan, SBOM/license policy e drift dei client generati.
 #
 # Questa CI non contiene segreti, non firma artefatti e non esegue deploy.
 
@@ -28,6 +36,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  backend:
+    name: Backend (services/myagentd, Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.12 = minimo dichiarato (requires-python >=3.12); 3.13 = versione
+        # stabile successiva. 3.14 e' nei classifier ma non ancora un gate CI.
+        python-version: ['3.12', '3.13']
+    defaults:
+      run:
+        shell: bash
+        working-directory: services/myagentd
+    env:
+      # scripts/check.sh usa "${PYTHON:-.venv/bin/python}": in CI non esiste
+      # .venv, quindi puntiamo al python installato da setup-python.
+      PYTHON: python
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: services/myagentd/pyproject.toml
+
+      - name: Install backend (editable, dev extras)
+        run: python -m pip install -e ".[dev]"
+
+      - name: Lint, typecheck and tests (scripts/check.sh)
+        run: ./scripts/check.sh
+
   frontend:
     name: Frontend (apps/desktop)
     runs-on: ubuntu-latest

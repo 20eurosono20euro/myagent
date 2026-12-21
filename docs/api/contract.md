@@ -620,6 +620,55 @@ I team e i workflow non hanno un endpoint "esegui senza run": ogni esecuzione è
 un run con lo stesso trace, budget e audit. I sub-run mantengono
 `parent_run_id` e la stessa catena di audit.
 
+### 8.1 Workflow YAML v1 (definizioni e validazione)
+
+Stato: **implementati CRUD e validazione** su listener admin; il motore di
+esecuzione (`POST /workflows/{id}/runs`, nodi `team`/`parallel`/`loop`/
+`subworkflow`, scheduler) **non è ancora disponibile**. Non viene salvato un
+workflow che non sia valido per lo schema v1.
+
+Schema v1 (YAML):
+
+```yaml
+name: Revisione settimanale     # opzionale
+description: ...                # opzionale
+nodes:
+  - id: start
+    type: start
+    next: plan
+  - id: plan
+    type: agent
+    config: {goal: "..."}
+    next: review
+  - id: review
+    type: approval
+    next: done
+  - id: done
+    type: end
+```
+
+- **Nodi v1**: `start`, `end`, `agent`, `tool`, `approval`, `condition`
+  (usa `on_true`/`on_false`, non `next`). `team`, `parallel`, `loop`,
+  `subworkflow` sono previsti dal contratto ma **rifiutati** con
+  `unsupported_node_type` finché il motore non li esegue.
+- **Regole**: esattamente uno `start`; almeno un `end`; nessun `next` su `end`;
+  ogni altro nodo ha `next` (id o lista di id); un solo `condition` usa
+  `on_true`/`on_false`; id univoci di 1–64 caratteri (`lettere, cifre, _ , -`);
+  archi verso nodi esistenti; niente auto-archi; niente cicli (DAG in v1).
+  `config` è una mappa libera. Limiti: 64 KiB di YAML, 100 nodi, 300 archi.
+- **Report**: `{valid, errors[], warnings[], checked_at}`; ogni issue ha
+  `path` JSON (es. `/nodes/2/next`), `code`, `message`, `severity` e, per gli
+  errori di parsing YAML, `line`/`column`. I warning riguardano nodi/end non
+  raggiungibili dallo `start`. `POST /workflows/{id}` con definizione non valida
+  risponde `400 validation_error` con `errors[]` derivati dal report.
+- **Persistenza**: `GET/POST /workflows`, `GET/PATCH/DELETE /workflows/{id}`,
+  `POST /workflows/{id}/validate`; solo listener admin. ETag forte `"<version>"`;
+  `PATCH`/`DELETE` richiedono `If-Match` (`412 precondition_failed` se manca o
+  non corrisponde); nome duplicato `409 conflict`; `PATCH` incrementa `version`;
+  `POST /validate` valida la bozza `yaml` del body se presente, altrimenti la
+  definizione salvata. Nessun contenuto YAML in log o audit (solo nome,
+  versione, campi aggiornati).
+
 ## 9. Estensioni: tool, skill, plugin, MCP
 
 | Metodo e path | Descrizione |

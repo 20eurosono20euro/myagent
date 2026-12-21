@@ -24,6 +24,7 @@ vivono qui. Formato: contesto → decisione → conseguenze → alternative.
 | [0017](0017-plan-review-gate.md) | Plan Review: approvazione del piano prima di eseguire | Accettato (implementato) |
 | [0018](0018-workspace-checkpoints.md) | Checkpoint workspace in store ombra, rewind esplicito | Accettato |
 | [0019](0019-read-only-subagents.md) | Subagenti read-only sincroni (v1) | Accettato |
+| [0020](0020-workflow-yaml-v1.md) | Workflow YAML v1: definizioni validate prima del motore | Accettato |
 
 ## Stato delle decisioni
 

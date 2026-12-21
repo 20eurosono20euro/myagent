@@ -37,12 +37,15 @@ Un task è done solo quando:
 
 ## 3. Preparazione — prima di scrivere il backend
 
-**Stato al 20 dicembre 2026:** T-01 è completato (repository Git inizializzato, 
+**Stato al 21 dicembre 2026:** T-01 è completato (repository Git inizializzato, 
 `apicluster` escluso via `.gitignore`, ADR-0013). T-02 è parzialmente coperto:
 file sensibili esclusi e non letti, secret scan completo ancora da aggiungere in
 CI. T-05 ha una bozza OpenAPI 3.1 validata (Redocly) ma non ancora i client
-generati. T-08 copre il frontend; i job backend/Tauri/Android non esistono
-ancora. T-03, T-04, T-06 e T-07 restano aperti.
+generati. T-08 copre frontend e backend: il job `backend` di
+`.github/workflows/ci.yml` esegue `scripts/check.sh` su Python 3.12 e 3.13;
+restano fuori Tauri, Android, firma/notarizzazione, secret scan, SBOM/license
+policy, screenshot Playwright e drift dei client. T-03, T-04, T-06 e T-07
+restano aperti.
 
 | ID | Task | Deliverable / criteri | Dipendenze | Stima |
 |---|---|---|---|---|

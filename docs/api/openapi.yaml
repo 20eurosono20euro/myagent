@@ -10309,7 +10309,7 @@ components:
       properties:
         path:
           type: string
-          description: 'Percorso JSON del nodo/campo (es. /nodes/2/tool); da confermare il formato.'
+          description: 'Percorso JSON del nodo/campo (es. /nodes/2/next).'
         line:
           type: integer
           minimum: 1
@@ -10318,7 +10318,16 @@ components:
           minimum: 1
         code:
           type: string
-          description: Codice dell'errore di validazione (da confermare).
+          description: >-
+            Codice stabile dell'errore: yaml_empty, yaml_too_large,
+            yaml_parse_error, invalid_root, unknown_root_key, invalid_type,
+            nodes_required, too_many_nodes, invalid_node, unknown_node_key,
+            invalid_id, duplicate_id, unsupported_node_type, unknown_node_type,
+            invalid_config, start_count, end_required, end_has_next,
+            condition_uses_branches, branch_required, unexpected_branch,
+            next_required, invalid_next, self_loop, unknown_target,
+            duplicate_edge, too_many_edges, cycle_detected, unreachable_node,
+            unreachable_end.
         message:
           type: string
           description: Messaggio localizzato per l'utente.
@@ -10349,6 +10358,9 @@ components:
         Definizione di workflow: YAML versionato (fonte di verita'), validato con
         schema e semantica. I run esistenti restano sulla versione usata.
         L'import/export avviene tramite il campo `yaml` di questa risorsa.
+        In v1 il grafo e' un DAG con nodi start/end/agent/tool/approval/condition;
+        team/parallel/loop/subworkflow sono rifiutati finche' il motore non li
+        esegue. Dettagli in docs/api/contract.md §8.1.
       required: [id, name, version, yaml, created_at, updated_at, etag]
       properties:
         id:
