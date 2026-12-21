@@ -20,11 +20,13 @@ piano sono sequenziali, Plan Review non include ancora l'esplorazione read-only,
 il rewind non annulla shell/rete/DB, i subagenti v1 sono sincroni/read-only e lo
 streaming copre chat e agent da conversazione senza auto-prompt; OpenAI Chat,
 Anthropic e fake usano streaming vero, Gemini/OpenAI Responses il fallback.
-Sono stati aggiunti definizioni workflow YAML validate (CRUD; motore non ancora),
-hardening di sicurezza (root di progetto, tool fs/git, redazione, cancel, limiti
-API), CI backend su Python 3.12/3.13 e uno scheletro Android di onboarding
-compilato e testato, senza rete. Guscio Tauri, collegamento reale delle
-schermate e packaging non sono ancora implementati.
+Sono stati aggiunti definizioni workflow YAML validate (CRUD; motore progettato,
+non ancora eseguito), profili agente e team (CRUD/validazione; runtime team da
+implementare), hardening di sicurezza (root di progetto, tool fs/git, redazione,
+cancel, limiti API), CI backend su Python 3.12/3.13 e un'app Android con
+onboarding e layer Ktor per health/pairing (testato con mock, non su dispositivo).
+Guscio Tauri, collegamento reale delle schermate e packaging non sono ancora
+implementati.
 Home, Conversazioni, Provider e chiavi e Impostazioni > Utilizzo sono
 un'anteprima React reale con **dati di esempio dichiarati**, ripulita dallo "AI
 slop" (testi più chiari, meno controlli, niente vicoli ciechi).
@@ -66,7 +68,9 @@ Non un altro chatbot. Un ambiente che combina, sotto policy e budget:
 - **Rete controllata**: `http.fetch` in classe R3, allowlist di domini, SSRF via
   DNS, redirect non seguiti, contenuto non fidato e query omessa da log/audit.
 - **Team di agenti governati**: coordinatore, task DAG, mailbox, contesti
-  separati, budget e ownership dei file.
+  separati, budget e ownership dei file. Oggi esistono profili agente e team
+  validati/versionati (M-01 parte 1); orchestratore, board e mailbox sono
+  progettati in `docs/research/team-design.md`.
 - **Workflow durevoli**: YAML versionato e testabile, con checkpoint, retry,
   approvazioni e scheduler; editor visuale solo quando il motore è stabile. Oggi
   sono implementati CRUD e validazione statica (DAG v1), senza esecuzione.
@@ -182,9 +186,9 @@ repository; l'analisi e le raccomandazioni di riuso sono in
 | Ricerca, requisiti, architettura, sicurezza, API, roadmap, ADR | Documenti prodotti e revisionabili |
 | Logo provvisorio, design token, componenti React | Implementati |
 | Home, Conversazioni, Provider e chiavi, Impostazioni > Utilizzo compilate con screenshot reali | Implementate (anteprima con dati di esempio) |
-| Test frontend, typecheck, build | Eseguiti (16 test Vitest; audit Playwright 320–1600 senza overflow) |
-| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, pool multi-chiave, tool/policy/approvazioni, sandbox R2, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, verifier con evidenze reali, `http.fetch`, workflow CRUD/validazione, hardening sicurezza; 312 test |
-| App Android | Scheletro onboarding Kotlin/Compose compilato (36 test JVM, APK debug), **senza rete né pairing reale**; screenshot/emulatore non verificati |
+| Test frontend, typecheck, build | Eseguiti (22 test Vitest, guardia `audit:css`, audit Playwright 320–1600 senza overflow) |
+| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, pool multi-chiave, tool/policy/approvazioni, sandbox R2, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, verifier con evidenze reali, `http.fetch`, workflow CRUD/validazione, agenti/team CRUD/validazione, hardening sicurezza; 321 test |
+| App Android | Onboarding Kotlin/Compose + layer Ktor per health/pairing (`client_nonce`, `Idempotency-Key`, `pending_confirmation`), 84 test JVM, APK debug, permesso INTERNET; **flusso testato solo con mock/fake**, niente backend vivo né dispositivo |
 | Tauri, packaging, release installabile | **Non implementati** |
 | CI/CD multi-piattaforma, firme, SBOM | CI con job backend (3.12/3.13), frontend e docs; firme/SBOM da completare |
 | Collegamento UI ↔ backend reale | **Non ancora**: le schermate usano fixture demo |

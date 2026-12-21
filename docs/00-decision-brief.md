@@ -1,6 +1,6 @@
 # mYagent — Decision brief
 
-> **Data:** 21 dicembre 2026 · **Fase:** 4 in corso · **Stato:** documenti, anteprima UI ripulita dall'AI-slop e backend `myagentd` integrato e testato; Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only v1, chiarimenti `ask`, streaming token v1, verifier con evidenze reali, sandbox R2 (Linux/bubblewrap), tool di rete `http.fetch`, workflow YAML (CRUD/validazione) e hardening di sicurezza implementati; scheletro Android onboarding compilato e testato; desktop Tauri, collegamento UI↔API e motore workflow/team non ancora.
+> **Data:** 21 dicembre 2026 · **Fase:** 4 in corso · **Stato:** documenti, anteprima UI ripulita dall'AI-slop (CSS morto rimosso, 22 test) e backend `myagentd` integrato e testato; Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only v1, chiarimenti `ask`, streaming token v1, verifier con evidenze reali, sandbox R2 (Linux/bubblewrap), tool di rete `http.fetch`, workflow e agenti/team (CRUD/validazione) e hardening di sicurezza implementati; Android con onboarding e layer Ktor per health/pairing (mock); desktop Tauri, collegamento UI↔API, motore workflow e runtime team non ancora.
 
 ## 1. Tesi di prodotto
 
@@ -81,7 +81,7 @@ cambiano le decisioni di progetto:
 
 - Repository Git mYagent su `main`, con `apicluster/` escluso dalla storia e
   dalle dipendenze.
-- `services/myagentd/` (commit `61e6870`): backend con settings, SQLite/Alembic,
+- `services/myagentd/` (commit `491b65e`): backend con settings, SQLite/Alembic,
   Problem Details, logging redatto, vault envelope, auth/pairing a due listener,
   step-up locale, provider adapter e CRUD credenziali, tool registry, policy,
   approvazioni, budget, worker, run agentici minimali, conversazioni/messaggi,
@@ -95,9 +95,10 @@ cambiano le decisioni di progetto:
   fake; fallback per Gemini/OpenAI Responses), verifier con evidenze
   reali `file`/`command`, sandbox R2 con bubblewrap/allowlist e tool di rete
   `http.fetch` (R3) con allowlist e protezione SSRF, workflow YAML con CRUD e
-  validazione statica (DAG v1; motore non ancora), hardening sicurezza (root di
-  progetto, tool fs/git, redazione, cancel/pausa, checkpoint, limiti API/scope).
-  `./scripts/check.sh`: ruff, format, mypy e **312 pytest** verdi; fake provider
+  validazione statica (DAG v1), profili agente e team con CRUD/validazione
+  (M-01 parte 1), hardening sicurezza (root di progetto, tool fs/git, redazione,
+  cancel/pausa, checkpoint, limiti API/scope).
+  `./scripts/check.sh`: ruff, format, mypy e **321 pytest** verdi; fake provider
   deterministico, test isolati senza rete.
 - `apicluster` è un proxy multi-router OpenAI/Anthropic maturo, MIT, con 1.414
   test raccolti, console web e un modello di pool di chiavi molto curato. È un
@@ -105,16 +106,18 @@ cambiano le decisioni di progetto:
   router upstream, non provider nativi, e conserva le chiavi in `.env` in chiaro.
   `.env` e `apikeys.txt` sono ignorati; non sono stati letti né riportati.
 - UI React/Vite: Home, Conversazioni, Provider e chiavi e Impostazioni >
-  Utilizzo sono build reali con dati di esempio dichiarati; **16 test Vitest**,
-  typecheck e build passano; audit Playwright 320–1600 senza overflow. Le
-  schermate non sono ancora collegate al backend. Sei audit (visivo, copy, a11y,
-  interazioni, codice morto, IA) e l'ondata di rifacimento sono in
+  Utilizzo sono build reali con dati di esempio dichiarati; **22 test Vitest**,
+  typecheck, build e `audit:css` passano; audit Playwright 320–1600 senza
+  overflow. Rimossi 191 regole CSS morte e 4 componenti orfani (CSS build
+  60,6 KB); sidebar come link, skip link, dialog Dettagli accessibile. Le
+  schermate non sono ancora collegate al backend. Audit e rifacimento in
   `docs/research/ui-*.md` e `docs/04-design-system.md`.
-- App Android: scheletro Kotlin/Compose di onboarding in `apps/android`,
-  compilato con Gradle (36 test JVM, lint pulito, APK debug), senza permessi di
-  rete e senza pairing reale; non verificato su emulatore/dispositivo.
-- CI: `.github/workflows/ci.yml` esegue backend (Python 3.12 e 3.13), frontend e
-  controlli docs.
+- App Android: onboarding Kotlin/Compose + layer Ktor (health, pairing
+  complete/claim/cancel, refresh) con `network_security_config` (cleartext solo
+  loopback), 84 test JVM, lint pulito, APK debug; flusso testato con mock/fake,
+  non con backend vivo né su dispositivo; token solo in memoria.
+- CI: `.github/workflows/ci.yml` esegue backend (Python 3.12 e 3.13), frontend
+  (typecheck/test/audit:css/build) e controlli docs.
 - L'ambiente non ha ancora `webkit2gtk4.1-devel`, quindi il guscio Tauri non è
   stato compilato. Le verifiche sono build Vite in Chromium, non il packaging.
 
@@ -177,7 +180,7 @@ sui client, "compatibilità Claude Code totale". Vedi
 | Requisiti, architettura, sicurezza, API, design system, roadmap | Completata | [`docs/`](README.md) |
 | Logo e design token | Completati | [`apps/desktop/public/brand/mark.svg`](../apps/desktop/public/brand/mark.svg), [`docs/04-design-system.md`](04-design-system.md) |
 | Home, Conversazioni, Provider e chiavi, Impostazioni > Utilizzo (anteprima) | Completate, compilate e de-sloppate | [`apps/desktop`](../apps/desktop), screenshot [`01-dashboard-preview.png`](screenshots/01-dashboard-preview.png), [`02-settings-usage-preview.png`](screenshots/02-settings-usage-preview.png), [`03-conversation-preview.png`](screenshots/03-conversation-preview.png), [`04-providers-preview.png`](screenshots/04-providers-preview.png) |
-| Backend `myagentd` — primo nucleo | In corso, integrato e testato | [`services/myagentd`](../services/myagentd), commit `61e6870`; 312 test |
+| Backend `myagentd` — primo nucleo | In corso, integrato e testato | [`services/myagentd`](../services/myagentd), commit `491b65e`; 321 test |
 | Auto Prompting v2 + loop annidati | Implementati nel runtime (verifier modello) | `runtime/autoprompt.py`, test dedicati; task sequenziali, verifier non indipendente |
 | Plan Review | Implementato (senza esplorazione read-only) | `plan_review`, `PATCH /runs/{id}/plan`, `POST /runs/{id}/plan/approve`; 7 test dedicati |
 | Workspace checkpoint + rewind | Implementati (non annullano shell/rete/DB) | Store ombra, `GET /runs/{id}/checkpoints`, `POST /runs/{id}/rewind`; 9 test dedicati; esclusi `.env`/chiavi/oversize |
@@ -189,7 +192,9 @@ sui client, "compatibilità Claude Code totale". Vedi
 | Tool di rete `http.fetch` | Implementato (R3, allowlist, SSRF) | Solo GET/HEAD, redirect non seguiti, contenuto untrusted, query omessa da log/audit; 9 test dedicati |
 | Workflow YAML (CRUD + validazione) | Implementati (motore non ancora) | `GET/POST/PATCH/DELETE /workflows`, `POST /workflows/{id}/validate`, DAG v1; 17 test dedicati; ADR-0020 |
 | Sicurezza backend (hardening) | Implementata (F-01..F-16 selezionati) | Root progetto, git/fs denylist, redazione tool/messaggi, cancel/pausa, checkpoint, scope/limiti/SSE; 41 test di sicurezza dedicati |
-| App Android | Scheletro onboarding compilato | [`apps/android`](../apps/android); 36 test JVM, APK debug, nessuna rete; non verificato su dispositivo |
+| Agenti e team (definizioni) | Implementati (CRUD/validazione; runtime non ancora) | `GET/POST/PATCH/DELETE /agents`, `/teams`, ETag/If-Match, limiti, `409 agent_in_use`; 9 test; ADR-0021 |
+| App Android | Onboarding + layer Ktor health/pairing (mock) | [`apps/android`](../apps/android); 84 test JVM, APK debug, INTERNET, cleartext solo loopback; non verificato su dispositivo |
+| Motore workflow / runtime team | Progettati, non implementati | [`workflow-engine-design.md`](research/workflow-engine-design.md), [`team-design.md`](research/team-design.md) |
 | Tauri, packaging, collegamento UI↔backend | **Non iniziati** | Fase 4–8; nessuna funzionalità finta |
 | Repository Git mYagent (main) | Fatto | `apicluster` escluso; storia e licenza separate |
 
@@ -202,12 +207,13 @@ modo isolato con provider finto e test e2e; non è ancora chiamato dalle scherma
 
 ## 7. Prossimi passi immediati
 
-1. Completare il backend: motore workflow e runtime team (progetto in
+1. Completare il backend: motore workflow (progetto in
+   `docs/research/workflow-engine-design.md`) e runtime team (progetto in
    `docs/research/team-design.md`); poi reviewer indipendente. Pool multi-chiave,
    Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti
    read-only v1, chiarimenti `ask`, streaming token v1, verifier con evidenze
-   reali, sandbox R2, `http.fetch`, workflow CRUD/validazione e hardening di
-   sicurezza sono già nel runtime.
+   reali, sandbox R2, `http.fetch`, workflow CRUD/validazione, agenti/team
+   CRUD/validazione e hardening di sicurezza sono già nel runtime.
 2. Generare i client TypeScript e Kotlin dal contratto e collegare Home,
    Utilizzo, Conversazioni e Provider e chiavi agli endpoint reali (inclusi
    auto_prompt, max_loop_rounds e plan_review), rimuovendo le fixture solo
