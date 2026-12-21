@@ -18,9 +18,10 @@ v1, verifier con evidenze reali, sandbox R2 con bubblewrap e `http.fetch` con al
 `model_self_review` (stessa famiglia del modello, non indipendente), i task del
 piano sono sequenziali, Plan Review non include ancora l'esplorazione read-only,
 il rewind non annulla shell/rete/DB, i subagenti v1 sono sincroni/read-only e lo
-streaming copre chat e agent da conversazione senza auto-prompt (gli altri
-adapter usano il fallback). Guscio Tauri, app Android, packaging e collegamento
-reale delle schermate non sono ancora implementati.
+streaming copre chat e agent da conversazione senza auto-prompt; OpenAI Chat,
+Anthropic e fake usano streaming vero, Gemini/OpenAI Responses il fallback.
+Guscio Tauri, app Android, packaging e collegamento reale delle schermate non
+sono ancora implementati.
 Dashboard, Impostazioni > Usage e Conversazione sono un'anteprima React reale
 con **dati dimostrativi dichiarati**.
 

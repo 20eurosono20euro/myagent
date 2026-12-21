@@ -32,7 +32,7 @@
 | 1 — Ricerca | **Completata** | [`docs/research/`](research/README.md) |
 | 2 — Architettura e specifica | **Completata come documento** | [`01-requirements.md`](01-requirements.md), [`02-architecture.md`](02-architecture.md), [`03-security.md`](03-security.md), [`docs/api/contract.md`](api/contract.md), ADR |
 | 3 — Design UI/UX | **Prima schermata fatta** | logo, token, dashboard React, screenshot; altre schermate specificate |
-| 4 — MVP desktop/backend | **In corso** | `myagentd` nucleo (`c652b7d`, 253 test, Auto Prompting v2, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, evidenze reali, sandbox R2, http.fetch); UI demo; Tauri/Android non ancora |
+| 4 — MVP desktop/backend | **In corso** | `myagentd` nucleo (`24e4dfb`, 254 test, Auto Prompting v2, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, evidenze reali, sandbox R2, http.fetch); UI demo; Tauri/Android non ancora |
 | 5–10 | **Pianificate** | sotto |
 | 11 — Computer use desktop | **Obiettivo ultimo, post-1.0** | [DeskDive v0.2.0](research/deskdive-v0.2.0.md); bridge MCP opzionale, solo sessione locale |
 
@@ -52,7 +52,7 @@ step-up, provider adapter, pool multi-chiave, tool/policy/approvazioni, runtime,
 conversazioni/SSE, usage, Auto Prompting v2/loop annidati, Plan Review,
 checkpoint/rewind del workspace, subagenti read-only v1, chiarimenti `ask`,
 streaming token v1, verifier con evidenze reali, sandbox R2 e tool di rete
-`http.fetch` (commit `c652b7d`);
+`http.fetch` (commit `24e4dfb`);
 Auto Prompting, Plan Review, checkpoint e subagenti sono stati anticipati
 rispetto alla Fase 5/7. Restano team/workflow, collegamento UI, Tauri e
 packaging.

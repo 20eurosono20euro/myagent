@@ -81,7 +81,7 @@ cambiano le decisioni di progetto:
 
 - Repository Git mYagent su `main`, con `apicluster/` escluso dalla storia e
   dalle dipendenze.
-- `services/myagentd/` (commit `c652b7d`): backend con settings, SQLite/Alembic,
+- `services/myagentd/` (commit `24e4dfb`): backend con settings, SQLite/Alembic,
   Problem Details, logging redatto, vault envelope, auth/pairing a due listener,
   step-up locale, provider adapter e CRUD credenziali, tool registry, policy,
   approvazioni, budget, worker, run agentici minimali, conversazioni/messaggi,
@@ -91,10 +91,11 @@ cambiano le decisioni di progetto:
   versione, store ombra dei checkpoint e rewind esplicito con conflitto,
   subagenti read-only sincroni con budget aggregato, tool `ask` con
   `waiting_input`/`pending_input`, risposta via `/runs/{id}/input`, streaming
-  token-per-token per chat/agent senza auto-prompt, verifier con evidenze
+  token-per-token per chat/agent senza auto-prompt (OpenAI Chat, Anthropic,
+  fake; fallback per Gemini/OpenAI Responses), verifier con evidenze
   reali `file`/`command`, sandbox R2 con bubblewrap/allowlist e tool di rete
   `http.fetch` (R3) con allowlist e protezione SSRF.
-  `./scripts/check.sh`: ruff, format, mypy e **253 pytest** verdi; fake provider
+  `./scripts/check.sh`: ruff, format, mypy e **254 pytest** verdi; fake provider
   deterministico.
 - `apicluster` è un proxy multi-router OpenAI/Anthropic maturo, MIT, con 1.414
   test raccolti, console web e un modello di pool di chiavi molto curato. È un
@@ -166,13 +167,13 @@ sui client, "compatibilità Claude Code totale". Vedi
 | Requisiti, architettura, sicurezza, API, design system, roadmap | Completata | [`docs/`](README.md) |
 | Logo e design token | Completati | [`apps/desktop/public/brand/mark.svg`](../apps/desktop/public/brand/mark.svg), [`docs/04-design-system.md`](04-design-system.md) |
 | Dashboard, Usage e Conversazione (anteprima) | Completate e compilate | [`apps/desktop`](../apps/desktop), screenshot [`01-dashboard-preview.png`](screenshots/01-dashboard-preview.png), [`02-settings-usage-preview.png`](screenshots/02-settings-usage-preview.png), [`03-conversation-preview.png`](screenshots/03-conversation-preview.png) |
-| Backend `myagentd` — primo nucleo | In corso, integrato e testato | [`services/myagentd`](../services/myagentd), commit `c652b7d`; 253 test |
+| Backend `myagentd` — primo nucleo | In corso, integrato e testato | [`services/myagentd`](../services/myagentd), commit `24e4dfb`; 254 test |
 | Auto Prompting v2 + loop annidati | Implementati nel runtime (verifier modello) | `runtime/autoprompt.py`, test dedicati; task sequenziali, verifier non indipendente |
 | Plan Review | Implementato (senza esplorazione read-only) | `plan_review`, `PATCH /runs/{id}/plan`, `POST /runs/{id}/plan/approve`; 7 test dedicati |
 | Workspace checkpoint + rewind | Implementati (non annullano shell/rete/DB) | Store ombra, `GET /runs/{id}/checkpoints`, `POST /runs/{id}/rewind`; 9 test dedicati; esclusi `.env`/chiavi/oversize |
 | Subagenti read-only v1 | Implementati (sincroni, R0-only, profondità 1) | Tool `subagent`, run figlio con `parent_run_id`, budget aggregato; 7 test dedicati |
 | Chiarimenti `ask` / `waiting_input` | Implementati (TTL 600s, nessun timeout automatico) | Tool `ask`, `pending_input`, `POST /runs/{id}/input`, step `wait`; 3 test dedicati |
-| Streaming token-per-token v1 | Implementato per chat e agent senza auto-prompt | Delta SSE reali, pollice su fallback adapter; 11 test dedicati; limiti dichiarati |
+| Streaming token-per-token v1 | Implementato per chat e agent senza auto-prompt | Delta SSE reali; OpenAI Chat/Anthropic/fake stream veri, Gemini/Responses fallback; 12 test dedicati |
 | Verifier con evidenze reali | Implementato per Auto Prompting | Evidenze `file`/`command` + `reviewer`; `verified` richiede evidenza reale passed; regole deterministiche |
 | Sandbox R2 | Implementata (Linux/bubblewrap, allowlist) | `sandbox/bwrap.py`; sistema ro, root progetto rw, niente rete; 6 test dedicati; no Windows/macOS |
 | Tool di rete `http.fetch` | Implementato (R3, allowlist, SSRF) | Solo GET/HEAD, redirect non seguiti, contenuto untrusted, query omessa da log/audit; 9 test dedicati |

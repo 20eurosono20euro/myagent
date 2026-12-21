@@ -488,10 +488,11 @@ text/event-stream`.
   interrotti/falliti.
 - **Limiti streaming v1**: run standalone, subagenti, plan/verify e task loop di
   Auto Prompting restano su `complete()` (nessun `message.delta` o un singolo
-  delta finale in conversazione auto-prompt). Anthropic/Gemini/OpenAI Responses
-  usano il fallback non token-per-token (un delta con il testo completo). Non
-  vengono emessi eventi `tool_call.delta`; `tool_call.start/end` restano eventi
-  di esecuzione.
+  delta finale in conversazione auto-prompt). Anthropic Messages usa lo
+  streaming SSE vero (delta testo, `tool_use` accumulato, usage); Gemini e
+  OpenAI Responses usano il fallback non token-per-token (un delta con il testo
+  completo). Non vengono emessi eventi `tool_call.delta`; `tool_call.start/end`
+  restano eventi di esecuzione.
 - Tipi principali:
 
 | Tipo | `data` (sintesi) |
