@@ -26,6 +26,7 @@ from myagentd.runtime.autoreview import ReviewOutputError, parse_review_output
 from myagentd.tools.registry import RiskClass, ToolResult, ToolSpec
 from sqlalchemy import select
 
+from conftest import idem_headers
 from test_harness import _env, _make_project, _wait, _wait_approval
 from test_plan_review import _provider
 
@@ -102,7 +103,7 @@ def _start_review(
     }
     if budget is not None:
         payload["budget"] = budget
-    response = operator.post("/api/v1/runs", json=payload, headers=headers)
+    response = operator.post("/api/v1/runs", json=payload, headers=idem_headers(headers))
     assert response.status_code == 202, response.text
     return str(response.json()["id"])
 
@@ -111,7 +112,7 @@ def _approve(operator: TestClient, headers: dict[str, str], approval: dict[str, 
     response = operator.post(
         f"/api/v1/approvals/{approval['id']}/decision",
         json={"decision": "approve", "expected_hash": approval["hash"]},
-        headers=headers,
+        headers=idem_headers(headers),
     )
     assert response.status_code == 200, response.text
 
@@ -120,7 +121,7 @@ def _reject(operator: TestClient, headers: dict[str, str], approval: dict[str, A
     response = operator.post(
         f"/api/v1/approvals/{approval['id']}/decision",
         json={"decision": "deny", "expected_hash": approval["hash"]},
-        headers=headers,
+        headers=idem_headers(headers),
     )
     assert response.status_code == 200, response.text
 
@@ -321,7 +322,7 @@ def test_auto_review_deny_user_rejects_pauses_without_execution(tmp_path: Path) 
 
         # Ripresa: il modello riceve approval_denied e conclude senza eseguire il tool.
         resumed = operator.post(f"/api/v1/runs/{run_id}/resume", headers=headers)
-        assert resumed.status_code == 200 and resumed.json()["status"] == "queued"
+        assert resumed.status_code == 202 and resumed.json()["status"] == "queued"
         done = _wait(operator, headers, run_id)
         assert done["status"] == "completed", done
         assert not (ws / "creato.txt").exists()
@@ -542,7 +543,7 @@ def test_auto_review_r4_r5_ask_human_and_r6_denies(
 # ===================================================================== budget e usage
 def test_auto_review_usage_counts_in_run_and_budget_exhausted(tmp_path: Path) -> None:
     task = "Crea creato.txt con il contenuto richiesto."
-    with _env(tmp_path / "primo", **TIMING) as (container, admin, operator, headers, ws):
+    with _env(tmp_path / "run_a", **TIMING) as (container, admin, operator, headers, ws):
         project = _make_project(operator, headers, ws)
         _provider(
             admin,
@@ -577,7 +578,7 @@ def test_auto_review_usage_counts_in_run_and_budget_exhausted(tmp_path: Path) ->
 
     # Secondo run identico: max_tokens supera il costo della chiamata principale
     # ma non quello della review → budget_exhausted senza eseguire il tool.
-    with _env(tmp_path / "budget", **TIMING) as (container, admin, operator, headers, ws):
+    with _env(tmp_path / "run_b", **TIMING) as (container, admin, operator, headers, ws):
         project = _make_project(operator, headers, ws)
         _provider(
             admin,
@@ -642,7 +643,7 @@ def test_cancel_during_review_does_not_execute(tmp_path: Path, monkeypatch: Any)
         cancelled = operator.post(
             f"/api/v1/runs/{run_id}/cancel", json={"reason": "stop durante review"}, headers=headers
         )
-        assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled"
+        assert cancelled.status_code == 202 and cancelled.json()["status"] == "cancelled"
         release.set()
         assert _wait_until(
             lambda: any(
@@ -696,7 +697,7 @@ def test_pause_during_review_waits_for_resume(tmp_path: Path, monkeypatch: Any) 
         run_id = _start_review(operator, headers, project["id"])
         assert entered.wait(timeout=10.0), "review non iniziata"
         paused = operator.post(f"/api/v1/runs/{run_id}/pause", headers=headers)
-        assert paused.status_code == 200 and paused.json()["status"] == "paused"
+        assert paused.status_code == 202 and paused.json()["status"] == "paused"
         release.set()
         assert _wait_until(
             lambda: any(
@@ -712,7 +713,7 @@ def test_pause_during_review_waits_for_resume(tmp_path: Path, monkeypatch: Any) 
 
         # Ripresa: nuova review (indice 2) → allow → esecuzione una sola volta.
         resumed = operator.post(f"/api/v1/runs/{run_id}/resume", headers=headers)
-        assert resumed.status_code == 200 and resumed.json()["status"] == "queued"
+        assert resumed.status_code == 202 and resumed.json()["status"] == "queued"
         done = _wait(operator, headers, run_id)
         assert done["status"] == "completed", done
         assert (ws / "creato.txt").read_text(encoding="utf-8") == "ciao\n"

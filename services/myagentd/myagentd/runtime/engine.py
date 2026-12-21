@@ -105,6 +105,7 @@ from myagentd.tools.registry import RiskClass, ToolContext, ToolRegistry
 
 MAX_INSTRUCTIONS_BYTES = 16_000
 INSTRUCTIONS_FILES = ("AGENTS.md", "CLAUDE.md")
+_RISK_CLASS_VALUES = frozenset(item.value for item in RiskClass)
 
 
 def _http_host_of(arguments: Mapping[str, Any]) -> str | None:
@@ -597,8 +598,9 @@ class RunEngine:
         message.status = status
         if status in ("complete", "failed", "cancelled"):
             message.completed_at = now
-        if safe_text is not None:
-            message.content = [{"type": "text", "text": safe_text}]
+        blocks = self._assistant_content_blocks(session, run, message=message, text=text, status=status)
+        if blocks is not None:
+            message.content = blocks
         if model is not None:
             message.model = model
         if usage is not None:
@@ -614,6 +616,139 @@ class RunEngine:
             )
         session.flush()
         return message
+
+    @staticmethod
+    def _tool_call_status(step_status: str) -> str:
+        """Mappa lo stato RunStep sugli enum del blocco tool_call."""
+
+        return {
+            "completed": "completed",
+            "failed": "failed",
+            "running": "running",
+            "pending": "pending",
+            "denied": "denied",
+            "cancelled": "cancelled",
+            "interrupted": "cancelled",
+        }.get(step_status, "failed")
+
+    @staticmethod
+    def _tool_result_status(step_status: str, output: Mapping[str, Any], *, final_status: str) -> str:
+        """Mappa lo stato RunStep sugli enum del blocco tool_result."""
+
+        if step_status == "completed":
+            return "error" if output.get("ok") is False else "ok"
+        if step_status == "denied":
+            return "denied"
+        if step_status in ("cancelled", "interrupted"):
+            return "cancelled"
+        if step_status == "failed":
+            return "error"
+        return "cancelled" if final_status == "cancelled" else "error"
+
+    def _tool_step_content_blocks(self, step: RunStep, *, final_status: str) -> list[dict[str, Any]]:
+        """Blocchi tool_call/tool_result redatti per uno step `kind=tool`."""
+
+        input_data = step.input if isinstance(step.input, Mapping) else {}
+        output = step.output if isinstance(step.output, Mapping) else {}
+        raw_call_id = input_data.get("tool_call_id")
+        tool_call_id = raw_call_id if isinstance(raw_call_id, str) and raw_call_id else step.id
+        raw_tool = input_data.get("tool") or input_data.get("tool_name")
+        tool_name = self.redactor.redact_text(str(raw_tool)) if isinstance(raw_tool, str) and raw_tool else ""
+        raw_arguments = input_data.get("arguments")
+        redacted_arguments = self.redactor.redact(
+            dict(raw_arguments) if isinstance(raw_arguments, Mapping) else {}
+        )
+        arguments = redacted_arguments if isinstance(redacted_arguments, dict) else {}
+        risk_class = input_data.get("risk_class")
+        if not isinstance(risk_class, str) or risk_class not in _RISK_CLASS_VALUES:
+            risk_class = (
+                self.tools.spec(tool_name).risk_class.value
+                if tool_name and self.tools.has(tool_name)
+                else None
+            )
+        raw_preview = output.get("output_preview")
+        raw_error = output.get("error")
+        candidate: str | None = None
+        if isinstance(raw_preview, str) and raw_preview:
+            candidate = raw_preview
+        if isinstance(raw_error, str) and raw_error and (candidate is None or output.get("ok") is False):
+            candidate = raw_error
+        if candidate is None:
+            for key in ("text", "summary"):
+                value = output.get(key)
+                if isinstance(value, str) and value:
+                    candidate = value
+                    break
+        preview: str | None = None
+        truncated = bool(output.get("truncated"))
+        if candidate:
+            safe_preview = self.redactor.redact_text(candidate)
+            truncated = truncated or len(safe_preview) > 300
+            preview = safe_preview[:300]
+        step_status = step.status or "pending"
+        call_block: dict[str, Any] = {
+            "type": "tool_call",
+            "tool_call_id": tool_call_id,
+            "tool_name": tool_name,
+            "arguments": arguments,
+            "status": self._tool_call_status(step_status),
+            "result_preview": preview,
+            "result_artifact": None,
+        }
+        if risk_class is not None:
+            call_block["risk_class"] = risk_class
+        result_block: dict[str, Any] = {
+            "type": "tool_result",
+            "tool_call_id": tool_call_id,
+            "status": self._tool_result_status(step_status, output, final_status=final_status),
+            "summary": preview,
+            "truncated": truncated,
+        }
+        return [call_block, result_block]
+
+    def _assistant_content_blocks(
+        self,
+        session: Session,
+        run: Run,
+        *,
+        message: Message,
+        text: str | None,
+        status: str,
+    ) -> list[dict[str, Any]] | None:
+        """Contenuto del messaggio assistente: blocchi tool (se ci sono step) + testo finale."""
+
+        steps = list(
+            session.scalars(
+                select(RunStep)
+                .where(RunStep.run_id == run.id, RunStep.kind == "tool")
+                .order_by(RunStep.index.asc())
+            )
+        )
+        safe_text = self.redactor.redact_text(text) if text is not None else None
+        if safe_text is None and steps:
+            # Cancel/fail: conserva l'eventuale testo parziale già nel placeholder.
+            existing_parts: list[str] = []
+            if isinstance(message.content, list):
+                for block in message.content:
+                    if (
+                        isinstance(block, Mapping)
+                        and block.get("type") == "text"
+                        and isinstance(block.get("text"), str)
+                        and block.get("text")
+                    ):
+                        existing_parts.append(str(block["text"]))
+            if existing_parts:
+                safe_text = self.redactor.redact_text("\n".join(existing_parts))
+        if not steps:
+            if safe_text is None:
+                return None
+            return [{"type": "text", "text": safe_text}]
+        blocks: list[dict[str, Any]] = []
+        for step in steps:
+            blocks.extend(self._tool_step_content_blocks(step, final_status=status))
+        if safe_text:
+            blocks.append({"type": "text", "text": safe_text})
+        return blocks
 
     def _fail_run(self, session: Session, run: Run, failure: _RunFailure) -> None:
         run.finished_at = utc_now()
@@ -1616,13 +1751,25 @@ class RunEngine:
             http_max_bytes=self.settings.http_max_bytes,
             http_transport=self.http_transport,
         )
+        tool_spec = self.tools.spec(tool_name) if self.tools.has(tool_name) else None
+        step_input: dict[str, Any] = {
+            "tool": tool_name,
+            "arguments": arguments,
+            "approved": approved,
+        }
+        if call_id:
+            step_input["tool_call_id"] = call_id
+        if tool_spec is not None:
+            step_input["risk_class"] = tool_spec.risk_class.value
         step = self._new_step(
             session,
             run,
             kind="tool",
-            input_data={"tool": tool_name, "arguments": arguments, "approved": approved},
+            input_data=step_input,
             title=tool_name,
         )
+        if not call_id:
+            step.input = {**(step.input or {}), "tool_call_id": step.id}
         self.emit(
             session,
             workspace_id=run.workspace_id,
@@ -1632,9 +1779,7 @@ class RunEngine:
                 "tool_call_id": call_id,
                 "tool_name": tool_name,
                 "args_preview": _tool_args_preview(tool_name, arguments),
-                "risk_class": self.tools.spec(tool_name).risk_class.value
-                if self.tools.has(tool_name)
-                else "unknown",
+                "risk_class": tool_spec.risk_class.value if tool_spec is not None else "unknown",
                 "step_id": step.id,
             },
         )
@@ -1815,7 +1960,12 @@ class RunEngine:
             run,
             kind="wait",
             title="ask",
-            input_data={"tool": "ask", "arguments": arguments},
+            input_data={
+                "tool": "ask",
+                "tool_call_id": call_id,
+                "risk_class": RiskClass.R0_READ.value,
+                "arguments": arguments,
+            },
         )
         step.output = {
             "input_id": input_id,

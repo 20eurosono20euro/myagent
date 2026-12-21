@@ -32,7 +32,7 @@ from myagentd.sandbox import BubblewrapSandbox
 from myagentd.tools.registry import RiskClass
 from sqlalchemy import select
 
-from conftest import ADMIN_BASE_URL, LOOPBACK_PEER, OPERATOR_BASE_URL, make_settings
+from conftest import ADMIN_BASE_URL, LOOPBACK_PEER, OPERATOR_BASE_URL, idem_headers, make_settings
 from test_auth import bearer, do_bootstrap
 from test_harness import _env, _make_project, _wait, _wait_approval
 from test_plan_review import _provider
@@ -102,7 +102,7 @@ def _create_run(
         payload["budget"] = budget
     if extra_input:
         payload["input"].update(extra_input)
-    return operator.post("/api/v1/runs", json=payload, headers=headers)
+    return operator.post("/api/v1/runs", json=payload, headers=idem_headers(headers))
 
 
 def _start(
@@ -134,7 +134,7 @@ def _approve(operator: TestClient, headers: dict[str, str], approval: dict[str, 
     response = operator.post(
         f"/api/v1/approvals/{approval['id']}/decision",
         json={"decision": "approve", "expected_hash": approval["hash"]},
-        headers=headers,
+        headers=idem_headers(headers),
     )
     assert response.status_code == 200, response.text
 
@@ -143,7 +143,7 @@ def _reject(operator: TestClient, headers: dict[str, str], approval: dict[str, A
     response = operator.post(
         f"/api/v1/approvals/{approval['id']}/decision",
         json={"decision": "deny", "expected_hash": approval["hash"]},
-        headers=headers,
+        headers=idem_headers(headers),
     )
     assert response.status_code == 200, response.text
 
@@ -817,7 +817,7 @@ def test_conflicts_and_invalid_permission_mode_are_400(tmp_path: Path) -> None:
                 "project_id": project["id"],
                 "input": {"task": "x", "permission_mode": "workspace-write"},
             },
-            headers=headers,
+            headers=idem_headers(headers),
         )
         assert response.status_code == 400, response.text
         assert response.json()["code"] == "validation_error"

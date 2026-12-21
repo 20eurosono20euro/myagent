@@ -672,6 +672,8 @@ paths:
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
+            Location:
+              $ref: '#/components/headers/Location'
           content:
             application/json:
               schema:
@@ -954,7 +956,7 @@ paths:
           $ref: '#/components/responses/UnexpectedError'
   /models/refresh:
     post:
-      tags: [Models]
+      tags: [Models, admin]
       operationId: refreshModels
       summary: Aggiorna il catalogo dai provider abilitati
       description: >-
@@ -5939,7 +5941,8 @@ components:
       description: >-
         ETag opaco della risorsa; usare il valore in `If-Match` per PATCH e
         DELETE. Presente anche come campo `etag` nelle risorse con
-        versionamento/configurazione.
+        versionamento/configurazione. Per i run l'ETag e' `"<plan_version>"`
+        (stesso valore accettato da If-Match su PATCH /runs/{run_id}/plan).
       schema:
         type: string
     Location:
@@ -6560,9 +6563,9 @@ components:
       type: string
       description: |
         Classe di rischio della policy (03-security.md): R0 read, R1 local_write,
-        R2 execute, R3 network, R4 sensitive, R5 destructive, R6 system. Da
-        confermare la forma dei valori (R0...R6 rispetto alle etichette complete).
-      enum: [R0, R1, R2, R3, R4, R5, R6]
+        R2 execute, R3 network, R4 sensitive, R5 destructive, R6 system. I valori
+        sono quelli emessi dal backend (etichetta completa).
+      enum: [R0_read, R1_local_write, R2_execute, R3_network, R4_sensitive, R5_destructive, R6_system]
     Autonomy:
       type: string
       description: Grado di autonomia del run (input alla policy, non un prompt).
@@ -6653,8 +6656,9 @@ components:
       type: string
       description: >-
         Adapter/dialetto del provider (architettura, sezione 6.1). Da confermare
-        l'elenco e la denominazione esatta dei valori.
-      enum: [openai_responses, openai_chat, anthropic_messages, gemini, openai_compatible, ollama, lmstudio]
+        l'elenco e la denominazione esatta dei valori. `fake` e' l'adapter
+        deterministico usato da test e sviluppo (nessuna rete).
+      enum: [openai_responses, openai_chat, anthropic_messages, gemini, openai_compatible, ollama, lmstudio, fake]
     TeamStrategy:
       type: string
       description: >-
@@ -7435,9 +7439,12 @@ components:
         health:
           $ref: '#/components/schemas/ProviderHealth'
         capabilities_cache:
-          type: object
+          type: [object, "null"]
           additionalProperties: true
-          description: Cache delle capability per modello (query/capability verificate, data di refresh); struttura da confermare.
+          description: >-
+            Cache delle capability per modello (query/capability verificate,
+            data di refresh); null finche' il catalogo non e' stato popolato.
+            Struttura da confermare.
         credential_counts:
           $ref: '#/components/schemas/CredentialCounts'
         created_at:
@@ -8419,7 +8426,9 @@ components:
         model:
           type: [string, "null"]
         usage:
-          $ref: '#/components/schemas/Usage'
+          oneOf:
+            - $ref: '#/components/schemas/Usage'
+            - type: 'null'
         error:
           oneOf:
             - $ref: '#/components/schemas/RunError'
@@ -8874,8 +8883,11 @@ components:
             Motivo per cui la verifica non e' superata; usato dal replan.
             Nessun segreto.
         checked_at:
-          type: string
+          type: [string, "null"]
           format: date-time
+          description: >-
+            Istante dell'ultima verifica; null se la verifica non e' mai stata
+            eseguita (stato iniziale `unverified`).
         summary:
           type: [string, "null"]
     StepSummary:
@@ -9157,11 +9169,12 @@ components:
           description: Piano strutturato; null per i run senza piano (es. chat).
         plan_version:
           type: integer
-          minimum: 1
+          minimum: 0
           description: >-
             Versione del piano (incrementa con PATCH /runs/{run_id}/plan); usata
             con If-Match/ETag per la modifica del piano. I run senza piano
-            possono ometterlo. Aggiunto dalla revisione tracciabilita'.
+            hanno `plan_version` 0 (nessun piano ancora); il primo piano creato
+            e' la versione 1.
         verification:
           oneOf:
             - $ref: '#/components/schemas/Verification'
@@ -9380,6 +9393,10 @@ components:
           type: string
         step_id:
           type: [string, "null"]
+          description: Step a cui si riferisce l'evento, quando applicabile.
+        project_id:
+          type: [string, "null"]
+          description: Progetto del run a cui appartiene l'evento, quando presente.
         name:
           type: string
         type:
@@ -9494,7 +9511,12 @@ components:
         status:
           $ref: '#/components/schemas/RunStatus'
         previous_status:
-          $ref: '#/components/schemas/RunStatus'
+          oneOf:
+            - $ref: '#/components/schemas/RunStatus'
+            - type: 'null'
+          description: >-
+            Stato precedente; null per l'evento iniziale emesso alla creazione
+            del run (nessuno stato precedente).
         reason:
           type: [string, "null"]
           description: 'Motivo della transizione (es. user_requested, approval_rejected, approval_expired, plan_review, plan_approved); da confermare l''elenco.'
@@ -11864,7 +11886,7 @@ components:
     UsageTotals:
       type: object
       description: Totali complessivi con scomposizione measured/estimated.
-      required: [tokens_in, tokens_out, tokens_cache, cost_usd, measured, estimated]
+      required: [tokens_in, tokens_out, tokens_cache, cost_usd, requests, measured, estimated]
       properties:
         tokens_in:
           type: integer
@@ -11877,6 +11899,10 @@ components:
           minimum: 0
         cost_usd:
           $ref: '#/components/schemas/DecimalString'
+        requests:
+          type: integer
+          minimum: 0
+          description: Numero totale di richieste ai provider nella voce.
         measured:
           $ref: '#/components/schemas/UsageBreakdown'
         estimated:
@@ -11897,32 +11923,57 @@ components:
       description: >-
         Riepilogo dell'uso per finestra, provider, modello, chiave (solo
         credential_id) e run; `measured` distingue il misurato dallo stimato.
-      required: [window, totals, by_provider, by_model, by_credential, by_run]
+        `series` espone la serie giornaliera (UTC) per il grafico della UI.
+      required: [window, totals, series, by_provider, by_model, by_credential, by_run]
       properties:
         window:
           $ref: '#/components/schemas/UsageWindow'
         totals:
           $ref: '#/components/schemas/UsageTotals'
+        series:
+          type: array
+          description: >-
+            Bucket giornalieri UTC nella finestra, solo per i giorni con almeno
+            un evento, in ordine crescente. Il client riempie i giorni vuoti.
+          items:
+            type: object
+            required: [bucket, totals]
+            properties:
+              bucket:
+                type: string
+                pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                description: Giorno UTC (YYYY-MM-DD) del bucket.
+              totals:
+                $ref: '#/components/schemas/UsageTotals'
         by_provider:
           type: array
           items:
             type: object
-            required: [provider_id, totals]
+            required: [provider_id, display_name, totals]
             properties:
               provider_id:
                 type: string
+              display_name:
+                type: string
+                description: Nome leggibile del provider (fallback provider_id se non piu' noto).
               totals:
                 $ref: '#/components/schemas/UsageTotals'
         by_model:
           type: array
           items:
             type: object
-            required: [model, totals]
+            required: [model, display_name, provider_name, totals]
             properties:
               provider_id:
                 type: [string, "null"]
               model:
                 type: string
+              display_name:
+                type: string
+                description: Nome leggibile del modello (fallback model_id se non piu' noto).
+              provider_name:
+                type: [string, "null"]
+                description: Nome leggibile del provider (fallback provider_id se il nome non e' noto; null se assente).
               totals:
                 $ref: '#/components/schemas/UsageTotals'
         by_credential:
@@ -11945,7 +11996,8 @@ components:
             required: [run_id, totals]
             properties:
               run_id:
-                type: string
+                type: [string, "null"]
+                description: Run della voce; null per eventi non associati a un run.
               totals:
                 $ref: '#/components/schemas/UsageTotals'
     UsageEvent:

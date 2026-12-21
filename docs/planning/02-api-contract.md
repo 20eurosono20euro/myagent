@@ -5,6 +5,53 @@
 > service. Nessuna modifica a codice/altri doc; nessun file temporaneo, **nessun probe TestClient**
 > in questa passata. Banche dati: `docs/research/api-conformance.md` (78/80) e
 > `docs/research/security-audit.md`; numeri riverificati sul codice attuale.
+
+## Aggiornamento A1 (21 dicembre 2026) — chiuso
+
+Il blocco **A1** (gate di conformità API + allineamento contratto) è stato
+implementato dopo questa analisi. L'analisi sotto resta la fotografia storica
+del drift; lo stato corrente è questo:
+
+- **Gate automatico** in `services/myagentd/tests/test_openapi_conformance.py`:
+  route implementate ⊆ OpenAPI, tag `admin` solo sull'admin listener (e 404
+  sull'operatore), status di successo delle route allineati allo spec, risposte
+  runtime validate con JSON Schema (status, `Location`/`ETag`, body), replay e
+  conflitti `Idempotency-Key`. Dipendenza dev aggiunta: `jsonschema`.
+- **Status/header**: `POST /events/ticket` → `201` + `Cache-Control: no-store`;
+  `pause`/`resume`/`cancel` → `202`; `POST /runs` e `POST /runs/{id}/retry` →
+  `Location`; `GET /runs/{id}` e `PATCH /runs/{id}/plan` → `ETag`
+  `"<plan_version>"`; `POST /providers/{id}/credentials` dichiara anche
+  `Location`.
+- **Idempotenza**: `Idempotency-Key` obbligatoria su `POST /runs` e
+  `POST /approvals/{id}/decision`; opzionale applicata a tutte le POST
+  implementate che la dichiarano (`/providers`, `/providers/{id}/test`,
+  credenziali create/rotate/probe, `/models/refresh`, `/quota-groups`,
+  `/conversations`, `/projects`, `/agents`, `/teams`, `/workflows`,
+  `/runs/{id}/retry`); replay con stessi status/body/`Location`/`ETag`, body
+  diverso → `409 idempotency_conflict`.
+- **Schema `Run`/eventi**: `plan_version` 0 documentato per run senza piano;
+  `verification.checked_at` nullable; `previous_status` nullable solo
+  sull'evento iniziale; `EventEnvelope` con `project_id` e `step_id` (quando
+  presente in `data`). `GET /runs` filtro `since` implementato (su
+  `updated_at`, 400 su data non valida).
+- **Usage**: `UsageSummary` con `series` giornaliera UTC, `requests` in ogni
+  `UsageTotals`, `display_name` in `by_provider`/`by_model`, `provider_name` in
+  `by_model`, `by_run.run_id` nullable; `UsageBreakdown.requests` resta.
+- **Messaggi**: `Message.content` dell'assistente persiste blocchi
+  `tool_call`/`tool_result` (redatti, da `RunStep kind=tool`) prima del blocco
+  `text` finale; senza step tool resta `[text]`.
+- **Audience**: `POST /models/refresh` taggata `admin`; resta solo admin.
+- **Drift trovati dal gate e corretti nello spec**: `ProviderKind` include
+  `fake`; `RiskClass` con i valori reali (`R0_read` … `R6_system`);
+  `Provider.capabilities_cache` e `Message.usage` nullable.
+
+Cosa resta aperto di questa tabella: `kind=team|workflow` e campi
+`conversation_id`/`agent_id`/`team_id`/`workflow_id` su `POST /runs` (rifiuto
+400 stabile, motore non ancora presente); `attachments`/`agent_id`/... su
+`POST /conversations/{id}/messages`; `Model.cost_hint`/`pricing_*`; `secrets` a
+livello provider; mapping `TraceNode` di `wait`/`subagent`; `UsageEvent`
+`outcome`/`latency_ms` sempre `success`/`null`; documentazione OpenAPI di
+`413`/`429`/`409 event_cursor_expired` e header `X-RateLimit-*`.
 ## Conteggio aggiornato
 | Vista | OpenAPI | Implementate | Mancanti |
 |---|---:|---:|---:|

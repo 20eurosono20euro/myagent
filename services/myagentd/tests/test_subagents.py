@@ -12,6 +12,7 @@ from myagentd.core.ids import new_id, new_trace_id
 from myagentd.db.models import AuditEvent, EventRecord, Run, RunStep, UsageEvent
 from sqlalchemy import select
 
+from conftest import idem_headers
 from test_harness import _env, _make_project, _start_run, _wait
 from test_plan_review import _provider
 
@@ -691,7 +692,7 @@ def test_subagent_in_auto_prompt_and_validation(tmp_path: Path) -> None:
         rejected = operator.post(
             "/api/v1/runs",
             json={"kind": "subagent", "project_id": project["id"], "input": {"task": "x"}},
-            headers=headers,
+            headers=idem_headers(headers),
         )
         assert rejected.status_code == 400
         assert rejected.json()["code"] == "validation_error"

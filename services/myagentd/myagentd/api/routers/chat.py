@@ -26,6 +26,7 @@ from sqlalchemy import func, select
 from myagentd.api.deps import (
     assert_scope,
     get_container,
+    json_responder,
     optional_auth,
     require_read,
     require_write,
@@ -54,11 +55,22 @@ def _json(view: dict[str, Any], *, status: int = 200, location: str | None = Non
 @router.post("/conversations", status_code=201, summary="Crea una conversazione")
 def create_conversation(
     request: Request, body: ConversationCreate, actor: AuthContext = Depends(require_write)
-) -> JSONResponse:
+) -> Response:
     container = get_container(request)
-    with container.db.session() as session:
-        view = container.chats.create_conversation(session, actor=actor, data=body.model_dump())
-    return _json(view, status=201, location=f"{API_PREFIX}/conversations/{view['id']}")
+    payload = body.model_dump()
+
+    def action(session: Any) -> dict[str, Any]:
+        return container.chats.create_conversation(session, actor=actor, data=payload)
+
+    return run_action(
+        request,
+        scope="conversations.create",
+        body=payload,
+        action=action,
+        success_status=201,
+        idempotency="optional",
+        respond=json_responder(location=lambda view: f"{API_PREFIX}/conversations/{view['id']}"),
+    )
 
 
 @router.get("/conversations", summary="Elenco conversazioni (ricerca FTS con q)")
@@ -212,8 +224,8 @@ def usage_summary(
 # =========================================================================
 # Eventi SSE
 # =========================================================================
-@router.post("/events/ticket", summary="Ticket monouso per aprire /events via EventSource")
-def create_events_ticket(request: Request, actor: AuthContext = Depends(require_read)) -> dict[str, Any]:
+@router.post("/events/ticket", status_code=201, summary="Ticket monouso per aprire /events via EventSource")
+def create_events_ticket(request: Request, actor: AuthContext = Depends(require_read)) -> JSONResponse:
     container = get_container(request)
     settings = container.settings
     result = container.auth.rate_limiter.check(
@@ -230,17 +242,19 @@ def create_events_ticket(request: Request, actor: AuthContext = Depends(require_
             action=f"Riprova tra {max(1, result.reset_after)} secondi.",
             headers=rate_limit_headers(result),
         )
-    return container.chats.issue_stream_ticket(actor.workspace_id)
+    ticket = container.chats.issue_stream_ticket(actor.workspace_id)
+    return JSONResponse(status_code=201, content=ticket, headers={"Cache-Control": "no-store"})
 
 
 def _event_envelope(event: EventRecord) -> dict[str, Any]:
+    data = event.data or {}
     envelope: dict[str, Any] = {
         "id": event.id,
         "seq": event.seq,
         "ts": iso_z(event.ts),
         "type": event.type,
         "workspace_id": event.workspace_id,
-        "data": event.data or {},
+        "data": data,
         "schema_version": event.schema_version,
     }
     if event.run_id is not None:
@@ -249,6 +263,9 @@ def _event_envelope(event: EventRecord) -> dict[str, Any]:
         envelope["conversation_id"] = event.conversation_id
     if event.project_id is not None:
         envelope["project_id"] = event.project_id
+    step_id = data.get("step_id")
+    if isinstance(step_id, str) and step_id:
+        envelope["step_id"] = step_id
     return envelope
 
 

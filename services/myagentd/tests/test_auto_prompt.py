@@ -18,6 +18,7 @@ from myagentd.runtime.autoprompt import (
 )
 from sqlalchemy import select
 
+from conftest import idem_headers
 from test_harness import _env, _make_project, _wait
 
 PLAN_1: dict[str, Any] = {
@@ -100,7 +101,7 @@ def _run_auto(
         payload["budget"] = budget
     if autonomy is not None:
         payload["autonomy"] = autonomy
-    response = operator.post("/api/v1/runs", json=payload, headers=headers)
+    response = operator.post("/api/v1/runs", json=payload, headers=idem_headers(headers))
     assert response.status_code == 202, response.text
     return str(response.json()["id"])
 
@@ -539,7 +540,7 @@ def test_approval_in_task_pauses_and_resume_same_task(tmp_path: Path) -> None:
         approved = operator.post(
             f"/api/v1/approvals/{approval['id']}/decision",
             json={"decision": "approve", "expected_hash": approval["hash"]},
-            headers=headers,
+            headers=idem_headers(headers),
         )
         assert approved.status_code == 200, approved.text
         run = _wait(operator, headers, run_id)

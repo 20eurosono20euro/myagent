@@ -14,7 +14,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
 
-from myagentd.api.deps import get_container, require_admin
+from myagentd.api.deps import get_container, json_responder, require_admin, run_action
 from myagentd.api.schemas import AgentProfileCreate, AgentProfileUpdate, TeamCreate, TeamUpdate
 from myagentd.auth.tokens import AuthContext
 from myagentd.core.version import API_PREFIX
@@ -51,11 +51,23 @@ def create_agent(
     request: Request, body: AgentProfileCreate, actor: AuthContext = Depends(require_admin)
 ) -> Response:
     container = get_container(request)
-    with container.db.session() as session:
-        view = container.agents_teams.create_agent(
-            session, actor=actor, data=body.model_dump(exclude_unset=True)
-        )
-    return _json(view, status=201, etag=view["etag"], location=f"{API_PREFIX}/agents/{view['id']}")
+    payload = body.model_dump(exclude_unset=True)
+
+    def action(session: Any) -> dict[str, Any]:
+        return container.agents_teams.create_agent(session, actor=actor, data=payload)
+
+    return run_action(
+        request,
+        scope="agents.create",
+        body=payload,
+        action=action,
+        success_status=201,
+        idempotency="optional",
+        respond=json_responder(
+            etag=lambda view: view.get("etag"),
+            location=lambda view: f"{API_PREFIX}/agents/{view['id']}",
+        ),
+    )
 
 
 @admin_router.get("/agents/{agent_id}", tags=["Agents"], summary="Dettaglio profilo agente")
@@ -117,11 +129,23 @@ def list_teams(
 @admin_router.post("/teams", status_code=201, tags=["Teams"], summary="Crea un team")
 def create_team(request: Request, body: TeamCreate, actor: AuthContext = Depends(require_admin)) -> Response:
     container = get_container(request)
-    with container.db.session() as session:
-        view = container.agents_teams.create_team(
-            session, actor=actor, data=body.model_dump(exclude_unset=True)
-        )
-    return _json(view, status=201, etag=view["etag"], location=f"{API_PREFIX}/teams/{view['id']}")
+    payload = body.model_dump(exclude_unset=True)
+
+    def action(session: Any) -> dict[str, Any]:
+        return container.agents_teams.create_team(session, actor=actor, data=payload)
+
+    return run_action(
+        request,
+        scope="teams.create",
+        body=payload,
+        action=action,
+        success_status=201,
+        idempotency="optional",
+        respond=json_responder(
+            etag=lambda view: view.get("etag"),
+            location=lambda view: f"{API_PREFIX}/teams/{view['id']}",
+        ),
+    )
 
 
 @admin_router.get("/teams/{team_id}", tags=["Teams"], summary="Dettaglio team")

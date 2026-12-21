@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from myagentd.db.models import Project
 from sqlalchemy import select
 
+from conftest import idem_headers
 from test_harness import _env, _start_run, _wait
 
 FORBIDDEN = ["/", "/proc", "/sys", "/dev", "/etc", "/usr", "/var", "/home", "/tmp", "/root", "/run"]
@@ -117,7 +118,7 @@ def test_run_refuses_legacy_project_with_forbidden_root(tmp_path: Path) -> None:
         response = operator.post(
             "/api/v1/runs",
             json={"kind": "agent", "project_id": project_id, "input": {"task": "Leggi"}},
-            headers=headers,
+            headers=idem_headers(headers),
         )
         assert response.status_code == 400, response.text
         assert response.json()["code"] == "validation_error"

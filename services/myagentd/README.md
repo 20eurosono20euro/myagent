@@ -1229,6 +1229,23 @@ marca i run `running` trovati all'avvio come `interrupted`.
 
 ## Scelte e scostamenti dal contratto
 
+- **Conformità API (A1)**: `tests/test_openapi_conformance.py` è il gate
+  automatico OpenAPI↔codice (route/audience/status + validazione JSON Schema
+  delle risposte reali, replay e conflitti `Idempotency-Key`); dipendenza dev
+  `jsonschema`. Scelte esplicite: `Run.plan_version=0` per i run senza piano
+  (il primo piano è versione 1), `Verification.checked_at=null` se la verifica
+  non è mai stata eseguita, `previous_status=null` solo nell'evento iniziale
+  `run.status`, `EventEnvelope.project_id`/`step_id` presenti quando noti,
+  `ETag` dei run = `"<plan_version>"`, `POST /providers/{id}/credentials`
+  restituisce anche `Location`. `POST /events/ticket` è `201`, pause/resume/
+  cancel sono `202`, `POST /runs` e `POST /approvals/{id}/decision` richiedono
+  `Idempotency-Key`. `POST /models/refresh` è taggata `admin` (solo listener
+  admin). `UsageSummary` include `series` giornaliera UTC, `requests` in ogni
+  `UsageTotals`, `display_name`/`provider_name`; l'assistente persiste blocchi
+  `tool_call`/`tool_result` (redatti) prima del testo finale. Limiti: `ask`/
+  `subagent` restano in trace/eventi; `kind=team|workflow`, `attachments` e i
+  campi `conversation_id`/`agent_id`/`team_id`/`workflow_id` su `POST /runs`
+  sono ancora rifiutati con `400 validation_error`.
 - **Listener**: entrambi su loopback per default; `operator_host`/`admin_host`
   non loopback vengono rifiutati dalla validazione (l'accesso remoto passa da
   Tailscale Serve / reverse proxy TLS davanti al listener operatore).
@@ -1373,3 +1390,6 @@ marca i run `running` trovati all'avvio come `interrupted`.
 
 I test usano directory temporanee (`tmp_path`) e mai segreti reali; i test
 `e2e` avviano un processo `myagentd serve` reale su porte libere.
+`tests/test_openapi_conformance.py` valida le risposte reali contro
+`docs/api/openapi.yaml` (dipendenza dev `jsonschema`): se il contratto e il
+codice divergono, il gate fallisce in CI.

@@ -19,7 +19,7 @@ from myagentd.sandbox import BubblewrapSandbox
 from myagentd.tools.registry import RiskClass
 from sqlalchemy import select
 
-from conftest import ADMIN_BASE_URL, LOOPBACK_PEER, OPERATOR_BASE_URL, make_settings
+from conftest import ADMIN_BASE_URL, LOOPBACK_PEER, OPERATOR_BASE_URL, idem_headers, make_settings
 from test_auth import bearer, do_bootstrap
 from test_harness import _make_fake_provider, _make_project, _start_run, _wait
 
@@ -74,7 +74,7 @@ def _approve_pending(operator: TestClient, headers: dict[str, str], run_id: str)
     response = operator.post(
         f"/api/v1/approvals/{approval['id']}/decision",
         json={"decision": "approve", "expected_hash": approval["hash"]},
-        headers=headers,
+        headers=idem_headers(headers),
     )
     assert response.status_code == 200, response.text
 

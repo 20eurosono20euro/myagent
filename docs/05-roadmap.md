@@ -32,7 +32,7 @@
 | 1 — Ricerca | **Completata** | [`docs/research/`](research/README.md) |
 | 2 — Architettura e specifica | **Completata come documento** | [`01-requirements.md`](01-requirements.md), [`02-architecture.md`](02-architecture.md), [`03-security.md`](03-security.md), [`docs/api/contract.md`](api/contract.md), ADR |
 | 3 — Design UI/UX | **Quattro schermate in anteprima** | logo, token, Home/Conversazioni/Provider e chiavi/Impostazioni > Utilizzo in React con screenshot reali, de-slop e audit; collegamento backend da fare |
-| 4 — MVP desktop/backend | **In corso** | `myagentd` nucleo (358 test, Auto Prompting v2, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, evidenze reali, sandbox R2, http.fetch, workflow e agenti/team CRUD/validazione, modalità di permesso stile DSH con auto-review, hardening sicurezza); UI anteprima "strumento, non vetrina" con 17 test e CSS 36 KB; Android onboarding + layer Ktor (mock); Tauri/collegamento UI non ancora |
+| 4 — MVP desktop/backend | **In corso** | `myagentd` nucleo (380 test, Auto Prompting v2, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, evidenze reali, sandbox R2, http.fetch, workflow e agenti/team CRUD/validazione, modalità di permesso stile DSH con auto-review, hardening sicurezza, gate di conformità OpenAPI e allineamento contratto A1); UI anteprima "strumento, non vetrina" con 17 test e CSS 36 KB; Android onboarding + layer Ktor (mock); Tauri/collegamento UI non ancora |
 | 5–10 | **Pianificate** | sotto |
 | 11 — Computer use desktop | **Obiettivo ultimo, post-1.0** | [DeskDive v0.2.0](research/deskdive-v0.2.0.md); bridge MCP opzionale, solo sessione locale |
 
@@ -53,7 +53,7 @@ conversazioni/SSE, usage, Auto Prompting v2/loop annidati, Plan Review,
 checkpoint/rewind del workspace, subagenti read-only v1, chiarimenti `ask`,
 streaming token v1, verifier con evidenze reali, sandbox R2, tool di rete
 `http.fetch`, CRUD/validazione workflow e agenti/team, hardening di sicurezza
-(358 test). La UI ha 4 schermate in anteprima "strumento, non
+(380 test). La UI ha 4 schermate in anteprima "strumento, non
 vetrina" (17 test): Home chat-first con composer inline, chat a colonna singola,
 Utilizzo e Provider come documenti, solo Inter, CSS 36 KB, nessuna dashboard
 finta; guardia `audit:css`; l'app Android ha onboarding e layer Ktor

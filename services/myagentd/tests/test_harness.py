@@ -23,7 +23,7 @@ from myagentd.core.logging import utc_now
 from myagentd.db.models import Approval, AuditEvent, EventRecord, Run
 from sqlalchemy import select
 
-from conftest import ADMIN_BASE_URL, LOOPBACK_PEER, OPERATOR_BASE_URL, make_settings
+from conftest import ADMIN_BASE_URL, LOOPBACK_PEER, OPERATOR_BASE_URL, idem_headers, make_settings
 from test_auth import bearer, do_bootstrap
 
 TERMINAL = {"completed", "failed", "cancelled", "budget_exhausted"}
@@ -112,7 +112,7 @@ def _start_run(
         payload["budget"] = budget
     if extra_input:
         payload["input"].update(extra_input)
-    response = operator.post("/api/v1/runs", json=payload, headers=headers)
+    response = operator.post("/api/v1/runs", json=payload, headers=idem_headers(headers))
     assert response.status_code == 202, response.text
     run_id: str = response.json()["id"]
     return run_id
@@ -290,7 +290,7 @@ def test_shell_exec_requires_approval_and_runs_after_approve(tmp_path: Path) -> 
         wrong = operator.post(
             f"/api/v1/approvals/{approval['id']}/decision",
             json={"decision": "approve", "expected_hash": "sha256:" + "0" * 64},
-            headers=headers,
+            headers=idem_headers(headers),
         )
         assert wrong.status_code == 409
         assert wrong.json()["code"] == "approval_hash_mismatch"
@@ -303,7 +303,7 @@ def test_shell_exec_requires_approval_and_runs_after_approve(tmp_path: Path) -> 
         approved = operator.post(
             f"/api/v1/approvals/{approval['id']}/decision",
             json={"decision": "approve", "expected_hash": approval["hash"], "note": "ok"},
-            headers=headers,
+            headers=idem_headers(headers),
         )
         assert approved.status_code == 200, approved.text
         assert approved.json()["status"] == "approved"
@@ -312,14 +312,14 @@ def test_shell_exec_requires_approval_and_runs_after_approve(tmp_path: Path) -> 
         again = operator.post(
             f"/api/v1/approvals/{approval['id']}/decision",
             json={"decision": "approve", "expected_hash": approval["hash"]},
-            headers=headers,
+            headers=idem_headers(headers),
         )
         assert again.status_code == 200 and again.json()["status"] == "approved"
         # Decisione diversa dopo approvazione → 409 conflict
         flip = operator.post(
             f"/api/v1/approvals/{approval['id']}/decision",
             json={"decision": "deny", "expected_hash": approval["hash"]},
-            headers=headers,
+            headers=idem_headers(headers),
         )
         assert flip.status_code == 409
 
@@ -355,7 +355,7 @@ def test_denied_approval_pauses_and_resume_continues(tmp_path: Path) -> None:
         denied = operator.post(
             f"/api/v1/approvals/{approval['id']}/decision",
             json={"decision": "deny", "expected_hash": approval["hash"], "note": "non ora"},
-            headers=headers,
+            headers=idem_headers(headers),
         )
         assert denied.status_code == 200
         assert denied.json()["status"] == "denied"
@@ -372,7 +372,7 @@ def test_denied_approval_pauses_and_resume_continues(tmp_path: Path) -> None:
 
         # Resume: il modello riceve l'errore dell'azione negata e conclude
         resumed = operator.post(f"/api/v1/runs/{run_id}/resume", headers=headers)
-        assert resumed.status_code == 200
+        assert resumed.status_code == 202
         assert resumed.json()["status"] == "queued"
         run = _wait(operator, headers, run_id)
         assert run["status"] == "completed", run
@@ -403,7 +403,7 @@ def test_expired_approval_pauses_with_expired_reason(tmp_path: Path) -> None:
         late = operator.post(
             f"/api/v1/approvals/{approval['id']}/decision",
             json={"decision": "approve", "expected_hash": approval["hash"]},
-            headers=headers,
+            headers=idem_headers(headers),
         )
         assert late.status_code == 409
         assert late.json()["code"] == "approval_expired"
@@ -413,7 +413,7 @@ def test_expired_approval_pauses_with_expired_reason(tmp_path: Path) -> None:
         assert (
             operator.get(f"/api/v1/approvals/{approval['id']}", headers=headers).json()["status"] == "expired"
         )
-        assert operator.post(f"/api/v1/runs/{run_id}/resume", headers=headers).status_code == 200
+        assert operator.post(f"/api/v1/runs/{run_id}/resume", headers=headers).status_code == 202
         final = _wait(operator, headers, run_id)
         assert final["status"] == "completed"
         assert final["result"] == {"text": "Richiesta scaduta, niente comando."}
@@ -433,9 +433,9 @@ def test_cancel_and_pause_resume_during_approval(tmp_path: Path) -> None:
         run_id = _start_run(operator, headers, project["id"])
         approval = _wait_approval(operator, headers, run_id)
         paused = operator.post(f"/api/v1/runs/{run_id}/pause", headers=headers)
-        assert paused.status_code == 200
+        assert paused.status_code == 202
         assert paused.json()["status"] == "paused" and paused.json()["pause_reason"] == "user"
-        assert operator.post(f"/api/v1/runs/{run_id}/resume", headers=headers).status_code == 200
+        assert operator.post(f"/api/v1/runs/{run_id}/resume", headers=headers).status_code == 202
         again = _wait(operator, headers, run_id, target="waiting_approval")
         assert again["status"] == "waiting_approval"
         assert (
@@ -444,7 +444,7 @@ def test_cancel_and_pause_resume_during_approval(tmp_path: Path) -> None:
 
         # Annullamento: run cancelled, approvazione pending → cancelled
         cancelled = operator.post(f"/api/v1/runs/{run_id}/cancel", json={"reason": "basta"}, headers=headers)
-        assert cancelled.status_code == 200, cancelled.text
+        assert cancelled.status_code == 202, cancelled.text
         assert cancelled.json()["status"] == "cancelled"
         assert (
             operator.get(f"/api/v1/approvals/{approval['id']}", headers=headers).json()["status"]
@@ -456,7 +456,7 @@ def test_cancel_and_pause_resume_during_approval(tmp_path: Path) -> None:
         decide_cancelled = operator.post(
             f"/api/v1/approvals/{approval['id']}/decision",
             json={"decision": "approve", "expected_hash": approval["hash"]},
-            headers=headers,
+            headers=idem_headers(headers),
         )
         assert decide_cancelled.status_code == 409
 
@@ -484,7 +484,7 @@ def test_policy_r1_write_manual_asks_and_assisted_allows(tmp_path: Path) -> None
         approved = operator.post(
             f"/api/v1/approvals/{approval['id']}/decision",
             json={"decision": "approve", "expected_hash": approval["hash"]},
-            headers=headers,
+            headers=idem_headers(headers),
         )
         assert approved.status_code == 200
         manual = _wait(operator, headers, run_manual)
@@ -651,7 +651,7 @@ def test_run_validation_and_provider_failures(tmp_path: Path) -> None:
         # Validazione richieste
         assert (
             operator.post(
-                "/api/v1/runs", json={"kind": "agent", "input": {"task": "x"}}, headers=headers
+                "/api/v1/runs", json={"kind": "agent", "input": {"task": "x"}}, headers=idem_headers(headers)
             ).status_code
             == 400
         )
@@ -659,7 +659,7 @@ def test_run_validation_and_provider_failures(tmp_path: Path) -> None:
             operator.post(
                 "/api/v1/runs",
                 json={"kind": "agent", "project_id": project["id"], "input": {}},
-                headers=headers,
+                headers=idem_headers(headers),
             ).status_code
             == 400
         )
@@ -667,7 +667,7 @@ def test_run_validation_and_provider_failures(tmp_path: Path) -> None:
             operator.post(
                 "/api/v1/runs",
                 json={"kind": "workflow", "project_id": project["id"], "input": {"task": "x"}},
-                headers=headers,
+                headers=idem_headers(headers),
             ).status_code
             == 400
         )
@@ -680,7 +680,7 @@ def test_run_validation_and_provider_failures(tmp_path: Path) -> None:
                     "input": {"task": "x"},
                     "conversation_id": "conv_x",
                 },
-                headers=headers,
+                headers=idem_headers(headers),
             ).status_code
             == 400
         )
@@ -693,7 +693,7 @@ def test_run_validation_and_provider_failures(tmp_path: Path) -> None:
                     "input": {"task": "x"},
                     "autonomy": "boh",
                 },
-                headers=headers,
+                headers=idem_headers(headers),
             ).status_code
             == 400
         )
@@ -752,8 +752,8 @@ def test_run_requires_existing_project_root_and_idempotency(tmp_path: Path) -> N
             "input": {"task": "Leggi README"},
             "idempotency": "idem-abc-1",
         }
-        first = operator.post("/api/v1/runs", json=body, headers=headers)
-        second = operator.post("/api/v1/runs", json=body, headers=headers)
+        first = operator.post("/api/v1/runs", json=body, headers=idem_headers(headers))
+        second = operator.post("/api/v1/runs", json=body, headers=idem_headers(headers))
         assert first.status_code == 202 and second.status_code == 202
         assert first.json()["id"] == second.json()["id"]
         _wait(operator, headers, first.json()["id"])
@@ -773,7 +773,7 @@ def test_run_requires_existing_project_root_and_idempotency(tmp_path: Path) -> N
         refused = operator.post(
             "/api/v1/runs",
             json={"kind": "agent", "project_id": project["id"], "input": {"task": "x"}},
-            headers=headers,
+            headers=idem_headers(headers),
         )
         assert refused.status_code == 400
         assert "root del progetto" in refused.json()["detail"]

@@ -3,9 +3,9 @@ mYagent — RIPRESA DEL PROGETTO
 Data: 21 dicembre 2026
 Cartella: /home/neokov/MyAgent
 Branch: main — albero pulito
-Ultimo commit di codice/docs: fc94db3 ("feat(harness): add DSH-style permission modes with auto-review")
-Questo file: RIPRESA-PROGETTO.txt (aggiornato con la gap analysis e le modalità di permesso del 21/12/2026, committato subito dopo)
-Verifica finale eseguita il 21/12/2026: backend 358 pytest verdi, UI 17 test Vitest verdi + audit:css pulito, pnpm verify ok, OpenAPI valido con Redocly, 0 link markdown rotti.
+Ultimo commit di codice/docs: A1 — "feat(api): align contract and add OpenAPI conformance gate" (vedi `git log -3`)
+Questo file: RIPRESA-PROGETTO.txt (aggiornato dopo A1 il 21/12/2026, committato subito dopo)
+Verifica finale eseguita il 21/12/2026: backend 380 pytest verdi, UI 17 test Vitest verdi + audit:css pulito, pnpm verify ok, OpenAPI valido con Redocly, 0 link markdown rotti.
 Gap analysis: 9 report in docs/planning/ (indice in docs/planning/README.md; piano in docs/planning/09-priorities.md).
 Ricerca modalità di permesso: 4 report in docs/research (dsh-permission-modes.md, permission-modes-alternatives.md, permission-modes-ux.md, myagent-permission-modes-design.md).
 Sintesi breve in COSA-CE-DA-FARE.txt (stesso contenuto di §0 in formato compatto).
@@ -18,17 +18,28 @@ collo di bottiglia non è il backend ma il percorso "installo → configuro una 
 chat → approvo un'azione", interrotto in tre punti: contratto/API, client/auth desktop,
 guscio/packaging. Dettaglio in docs/planning/09-priorities.md.
 
-Fatto: backend nucleo (358 test), UI anteprima 4 viste (17 test, fixture), Android
+Fatto: backend nucleo (380 test, incluso il gate di conformità API A1), UI anteprima 4 viste (17 test, fixture), Android
 onboarding + layer Ktor (84 test, mock), CRUD/validazione workflow e agenti/team,
 hardening sicurezza (F-01/02/03/07/08/11 chiusi).
 
 Manca / da fare, in ordine:
-  OGGI/DOMANI
-  A1  Gate conformità API + allineamento contratto: 88/158 ops implementate, 70
-      mancanti; status/header/idempotenza (ticket 201, pause/resume/cancel 202,
-      Location/ETag, Idempotency-Key), schema Run (plan_version, checked_at,
-      previous_status, step_id/project_id), usage series, blocchi tool nei messaggi.
-      Vedi docs/planning/02-api-contract.md.
+  FATTO (A1, 21/12/2026)
+  A1  Gate conformità API + allineamento contratto: test automatico
+      OpenAPI↔route/JSON Schema (tests/test_openapi_conformance.py, 380 test
+      totali) su status/header/audience/schema; ticket 201, pause/resume/cancel
+      202, Location su run/retry, ETag su GET run e PATCH plan, Idempotency-Key
+      obbligatoria su POST /runs e decisioni e opzionale su tutte le POST che la
+      dichiarano, filtro since, schema Run/eventi, usage series + display name +
+      requests, blocchi tool_call/tool_result nei messaggi, tag admin su
+      /models/refresh. Drift extra corretti nello spec: ProviderKind `fake`,
+      RiskClass con i valori reali, capabilities_cache/Message.usage nullable,
+      Location su POST credenziali. Dettaglio: docs/planning/02-api-contract.md
+      §"Aggiornamento A1". Restano (non A1): kind=team|workflow e campi
+      conversation/agent/team/workflow su POST /runs; attachments e agent_id/
+      team_id/workflow_id su POST messages; Model cost_hint/pricing_*; secrets
+      provider-level; TraceNode wait/subagent; UsageEvent outcome/latency;
+      documentazione 413/429/409 e X-RateLimit-*.
+  OGGI/DOMANI (dopo A1)
   A2  POC Tauri + packaging + decisione sidecar/systemd: manca webkit2gtk4.1-devel
       (root), niente src-tauri, niente rpmbuild; POC finestra+tray+RPM in container.
   A3  Decisione flusso bootstrap/pairing/step-up desktop (senza terminale, admin solo
@@ -76,7 +87,7 @@ Primo passo per riprendere:
   cd /home/neokov/MyAgent
   git status && git log --oneline -10
   less RIPRESA-PROGETTO.txt
-  cd services/myagentd && ./scripts/check.sh      # 358 test attesi (se manca .venv, vedi §6)
+  cd services/myagentd && ./scripts/check.sh      # 380 test attesi (se manca .venv, vedi §6)
   cd ../.. && pnpm verify                         # typecheck + 17 test + audit:css + build
 Poi leggere §0, docs/planning/09-priorities.md e §4: il prossimo blocco consigliato
 è chiudere l'MVP desktop (§4.0). Workflow/team F1 sono rimandati dopo l'MVP.
@@ -84,7 +95,7 @@ Poi leggere §0, docs/planning/09-priorities.md e §4: il prossimo blocco consig
 
 2. COSA C'È E FUNZIONA (VERIFICATO)
 -----------------------------------
-Backend myagentd (services/myagentd, 358 pytest con ruff/format/mypy puliti):
+Backend myagentd (services/myagentd, 380 pytest con ruff/format/mypy puliti):
 - Settings, SQLite/Alembic, vault AES-GCM con keyring/passphrase, logging redatto.
 - Auth/pairing due listener (operatore 127.0.0.1:8765, admin solo loopback 127.0.0.1:8766),
   token opachi rotanti, refresh reuse revoca famiglia, step-up admin, scope read/write/approve.
@@ -125,6 +136,18 @@ Backend myagentd (services/myagentd, 358 pytest con ruff/format/mypy puliti):
   esente dalla review (scelta di costo, deviazione da DSH), nessun grant
   persistente, niente `PATCH /runs/{id}/permission`, `/permission` o catalogo,
   subagenti legacy (R0), UI: solo selettore d'anteprima in Opzioni avanzate.
+- Conformità API A1 (commit successivo a `fc94db3`): `Idempotency-Key` obbligatoria su
+  `POST /runs` e `POST /approvals/{id}/decision`, opzionale su tutte le POST che la
+  dichiarano con replay di status/body/`Location`/`ETag`; ticket SSE `201` +
+  `Cache-Control: no-store`; pause/resume/cancel `202`; `Location` su run e retry;
+  `ETag` `"<plan_version>"` su GET run e PATCH plan; filtro `since` su `GET /runs`;
+  `UsageSummary` con serie giornaliera UTC, `requests`, `display_name`/`provider_name`;
+  `Message.content` con blocchi `tool_call`/`tool_result` redatti prima del testo finale;
+  `EventEnvelope` con `project_id` e `step_id` quando presente; `POST /models/refresh`
+  taggata admin; spec allineata per `ProviderKind fake`, `RiskClass` reali,
+  `capabilities_cache`/`Message.usage` nullable e `Location` credenziali. Gate
+  automatico in `tests/test_openapi_conformance.py` (route/audience/status + JSON Schema
+  runtime; dipendenza dev `jsonschema`). 22 test nuovi, 380 totali.
 - CI: job backend (Python 3.12 e 3.13), frontend (typecheck/test/audit:css/build), docs
   (file chiave + OpenAPI + Redocly). Non coperti: Tauri, Android, screenshot, firme,
   SBOM/license policy, secret scan.
@@ -189,10 +212,14 @@ Documentazione e ricerca:
   approvazioni, notifiche, release firmata.
 - Verifier non indipendente: model_self_review è una chiamata separata senza tool ma
   stessa famiglia/modello del verifier; nessun reviewer esterno.
-- Idempotency-Key non applicata su diverse POST (run, decisioni approvazione, workflow,
-  agenti, team; api-conformance.md); status/header divergenti dal contratto (200 vs 201/202,
-  ETag/Location mancanti, Run.plan_version 0 vs min 1, usage series mancante, blocchi
-  tool_call/tool_result non persistiti, /commands e /files mancanti).
+- Contratto API: status/header/idempotenza/schema Run/eventi, filtro `since`, usage
+  series e blocchi tool nei messaggi sono chiusi da A1; restano `GET /commands`, `/files*
+  e `attachments`, `agent_id`/`team_id`/`workflow_id` su messaggi, `kind=team|workflow`
+  su `POST /runs` (rifiutato 400), `Model.cost_hint`/`pricing_*`, `secrets` a livello
+  provider, mapping `TraceNode` wait/subagent, `UsageEvent.outcome`/`latency_ms`, errori
+  413/429/409 e header `X-RateLimit-*` non documentati in OpenAPI, e l'idempotenza opzionale
+  sulle POST non ancora implementate (api-tokens, policy, schedules, backup, memory,
+  skill/plugin/MCP/import).
 - UI: nessuna visual regression in CI, nessun test axe/Pa11y/screen reader; i dati sono
   ancora finti ma dichiarati (3 conversazioni di esempio, 3 provider/5 chiavi, 5 modelli
   con nomi generici, valori Usage); endDate Usage fissa al 20/12/2026; bozza/opzioni Start
@@ -219,8 +246,9 @@ d'errore stabile o rimozione dal contratto/OpenAPI.
 
 4.0 [P0] Percorso MVP desktop (dal basso verso l'alto)
   Sintesi di docs/planning/09-priorities.md (leggi quel file per DoD, effort e rischi):
-  1. A1 Gate conformità API + allineamento contratto (test automatico OpenAPI↔route,
-     idempotenza/status/header/schema Run/usage series/blocchi tool).
+  1. [FATTO] A1 Gate conformità API + allineamento contratto (test automatico
+     OpenAPI↔route/JSON Schema, idempotenza/status/header/schema Run/usage
+     series/blocchi tool in tests/test_openapi_conformance.py).
   2. A2 POC Tauri + packaging + decisione sidecar vs systemd (serve webkit2gtk4.1-devel
      come root; niente packaging doppio).
   3. A3 Decisione bootstrap/pairing/step-up desktop (admin solo loopback, helper locale
@@ -362,7 +390,7 @@ Ambiente verificato (21/12/2026):
 
 Comandi utili:
   # Backend (se .venv manca: python3 -m venv .venv && .venv/bin/python -m pip install -e ".[dev]")
-  cd services/myagentd && ./scripts/check.sh            # ruff + format + mypy + 358 pytest
+  cd services/myagentd && ./scripts/check.sh            # ruff + format + mypy + 380 pytest
   # UI
   pnpm install --frozen-lockfile
   pnpm verify                                           # typecheck + 17 test + audit:css + build
@@ -419,6 +447,7 @@ Android: apps/android/app/src/main/kotlin/com/myagent/android/{onboarding,ui,api
 
 7. ULTIMI COMMIT (dal più recente)
 ----------------------------------
+A1      feat(api): align contract and add OpenAPI conformance gate (test 380; docs aggiornati)
 fc94db3 feat(harness): add DSH-style permission modes with auto-review
 ce04695 docs(research): DSH permission modes, alternatives, UX and mYagent design
 50ae0a3 docs: add code-grounded gap analysis and fix stale status docs
@@ -447,9 +476,10 @@ git log -3 li mostra.)
 -------------------------------------------
 [ ] git status pulito; git log -3
 [ ] Leggere RIPRESA-PROGETTO.txt (soprattutto §0), docs/00, docs/planning/README.md e 09-priorities.md
-[ ] Eseguire ./scripts/check.sh (358 test) e pnpm verify (17 test + audit:css + build)
-[ ] Primo task: A1 Gate conformità API + allineamento contratto (docs/planning/02-api-contract.md)
-[ ] In parallelo: A2 POC Tauri + dipendenze -devel (root) e A3 decisione auth/bootstrap/step-up
+[ ] Eseguire ./scripts/check.sh (380 test) e pnpm verify (17 test + audit:css + build)
+[ ] A1 è fatto (vedi §0 e tests/test_openapi_conformance.py): non rifarlo, estenderlo se aggiungi route
+[ ] Primo task: A2 POC Tauri + dipendenze -devel (root) e A3 decisione auth/bootstrap/step-up
+[ ] In parallelo: A4 onestà UI (default vuoto + "Mostra esempi", marker esempio, target 40px)
 [ ] Poi: B1 client TS + auth → B2 Conversazione pilota (chat+SSE+stop) → B3 Provider reali
 [ ] Workflow/team F1, Android reale, MCP/memoria: NON prima dell'MVP desktop (vedi §0)
 [ ] Aggiornare contract/OpenAPI/README/roadmap/decision-brief/planning per ogni fetta

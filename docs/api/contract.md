@@ -25,12 +25,17 @@
   sessione.
 - **Contenuto:** `Content-Type: application/json`; upload multipart solo dove
   indicato. Risposte senza body per `204`.
-- **Idempotenza:** `Idempotency-Key` sulle POST che creano run/workflow, file,
-  decisioni di approvazione e pairing; la stessa chiave con lo stesso body
-  restituisce la stessa risposta; body diverso → `409 idempotency_conflict`.
-- **Concorrenza:** `ETag` su configurazioni e definizioni; `If-Match` obbligatorio
-  per PATCH/DELETE distruttivi o per sostituire una versione. `412
-  precondition_failed`.
+- **Idempotenza:** `Idempotency-Key` obbligatoria sulle POST che creano run,
+  decisioni di approvazione e pairing; opzionale su conversazioni, progetti,
+  provider/credenziali, quota group, workflow, agenti, team, refresh modelli e
+  retry; la stessa chiave con lo stesso body restituisce la stessa risposta
+  (stessi status e header `Location`/`ETag`); body diverso → `409
+  idempotency_conflict`. Header mancante dove obbligatorio → `400
+  validation_error`.
+- **Concorrenza:** `ETag` su configurazioni, definizioni e run; `If-Match`
+  obbligatorio per PATCH/DELETE distruttivi o per sostituire una versione.
+  `412 precondition_failed`. Per i run l'`ETag` è `"<plan_version>"` (stesso
+  valore accettato da `If-Match` su `PATCH /runs/{run_id}/plan`).
 - **Paginazione:** `?limit=50&after=<cursor>`; risposta
   `{ "items": [...], "next_cursor": "..." | null }`. Cursor opaco. Limite
   massimo 200.
@@ -237,7 +242,7 @@ I limiti aggregati sono applicati dal pool in modo transazionale; le risposte
 | Metodo e path | Descrizione |
 |---|---|
 | `GET /api/v1/models` | Catalogo unificato: `provider_id`, `model_id`, `display_name`, `capabilities` (chat, streaming, tools, structured, vision, embeddings, context_window, max_output), `available`, `enabled`, `pricing_ref`, `cost_hint` (stima formattata dal backend), `pricing_source`, `pricing_as_of`, `source`, `last_refreshed_at`. Filtri `provider_id`, `capability`, `q`. |
-| `POST /api/v1/models/refresh` | Aggiorna catalogo da provider abilitati; non abilita modelli non verificati. |
+| `POST /api/v1/models/refresh` | Aggiorna catalogo da provider abilitati; non abilita modelli non verificati. Solo listener admin (404 sull'operatore); `Idempotency-Key` opzionale. |
 
 I prezzi sono fuori dal contratto pubblico del client: il backend restituisce
 stime e ledger; il catalogo prezzi è versionato internamente con fonte e data.
@@ -262,7 +267,11 @@ Regole:
 
 - `client_message_id` è un UUID generato dal client per deduplicare retry di rete.
 - Il contenuto del messaggio può essere testo, blocchi immagine, riferimenti a
-  file; nessun path host del client.
+  file; nessun path host del client. Nella cronologia dell'assistente il
+  backend persiste anche i blocchi `tool_call`/`tool_result` degli step tool
+  eseguiti dal run (argomenti e anteprime redatti; `ask`/`subagent` restano in
+  trace ed eventi), così `GET .../messages` è sufficiente per ricostruire le
+  card tool dopo un reload.
 - Un run `chat` non esegue tool; un run `agent` può eseguirli secondo policy.
 - `auto_prompt` (default `false`) e `max_loop_rounds` (>=1, cap motore 5) sono
   ammessi **solo** con `mode="agent"`: attivano Auto Prompting v2 e i loop
@@ -286,19 +295,19 @@ Regole:
 
 | Metodo e path | Descrizione |
 |---|---|
-| `POST /api/v1/runs` | Avvia un run non legato a un messaggio (es. workflow/agente). Body `{kind:"agent"|"team"|"workflow", project_id?, conversation_id?, agent_id?, team_id?, workflow_id?, input, autonomy?, permission_mode?, budget?, idempotency?}`. `input.auto_prompt=true` abilita Auto Prompting v2 (7.1.1); `permission_mode` è top-level e precede l'autonomia legacy (7.5). `202` con run. |
-| `GET /api/v1/runs` | Elenco paginato con filtri `status`, `kind`, `project_id`, `conversation_id`, `since`. |
-| `GET /api/v1/runs/{run_id}` | Stato, piano, budget, costi, contatori, step summary, errore/azione consigliata. |
-| `POST /api/v1/runs/{run_id}/pause` | Pausa cooperativa; `409` se già in stato non pausabile. |
-| `POST /api/v1/runs/{run_id}/resume` | Riprende dal checkpoint; richiede che la condizione di pausa sia superseded. |
+| `POST /api/v1/runs` | Avvia un run non legato a un messaggio (es. workflow/agente). Body `{kind:"agent"|"team"|"workflow", project_id?, conversation_id?, agent_id?, team_id?, workflow_id?, input, autonomy?, permission_mode?, budget?, idempotency?}`. `input.auto_prompt=true` abilita Auto Prompting v2 (7.1.1); `permission_mode` è top-level e precede l'autonomia legacy (7.5). `202` con run, header `Location` e `Idempotency-Key` obbligatoria. |
+| `GET /api/v1/runs` | Elenco paginato con filtri `status`, `kind`, `project_id`, `conversation_id`, `since` (run creati o aggiornati dopo l'istante ISO 8601). |
+| `GET /api/v1/runs/{run_id}` | Stato, piano, budget, costi, contatori, step summary, errore/azione consigliata; header `ETag` (`"<plan_version>"`). |
+| `POST /api/v1/runs/{run_id}/pause` | Pausa cooperativa; `202` con il run; `409` se già in stato non pausabile. |
+| `POST /api/v1/runs/{run_id}/resume` | Riprende dal checkpoint; `202` con il run; richiede che la condizione di pausa sia superseded. |
 | `POST /api/v1/runs/{run_id}/input` | Risponde a una domanda mentre il run è `waiting_input`: `{input_id, text}`; `202` con il run; `409 run_not_waiting_input` se stato/ID non corrispondono, `409 input_expired` se il TTL è scaduto; `Idempotency-Key` opzionale. |
-| `PATCH /api/v1/runs/{run_id}/plan` | Modifica il piano in `planning`/`paused` con `If-Match` su `plan_version`; non consentito durante l'esecuzione di un'azione; incrementa la versione e produce audit/evento. |
+| `PATCH /api/v1/runs/{run_id}/plan` | Modifica il piano in `planning`/`paused` con `If-Match` su `plan_version`; non consentito durante l'esecuzione di un'azione; incrementa la versione e produce audit/evento; risposta con header `ETag` (`"<nuova plan_version>"`). |
 | `POST /api/v1/runs/{run_id}/plan/approve` | Approva il piano in `paused` con `pause_reason=plan_review`: body `{plan_version, note?}`; versione errata → `409 plan_version_conflict`; stato errato → `409 invalid_state`; riprende il run. Non sostituisce le approvazioni dei tool. |
 | `GET /api/v1/runs/{run_id}/checkpoints` | Checkpoint del workspace del run (solo metadati): iniziale e dopo i tool che modificano file; `404` se il run non esiste. |
 | `GET /api/v1/checkpoints/{checkpoint_id}` | Dettaglio del checkpoint (percorsi, sha256, dimensione, mode); nessun contenuto di file; scope workspace. |
 | `POST /api/v1/runs/{run_id}/rewind` | Ripristina il workspace a un checkpoint completo dello stesso run: body `{checkpoint_id, confirm: true, force?}`; solo run terminali (`409 invalid_state` altrimenti); conflitto su modifiche non attribuibili → `409 checkpoint_conflict` con `conflicting_files`, salvo `force=true`; checkpoint partial/failed → `409 checkpoint_unavailable`. Non cambia stato del run né conversazione. |
-| `POST /api/v1/runs/{run_id}/cancel` | Stop cooperativo con motivo; conserva trace e artefatti. |
-| `POST /api/v1/runs/{run_id}/retry` | Crea un **nuovo run** (`retry_of_run_id`) per run `failed`/`interrupted`/`budget_exhausted`; riusa i checkpoint e non duplica side effect confermati. |
+| `POST /api/v1/runs/{run_id}/cancel` | Stop cooperativo con motivo; `202` con il run; conserva trace e artefatti. |
+| `POST /api/v1/runs/{run_id}/retry` | Crea un **nuovo run** (`retry_of_run_id`) per run `failed`/`interrupted`/`budget_exhausted`; riusa i checkpoint e non duplica side effect confermati; `202` + `Location` del nuovo run; `Idempotency-Key` opzionale. |
 | `GET /api/v1/runs/{run_id}/trace` | Albero compattato di step/chiamate/approvazioni per UI e export. |
 | `GET /api/v1/runs/{run_id}/artifacts` | Artefatti con checksum, tipo, dimensione, provenienza. |
 | `GET /api/v1/artifacts/{artifact_id}` | Metadati dell'artefatto. |
@@ -311,8 +320,10 @@ Un run ha: `id`, `kind`, `status`, `mode`, `autonomy`, `permission_mode`, `proje
 `max_seconds`, `max_tokens`, `max_cost_usd`, `max_concurrency`,
 `max_tokens_per_step`, `max_tool_calls`),
 `usage` (`tokens_in`, `tokens_out`, `tokens_cache`, `cost_usd`, `estimated`),
-`plan_version`, `verification` (`status: verified|unverified|failed`,
-`evidence[]`, `verifier`, `checked_at`), `created_at`, `started_at`,
+`plan_version` (`0` = nessun piano ancora; il primo piano creato è versione 1),
+`verification` (`status: verified|unverified|failed`,
+`evidence[]`, `verifier`, `checked_at` null se la verifica non è mai stata
+eseguita), `created_at`, `started_at`,
 `finished_at`, `error?`, `trace_id`.
 
 `kind` è `chat|agent|team|workflow` per i run avviati dai client; `subagent` è
@@ -472,8 +483,9 @@ come permesso.
 text/event-stream`.
 
 - Ogni evento ha `id` (UUID), `seq` (monotono per workspace), `type`, `ts`,
-  `workspace_id`, `run_id?`, `step_id?`, `conversation_id?`, `data`,
-  `schema_version`.
+  `workspace_id`, `run_id?`, `project_id?`, `step_id?`, `conversation_id?`, `data`,
+  `schema_version`. `data` di `run.status` può avere `previous_status: null`
+  solo per l'evento iniziale alla creazione del run.
 - L'header `id` dell'evento SSE è il `seq`; `Last-Event-ID` riprende dopo quel
   `seq`. Se il cursore è troppo vecchio: `409 event_cursor_expired`, il client
   ricarica lo stato da `/runs/{id}` e riapre.
@@ -786,7 +798,7 @@ permessi.
 | `PATCH/DELETE /api/v1/memory/items/{memory_id}` | Modifica/eliminazione; propagazione a indice. |
 | `POST /api/v1/memory/search` | Ricerca keyword/semantica con scope; restituisce citazioni/provenienza. |
 | `POST /api/v1/memory/forget` | Dimentica per progetto/fonte; report di ciò che è stato rimosso. |
-| `GET /api/v1/usage/summary` | Totali per finestra, provider, modello, chiave, run; `measured`/`estimated`. |
+| `GET /api/v1/usage/summary` | Totali per finestra (`requests` incluso), serie giornaliera UTC `series[{bucket, totals}]`, breakdown per provider/modello (con `display_name`/`provider_name`), chiave, run; `measured`/`estimated`. |
 | `GET /api/v1/usage/events` | Dettaglio paginato delle chiamate. |
 | `GET /api/v1/audit/events` | Audit paginato con filtri; export con verifica hash. |
 | `GET/PATCH /api/v1/settings` | Impostazioni generali/policy/notifiche/telemetria (opt-in) con ETag. |

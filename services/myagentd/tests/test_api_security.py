@@ -24,7 +24,7 @@ from myagentd.core.container import AppContainer, build_container
 from myagentd.core.settings import Settings
 from starlette.types import Message, Scope
 
-from conftest import ADMIN_BASE_URL, LOOPBACK_PEER, OPERATOR_BASE_URL, make_settings
+from conftest import ADMIN_BASE_URL, LOOPBACK_PEER, OPERATOR_BASE_URL, idem_headers, make_settings
 from test_auth import bearer, create_direct_session, do_bootstrap
 
 
@@ -88,7 +88,7 @@ def test_read_only_token_can_read_but_not_write_or_approve(
 
     # I ticket SSE sono una capacità di lettura.
     ticket = operator_client.post("/api/v1/events/ticket", headers=headers)
-    assert ticket.status_code == 200, ticket.text
+    assert ticket.status_code == 201, ticket.text
 
     # Mutazioni: richiedono `write` → 403.
     mutations = (
@@ -173,7 +173,7 @@ def test_write_implies_read_but_not_approve_and_approve_implies_write(
     decision = operator_client.post(
         "/api/v1/approvals/apr_x/decision",
         json={"decision": "approve", "expected_hash": "0123456789abcdef"},
-        headers=approve_headers,
+        headers=idem_headers(approve_headers),
     )
     assert decision.status_code == 404, decision.text
     plan_approve = operator_client.post(
@@ -207,7 +207,7 @@ def test_write_implies_read_but_not_approve_and_approve_implies_write(
         operator_client.post(
             "/api/v1/approvals/apr_x/decision",
             json={"decision": "approve", "expected_hash": "0123456789abcdef"},
-            headers=bearer(admin_tokens),
+            headers=idem_headers(bearer(admin_tokens)),
         ).status_code
         == 404
     )
@@ -540,7 +540,7 @@ def test_sse_ticket_rate_limit_per_device(tmp_path: Path) -> None:
         event_stream_max_seconds=0.2,
     ) as (container, _admin, operator, headers, _tokens):
         first = operator.post("/api/v1/events/ticket", headers=headers)
-        assert first.status_code == 200, first.text
+        assert first.status_code == 201, first.text
         second = operator.post("/api/v1/events/ticket", headers=headers)
         assert second.status_code == 429, second.text
         body = second.json()
@@ -557,4 +557,4 @@ def test_sse_ticket_rate_limit_per_device(tmp_path: Path) -> None:
             refresh="rt_ticket_other_0123456789abcdef",
         )
         third = operator.post("/api/v1/events/ticket", headers=bearer(other))
-        assert third.status_code == 200, third.text
+        assert third.status_code == 201, third.text

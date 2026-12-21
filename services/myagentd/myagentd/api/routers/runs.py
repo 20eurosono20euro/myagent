@@ -28,6 +28,7 @@ from fastapi.responses import JSONResponse
 
 from myagentd.api.deps import (
     get_container,
+    json_responder,
     require_approve,
     require_read,
     require_write,
@@ -67,11 +68,25 @@ def _json(
 @projects_router.post("/projects", status_code=201, summary="Autorizza la root di un progetto")
 def create_project(
     request: Request, body: ProjectCreate, actor: AuthContext = Depends(require_write)
-) -> JSONResponse:
+) -> Response:
     container = get_container(request)
-    with container.db.session() as session:
-        view = container.runtime.create_project(session, actor=actor, data=body.model_dump())
-    return _json(view, status=201, etag=view["etag"], location=f"{API_PREFIX}/projects/{view['id']}")
+    payload = body.model_dump()
+
+    def action(session: Any) -> dict[str, Any]:
+        return container.runtime.create_project(session, actor=actor, data=payload)
+
+    return run_action(
+        request,
+        scope="projects.create",
+        body=payload,
+        action=action,
+        success_status=201,
+        idempotency="optional",
+        respond=json_responder(
+            etag=lambda view: view.get("etag"),
+            location=lambda view: f"{API_PREFIX}/projects/{view['id']}",
+        ),
+    )
 
 
 @projects_router.get("/projects", summary="Elenco progetti")
@@ -121,7 +136,8 @@ def create_run(
         body=payload,
         action=action,
         success_status=202,
-        idempotency="optional",
+        idempotency="required",
+        respond=json_responder(location=lambda view: f"{API_PREFIX}/runs/{view['id']}"),
     )
 
 
@@ -132,6 +148,7 @@ def list_runs(
     kind: str | None = Query(default=None, max_length=32),
     project_id: str | None = Query(default=None, max_length=80),
     conversation_id: str | None = Query(default=None, max_length=80),
+    since: str | None = Query(default=None, max_length=40),
     limit: int | None = Query(default=None, ge=1, le=200),
     after: str | None = Query(default=None, max_length=512),
     actor: AuthContext = Depends(require_read),
@@ -145,16 +162,18 @@ def list_runs(
             kind=kind,
             project_id=project_id,
             conversation_id=conversation_id,
+            since=since,
             limit=limit,
             after=after,
         )
 
 
 @runs_router.get("/runs/{run_id}", summary="Stato, piano, budget, step e risultato del run")
-def get_run(request: Request, run_id: str, actor: AuthContext = Depends(require_read)) -> dict[str, Any]:
+def get_run(request: Request, run_id: str, actor: AuthContext = Depends(require_read)) -> JSONResponse:
     container = get_container(request)
     with container.db.session() as session:
-        return container.runtime.get_run(session, actor=actor, run_id=run_id)
+        view = container.runtime.get_run(session, actor=actor, run_id=run_id)
+    return _json(view, etag=f'"{view["plan_version"]}"')
 
 
 @runs_router.get("/runs/{run_id}/trace", summary="Albero di trace del run")
@@ -166,7 +185,7 @@ def get_run_trace(
         return container.runtime.run_trace(session, actor=actor, run_id=run_id)
 
 
-@runs_router.post("/runs/{run_id}/cancel", summary="Annulla un run (stop cooperativo)")
+@runs_router.post("/runs/{run_id}/cancel", status_code=202, summary="Annulla un run (stop cooperativo)")
 def cancel_run(
     request: Request,
     run_id: str,
@@ -180,14 +199,14 @@ def cancel_run(
         )
 
 
-@runs_router.post("/runs/{run_id}/pause", summary="Mette in pausa il run")
+@runs_router.post("/runs/{run_id}/pause", status_code=202, summary="Mette in pausa il run")
 def pause_run(request: Request, run_id: str, actor: AuthContext = Depends(require_write)) -> dict[str, Any]:
     container = get_container(request)
     with container.db.session() as session:
         return container.runtime.pause_run(session, actor=actor, run_id=run_id)
 
 
-@runs_router.post("/runs/{run_id}/resume", summary="Riprende il run dal checkpoint")
+@runs_router.post("/runs/{run_id}/resume", status_code=202, summary="Riprende il run dal checkpoint")
 def resume_run(request: Request, run_id: str, actor: AuthContext = Depends(require_write)) -> dict[str, Any]:
     container = get_container(request)
     with container.db.session() as session:
@@ -221,10 +240,10 @@ def update_plan(
     body: RunPlanUpdate,
     if_match: str | None = Header(default=None, alias="If-Match"),
     actor: AuthContext = Depends(require_write),
-) -> dict[str, Any]:
+) -> JSONResponse:
     container = get_container(request)
     with container.db.session() as session:
-        return container.runtime.update_plan(
+        view = container.runtime.update_plan(
             session,
             actor=actor,
             run_id=run_id,
@@ -232,6 +251,7 @@ def update_plan(
             reason=body.reason,
             if_match=if_match,
         )
+    return _json(view, etag=f'"{view["plan_version"]}"')
 
 
 # =========================================================================
@@ -310,11 +330,21 @@ def submit_run_input(
 
 
 @runs_router.post("/runs/{run_id}/retry", status_code=202, summary="Crea un nuovo run per riprovare")
-def retry_run(request: Request, run_id: str, actor: AuthContext = Depends(require_write)) -> JSONResponse:
+def retry_run(request: Request, run_id: str, actor: AuthContext = Depends(require_write)) -> Response:
     container = get_container(request)
-    with container.db.session() as session:
-        view = container.runtime.retry_run(session, actor=actor, run_id=run_id)
-    return JSONResponse(status_code=202, content=view)
+
+    def action(session: Any) -> dict[str, Any]:
+        return container.runtime.retry_run(session, actor=actor, run_id=run_id)
+
+    return run_action(
+        request,
+        scope="runs.retry",
+        body={"run_id": run_id},
+        action=action,
+        success_status=202,
+        idempotency="optional",
+        respond=json_responder(location=lambda view: f"{API_PREFIX}/runs/{view['id']}"),
+    )
 
 
 # =========================================================================
@@ -361,17 +391,28 @@ def decide_approval(
     approval_id: str,
     body: ApprovalDecisionRequest,
     actor: AuthContext = Depends(require_approve),
-) -> dict[str, Any]:
+) -> Response:
     container = get_container(request)
-    with container.db.session() as session:
+    payload = body.model_dump()
+
+    def action(session: Any) -> dict[str, Any]:
         return container.runtime.decide_approval(
             session,
             actor=actor,
             approval_id=approval_id,
-            decision=body.decision,
-            expected_hash=body.expected_hash,
-            note=body.note,
+            decision=payload["decision"],
+            expected_hash=payload["expected_hash"],
+            note=payload["note"],
         )
+
+    return run_action(
+        request,
+        scope="approvals.decision",
+        body={"approval_id": approval_id, **payload},
+        action=action,
+        success_status=200,
+        idempotency="required",
+    )
 
 
 __all__ = ["projects_router", "runs_router"]

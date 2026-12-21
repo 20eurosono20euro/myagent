@@ -210,7 +210,12 @@ def test_agent_conversation_streams_final_text_after_tool_call(tmp_path: Path) -
             "items"
         ]
         assert messages[1]["status"] == "complete"
-        assert messages[1]["content"] == [{"type": "text", "text": "Letto il README."}]
+        assert [block["type"] for block in messages[1]["content"]] == [
+            "tool_call",
+            "tool_result",
+            "text",
+        ]
+        assert messages[1]["content"][-1] == {"type": "text", "text": "Letto il README."}
 
 
 # ===================================================================== OpenAI Chat reale (mock) con tool calls
@@ -377,7 +382,12 @@ def test_openai_chat_streaming_text_and_tool_calls_end_to_end(tmp_path: Path) ->
             "items"
         ]
         assert messages[1]["status"] == "complete"
-        assert messages[1]["content"] == [{"type": "text", "text": "Letto: # Demo"}]
+        assert [block["type"] for block in messages[1]["content"]] == [
+            "tool_call",
+            "tool_result",
+            "text",
+        ]
+        assert messages[1]["content"][-1] == {"type": "text", "text": "Letto: # Demo"}
 
 
 # ===================================================================== adapter streaming / fallback
@@ -714,7 +724,7 @@ def test_cancel_during_stream_preserves_partial_without_usage(tmp_path: Path) ->
         cancelled = operator.post(
             f"/api/v1/runs/{run_id}/cancel", json={"reason": "stop test"}, headers=headers
         )
-        assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled"
+        assert cancelled.status_code == 202 and cancelled.json()["status"] == "cancelled"
         assert _wait_until(
             lambda: any(step.finished_at is not None for step in _steps_db(container, run_id)), timeout=8.0
         )
@@ -777,7 +787,7 @@ def test_pause_during_stream_then_resume_completes_with_single_usage(tmp_path: P
 
         assert _wait_until(has_delta_while_running, timeout=8.0), "nessun delta osservato durante il run"
         paused = operator.post(f"/api/v1/runs/{run_id}/pause", headers=headers)
-        assert paused.status_code == 200 and paused.json()["status"] == "paused"
+        assert paused.status_code == 202 and paused.json()["status"] == "paused"
         assert _wait_until(
             lambda: any(step.finished_at is not None for step in _steps_db(container, run_id)), timeout=8.0
         )
@@ -795,7 +805,7 @@ def test_pause_during_stream_then_resume_completes_with_single_usage(tmp_path: P
         assert _usage_events(container, run_id) == []
         # Ripresa: nuova chiamata stream, poi il messaggio finale contiene il testo completo
         resumed = operator.post(f"/api/v1/runs/{run_id}/resume", headers=headers)
-        assert resumed.status_code == 200 and resumed.json()["status"] == "queued"
+        assert resumed.status_code == 202 and resumed.json()["status"] == "queued"
         done = _wait(operator, headers, run_id)
         assert done["status"] == "completed", done
         assert done["result"] == {"text": full_text}

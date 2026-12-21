@@ -8,6 +8,7 @@ parametri Argon2id ridotti per velocità. Nessun segreto reale, nessuna rete
 from __future__ import annotations
 
 import os
+import uuid
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -81,6 +82,12 @@ def operator_app(container: AppContainer) -> FastAPI:
     return create_operator_app(container)
 
 
+def idem_headers(headers: dict[str, str], key: str | None = None) -> dict[str, str]:
+    """Header di autenticazione + Idempotency-Key (nuova o esplicita)."""
+
+    return {**headers, "Idempotency-Key": key or str(uuid.uuid4())}
+
+
 @pytest.fixture
 def admin_app(container: AppContainer) -> FastAPI:
     return create_admin_app(container)
@@ -103,5 +110,6 @@ __all__ = [
     "LOOPBACK_PEER",
     "OPERATOR_BASE_URL",
     "TEST_PASSPHRASE",
+    "idem_headers",
     "make_settings",
 ]

@@ -11,7 +11,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
 
-from myagentd.api.deps import get_container, require_admin
+from myagentd.api.deps import get_container, json_responder, require_admin, run_action
 from myagentd.api.schemas import WorkflowCreate, WorkflowUpdate, WorkflowValidateRequest
 from myagentd.auth.tokens import AuthContext
 from myagentd.core.version import API_PREFIX
@@ -47,9 +47,23 @@ def create_workflow(
     request: Request, body: WorkflowCreate, actor: AuthContext = Depends(require_admin)
 ) -> Response:
     container = get_container(request)
-    with container.db.session() as session:
-        view = container.workflows.create_workflow(session, actor=actor, data=body.model_dump())
-    return _json(view, status=201, etag=view["etag"], location=f"{API_PREFIX}/workflows/{view['id']}")
+    payload = body.model_dump()
+
+    def action(session: Any) -> dict[str, Any]:
+        return container.workflows.create_workflow(session, actor=actor, data=payload)
+
+    return run_action(
+        request,
+        scope="workflows.create",
+        body=payload,
+        action=action,
+        success_status=201,
+        idempotency="optional",
+        respond=json_responder(
+            etag=lambda view: view.get("etag"),
+            location=lambda view: f"{API_PREFIX}/workflows/{view['id']}",
+        ),
+    )
 
 
 @admin_router.get("/workflows/{workflow_id}", summary="Dettaglio definizione workflow")

@@ -173,6 +173,34 @@ def _respond(result: dict[str, Any] | None, status: int) -> Response:
     return JSONResponse(status_code=status, content=result)
 
 
+def json_responder(
+    *,
+    etag: Callable[[dict[str, Any]], str | None] | None = None,
+    location: Callable[[dict[str, Any]], str | None] | None = None,
+) -> Callable[[dict[str, Any] | None, int], Response]:
+    """Responder per `run_action`: JSON con status e header derivati dal body.
+
+    Il body di replay è identico a quello originale, quindi `Location`/`ETag`
+    vengono ricalcolati dal body anche sulla risposta idempotente.
+    """
+
+    def respond(result: dict[str, Any] | None, status: int) -> Response:
+        if result is None:
+            return Response(status_code=204)
+        headers: dict[str, str] = {}
+        if etag is not None:
+            etag_value = etag(result)
+            if etag_value:
+                headers["ETag"] = etag_value
+        if location is not None:
+            location_value = location(result)
+            if location_value:
+                headers["Location"] = location_value
+        return JSONResponse(status_code=status, content=result, headers=headers)
+
+    return respond
+
+
 def run_action(
     request: Request,
     *,
@@ -181,18 +209,23 @@ def run_action(
     action: Callable[[Session], dict[str, Any] | None],
     success_status: int = 200,
     idempotency: str = "required",
+    respond: Callable[[dict[str, Any] | None, int], Response] | None = None,
 ) -> Response:
     """Esegue un'azione in una transazione, con idempotenza opzionale o obbligatoria.
 
     - `idempotency="required"`: header obbligatorio (400 se manca);
     - `idempotency="optional"`: replay solo se l'header è presente;
     - `idempotency="none"`: nessuna gestione idempotente.
+    - `respond`: costruttore della risposta (default JSON con status; `None` →
+      204). Riceve `(body, status)` sia per l'azione fresca sia per il replay,
+      così header derivati dal body (Location/ETag) sono preservati.
     Replay con stessa chiave e stesso body → stessa risposta, senza rieseguire
     l'azione; body diverso → 409 `idempotency_conflict`. In caso di errore la
     transazione fa rollback e non viene memorizzata una risposta.
     """
 
     container = get_container(request)
+    responder = respond or _respond
     key: str | None = None
     if idempotency != "none":
         key = idempotency_key(request, required=(idempotency == "required"))
@@ -202,7 +235,7 @@ def run_action(
                 session, scope=scope, key=key, body=body, identity=container.auth.identity
             )
             if replay is not None:
-                return _respond(replay.body, replay.status)
+                return responder(replay.body, replay.status)
         result = action(session)
         effective_status = 204 if result is None else success_status
         if key is not None:
@@ -216,7 +249,7 @@ def run_action(
                 identity=container.auth.identity,
                 ttl_seconds=container.settings.idempotency_ttl_seconds,
             )
-        return _respond(result, effective_status)
+        return responder(result, effective_status)
 
 
 __all__ = [
@@ -226,6 +259,7 @@ __all__ = [
     "get_container",
     "has_required_scope",
     "idempotency_key",
+    "json_responder",
     "optional_auth",
     "require_admin",
     "require_admin_actor",

@@ -190,6 +190,21 @@ def _etag(version: int) -> str:
     return f'"{version}"'
 
 
+def _parse_since(raw: str) -> datetime:
+    """Interpreta un filtro `since` ISO 8601 (Z oppure naive = UTC)."""
+
+    text = raw.strip()
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError as exc:
+        raise validation_error("`since` deve essere una data ISO 8601.") from exc
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
+
+
 class RuntimeService:
     def __init__(
         self,
@@ -615,11 +630,13 @@ class RuntimeService:
         kind: str | None,
         project_id: str | None,
         conversation_id: str | None,
+        since: str | None = None,
         limit: int | None,
         after: str | None,
     ) -> dict[str, Any]:
         if status is not None and status not in RUN_STATUSES:
             raise validation_error(f"status non valido: {status}")
+        since_dt = _parse_since(since) if since is not None else None
         page_size = clamp_limit(limit)
         stmt = select(Run).where(Run.workspace_id == actor.workspace_id)
         if status:
@@ -630,6 +647,8 @@ class RuntimeService:
             stmt = stmt.where(Run.project_id == project_id)
         if conversation_id:
             stmt = stmt.where(Run.conversation_id == conversation_id)
+        if since_dt is not None:
+            stmt = stmt.where(Run.updated_at >= since_dt)
         if after:
             cursor_at, cursor_id = decode_cursor(after)
             stmt = stmt.where(

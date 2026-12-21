@@ -16,6 +16,7 @@ from myagentd.core.container import AppContainer
 from myagentd.db.models import AuditEvent, EventRecord, Run, WorkspaceCheckpoint
 from sqlalchemy import select
 
+from conftest import idem_headers
 from test_harness import _env, _make_project, _start_run, _wait
 from test_plan_review import _provider
 from test_providers import _pair_operator
@@ -93,7 +94,7 @@ def _approve_pending(operator: TestClient, headers: dict[str, str], run_id: str)
     response = operator.post(
         f"/api/v1/approvals/{approval['id']}/decision",
         json={"decision": "approve", "expected_hash": approval["hash"]},
-        headers=headers,
+        headers=idem_headers(headers),
     )
     assert response.status_code == 200, response.text
 
@@ -382,7 +383,7 @@ def test_rewind_conflict_external_edit_and_force(tmp_path: Path) -> None:
         blocked = _rewind(operator, headers, paused_id, paused_items[0]["id"])
         assert blocked.status_code == 409
         assert blocked.json()["code"] == "invalid_state"
-        assert operator.post(f"/api/v1/runs/{paused_id}/cancel", headers=headers).status_code == 200
+        assert operator.post(f"/api/v1/runs/{paused_id}/cancel", headers=headers).status_code == 202
 
 
 # ===================================================================== esclusioni, segreti, oversize
@@ -534,7 +535,7 @@ def test_shell_tool_snapshot_after_approval_and_rewind(tmp_path: Path) -> None:
         # Run cancellato (terminale) → rewind consentito
         run2 = _start_run(operator, headers, project["id"], task="Annulla", autonomy="assisted")
         _wait(operator, headers, run2, target="waiting_approval")
-        assert operator.post(f"/api/v1/runs/{run2}/cancel", headers=headers).status_code == 200
+        assert operator.post(f"/api/v1/runs/{run2}/cancel", headers=headers).status_code == 202
         items2 = _checkpoints(operator, headers, run2)
         cancelled_rewind = _rewind(operator, headers, run2, items2[0]["id"])
         assert cancelled_rewind.status_code == 200

@@ -297,7 +297,15 @@ def test_ask_from_conversation_and_auto_prompt(tmp_path: Path) -> None:
             "items"
         ]
         assert messages[1]["status"] == "complete"
-        assert messages[1]["content"] == [{"type": "text", "text": "Fatto in chat."}]
+        # I tool eseguiti restano nella cronologia (tool_call/tool_result) prima del testo finale.
+        assert [block["type"] for block in messages[1]["content"]] == [
+            "tool_call",
+            "tool_result",
+            "text",
+        ]
+        assert messages[1]["content"][-1] == {"type": "text", "text": "Fatto in chat."}
+        assert messages[1]["content"][0]["tool_name"] == "fs.write"
+        assert messages[1]["content"][0]["status"] == "completed"
         assert (
             operator.get(f"/api/v1/conversations/{conv['id']}", headers=headers).json()["active_run_id"]
             is None
@@ -442,7 +450,7 @@ def test_ask_invalid_arguments_cancel_expiry_and_subagent_exclusion(tmp_path: Pa
         cancelled = operator.post(
             f"/api/v1/runs/{cancel_run}/cancel", json={"reason": "non serve"}, headers=headers
         )
-        assert cancelled.status_code == 200, cancelled.text
+        assert cancelled.status_code == 202, cancelled.text
         assert cancelled.json()["status"] == "cancelled"
         assert cancelled.json()["pending_input"] is None
         assert (
@@ -479,4 +487,4 @@ def test_ask_invalid_arguments_cancel_expiry_and_subagent_exclusion(tmp_path: Pa
             operator.post(f"/api/v1/runs/{expired_run}/resume", headers=headers).json()["code"]
             == "input_required"
         )
-        assert operator.post(f"/api/v1/runs/{expired_run}/cancel", headers=headers).status_code == 200
+        assert operator.post(f"/api/v1/runs/{expired_run}/cancel", headers=headers).status_code == 202

@@ -288,7 +288,18 @@ def test_agent_turn_with_tools_updates_message_and_emits_delta(tmp_path: Path) -
         assistant = messages[1]
         assert assistant["id"] == body["assistant_message_id"]
         assert assistant["status"] == "complete"
-        assert assistant["content"] == [{"type": "text", "text": "Letto il README."}]
+        # Tool block persistiti nella cronologia + testo finale in coda
+        assert [block["type"] for block in assistant["content"]] == [
+            "tool_call",
+            "tool_result",
+            "text",
+        ]
+        call_block, result_block, text_block = assistant["content"]
+        assert call_block["tool_name"] == "fs.read" and call_block["status"] == "completed"
+        assert call_block["arguments"] == {"path": "README.md"}
+        assert result_block["tool_call_id"] == call_block["tool_call_id"]
+        assert result_block["status"] == "ok"
+        assert text_block == {"type": "text", "text": "Letto il README."}
         assert assistant["usage"]["tokens_in"] > 0
 
         # Eventi message.delta reali (CHAT-02): i chunk compongono il testo finale
@@ -347,7 +358,7 @@ def test_agent_conversation_with_approval_and_cancel(tmp_path: Path) -> None:
         cancelled = operator.post(
             f"/api/v1/runs/{run_id}/cancel", json={"reason": "stop test"}, headers=headers
         )
-        assert cancelled.status_code == 200, cancelled.text
+        assert cancelled.status_code == 202, cancelled.text
         assert cancelled.json()["status"] == "cancelled"
         messages = operator.get(f"/api/v1/conversations/{conv['id']}/messages", headers=headers).json()[
             "items"
@@ -473,16 +484,29 @@ def test_usage_events_and_summary(tmp_path: Path) -> None:
         summary = operator.get("/api/v1/usage/summary", headers=headers)
         assert summary.status_code == 200, summary.text
         body = summary.json()
-        assert set(body) == {"window", "totals", "by_provider", "by_model", "by_credential", "by_run"}
+        assert set(body) == {
+            "window",
+            "totals",
+            "series",
+            "by_provider",
+            "by_model",
+            "by_credential",
+            "by_run",
+        }
         assert body["window"]["from"].endswith("Z") and body["window"]["to"].endswith("Z")
         totals = body["totals"]
         assert totals["tokens_in"] == sum(item["tokens_in"] for item in page["items"])
         assert totals["tokens_out"] == sum(item["tokens_out"] for item in page["items"])
         assert totals["estimated"]["requests"] == 2
         assert totals["measured"]["requests"] == 0
+        assert totals["requests"] == 2
         assert float(totals["cost_usd"]) > 0
         assert body["by_provider"][0]["provider_id"] == pid
+        assert body["by_provider"][0]["display_name"]
         assert body["by_model"][0]["model"] == "fake-chat"
+        assert body["by_model"][0]["display_name"]
+        assert "provider_name" in body["by_model"][0]
+        assert body["series"] and sum(item["totals"]["requests"] for item in body["series"]) == 2
         assert body["by_credential"][0]["credential_id"] == first["credential_id"]
         assert body["by_run"][0]["run_id"] == run_id
         assert (
@@ -581,7 +605,7 @@ def test_sse_cursor_expired_and_ticket(tmp_path: Path) -> None:
 
         # Ticket monouso per EventSource
         ticket_resp = operator.post("/api/v1/events/ticket", headers=headers)
-        assert ticket_resp.status_code == 200, ticket_resp.text
+        assert ticket_resp.status_code == 201, ticket_resp.text
         ticket = ticket_resp.json()["ticket"]
         assert ticket.startswith("tkt_")
         assert ticket_resp.json()["expires_at"].endswith("Z")
@@ -727,7 +751,7 @@ def test_agent_message_auto_prompt_creates_plan_task_verify(tmp_path: Path) -> N
         assistant = messages[1]
         assert assistant["id"] == body["assistant_message_id"]
         assert assistant["status"] == "complete"
-        final_text = assistant["content"][0]["text"]
+        final_text = assistant["content"][-1]["text"]
         assert final_text.startswith("Piano demo")
         assert "Verifica (verified): tutto ok" in final_text
         assert run["result"]["text"] == final_text

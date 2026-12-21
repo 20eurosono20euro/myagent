@@ -3,6 +3,16 @@
 > Data: 21 dicembre 2026 · Analisi READ-ONLY (scritto solo questo file).
 > Fonti: `RIPRESA-PROGETTO.txt`, `docs/00`, `01`, `04`, `05`, `06`, `docs/research/*`, `README.md`, `.github/`, codice `services/myagentd`, `apps/desktop`, `apps/android`.
 > Verificato nel codice: 321 test pytest raccolti; 17 test Vitest verdi (rieseguiti); 0 riferimenti a `fetch`/`EventSource`/`axios`/`/api/v1` in `apps/desktop/src`; `SUPPORTED_RUN_KINDS = ("agent",)` (`runtime/service.py:55`); nessun `src-tauri` né `Cargo.toml`; `webkit2gtk-4.1`/`-devel` assenti; verifier `model_self_review` (`runtime/autoprompt.py`); nessuna route `/workflows/{id}/runs`; CLI senza `status/start/stop`. Il resto è da audit documentali (`api-conformance.md`, `security-audit.md`, `ui-round2-final.md`, RIPRESA).
+>
+> **Aggiornamento A1 (21/12/2026, dopo l'analisi):** il blocco **A1** è stato
+> chiuso — gate automatico OpenAPI↔route/JSON Schema in
+> `services/myagentd/tests/test_openapi_conformance.py`, status/header/
+> idempotenza/ETag/Location, schema Run/eventi, filtro `since`, usage series +
+> display name, blocchi `tool_call`/`tool_result` nei messaggi, tag admin su
+> `/models/refresh`; backend a **380 pytest**. Dettaglio stato e residui in
+> `docs/planning/02-api-contract.md` §"Aggiornamento A1". Il resto del piano
+> (A2, A3, A4, B1–B3, C1–C5) resta valido; i numeri qui sotto sono la
+> fotografia dell'analisi originale.
 
 ## 1. Dove siamo
 

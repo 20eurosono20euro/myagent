@@ -20,7 +20,7 @@ from myagentd.tools.http_fetch import tool_http_fetch
 from myagentd.tools.registry import RiskClass, ToolContext, ToolError
 from sqlalchemy import select
 
-from conftest import ADMIN_BASE_URL, LOOPBACK_PEER, OPERATOR_BASE_URL, make_settings
+from conftest import ADMIN_BASE_URL, LOOPBACK_PEER, OPERATOR_BASE_URL, idem_headers, make_settings
 from test_auth import bearer, do_bootstrap
 from test_harness import _make_fake_provider, _make_project, _start_run, _wait
 
@@ -260,7 +260,7 @@ def test_http_fetch_requires_approval_without_allowlist(tmp_path: Path) -> None:
         response = operator.post(
             f"/api/v1/approvals/{approval_id}/decision",
             json={"decision": "approve", "expected_hash": args_hash},
-            headers=headers,
+            headers=idem_headers(headers),
         )
         assert response.status_code == 200, response.text
         run = _wait(operator, headers, run_id)
@@ -364,7 +364,7 @@ def test_http_fetch_ssrf_is_rejected_in_run(tmp_path: Path) -> None:
         operator.post(
             f"/api/v1/approvals/{approval_id}/decision",
             json={"decision": "approve", "expected_hash": args_hash},
-            headers=headers,
+            headers=idem_headers(headers),
         )
         run = _wait(operator, headers, run_id)
         assert run["status"] == "completed", run

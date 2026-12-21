@@ -16,6 +16,7 @@ from myagentd.runtime.autoprompt import (
 )
 from sqlalchemy import select
 
+from conftest import idem_headers
 from test_auto_prompt import PLAN_1, PLAN_2, VERIFY_FAIL, VERIFY_OK
 from test_harness import _env, _make_project, _start_run, _wait
 from test_plan_review import _provider
@@ -45,7 +46,7 @@ def _approve_pending(operator: TestClient, headers: dict[str, str], run_id: str)
     response = operator.post(
         f"/api/v1/approvals/{approval['id']}/decision",
         json={"decision": "approve", "expected_hash": approval["hash"]},
-        headers=headers,
+        headers=idem_headers(headers),
     )
     assert response.status_code == 200, response.text
 

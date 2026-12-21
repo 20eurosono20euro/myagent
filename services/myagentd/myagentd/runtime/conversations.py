@@ -34,7 +34,7 @@ from myagentd.core.logging import iso_z, utc_now
 from myagentd.core.pagination import clamp_limit, decode_cursor, encode_cursor
 from myagentd.core.redaction import Redactor, default_redactor
 from myagentd.core.settings import Settings
-from myagentd.db.models import Conversation, Message, Project, Run, UsageEvent
+from myagentd.db.models import Conversation, Message, ModelEntry, Project, Provider, Run, UsageEvent
 from myagentd.db.repositories import AuditRepository, EventRepository
 from myagentd.policy.engine import normalize_autonomy
 
@@ -688,6 +688,7 @@ class ConversationService:
             "tokens_out": sum(event.tokens_out for event in events),
             "tokens_cache": sum(event.tokens_cache for event in events),
             "cost_usd": decimal_str(sum((to_decimal(event.cost_usd) for event in events), to_decimal(0))),
+            "requests": len(events),
             "measured": self._breakdown(measured),
             "estimated": self._breakdown(estimated),
         }
@@ -723,6 +724,7 @@ class ConversationService:
         by_model: dict[tuple[str, str], list[UsageEvent]] = {}
         by_credential: dict[tuple[str, str], list[UsageEvent]] = {}
         by_run: dict[str, list[UsageEvent]] = {}
+        by_day: dict[str, list[UsageEvent]] = {}
         for event in events:
             provider = event.provider_id or ""
             model = event.model or ""
@@ -731,15 +733,49 @@ class ConversationService:
             if event.credential_id:
                 by_credential.setdefault((provider, event.credential_id), []).append(event)
             by_run.setdefault(event.run_id or "", []).append(event)
+            created_at = event.created_at
+            if created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=UTC)
+            by_day.setdefault(created_at.astimezone(UTC).strftime("%Y-%m-%d"), []).append(event)
+
+        provider_names: dict[str, str] = {}
+        model_display_names: dict[tuple[str, str], str] = {}
+        provider_keys = [key for key in by_provider if key]
+        if provider_keys:
+            for provider_row in session.scalars(
+                select(Provider).where(
+                    Provider.workspace_id == actor.workspace_id, Provider.id.in_(provider_keys)
+                )
+            ):
+                provider_names[provider_row.id] = provider_row.name
+            known_provider_ids = list(provider_names)
+            if known_provider_ids:
+                for model_row in session.scalars(
+                    select(ModelEntry).where(ModelEntry.provider_id.in_(known_provider_ids))
+                ):
+                    model_display_names[(model_row.provider_id, model_row.model_id)] = model_row.display_name
         return {
             "window": {"from": iso_z(from_), "to": iso_z(to)},
             "totals": self._totals(events),
+            "series": [
+                {"bucket": bucket, "totals": self._totals(items)} for bucket, items in sorted(by_day.items())
+            ],
             "by_provider": [
-                {"provider_id": key, "totals": self._totals(items)}
+                {
+                    "provider_id": key,
+                    "display_name": provider_names.get(key) or key,
+                    "totals": self._totals(items),
+                }
                 for key, items in sorted(by_provider.items())
             ],
             "by_model": [
-                {"provider_id": provider or None, "model": model, "totals": self._totals(items)}
+                {
+                    "provider_id": provider or None,
+                    "model": model,
+                    "display_name": model_display_names.get((provider, model)) or model,
+                    "provider_name": provider_names.get(provider) or (provider or None),
+                    "totals": self._totals(items),
+                }
                 for (provider, model), items in sorted(by_model.items())
             ],
             "by_credential": [

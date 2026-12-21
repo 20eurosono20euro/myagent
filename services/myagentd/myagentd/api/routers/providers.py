@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
 
-from myagentd.api.deps import get_container, require_admin, require_read
+from myagentd.api.deps import get_container, json_responder, require_admin, require_read, run_action
 from myagentd.api.schemas import (
     CredentialCreate,
     CredentialProbeRequest,
@@ -98,15 +98,24 @@ def create_provider(
     request: Request,
     body: ProviderCreate,
     actor: AuthContext = Depends(require_admin),
-) -> JSONResponse:
+) -> Response:
     container = get_container(request)
-    with container.db.session() as session:
-        view = container.providers.create_provider(session, actor=actor, data=body.model_dump())
-    return _json(
-        view,
-        status=201,
-        etag=view["etag"],
-        location=f"{API_PREFIX}/providers/{view['id']}",
+    payload = body.model_dump()
+
+    def action(session: Any) -> dict[str, Any]:
+        return container.providers.create_provider(session, actor=actor, data=payload)
+
+    return run_action(
+        request,
+        scope="providers.create",
+        body=payload,
+        action=action,
+        success_status=201,
+        idempotency="optional",
+        respond=json_responder(
+            etag=lambda view: view.get("etag"),
+            location=lambda view: f"{API_PREFIX}/providers/{view['id']}",
+        ),
     )
 
 
@@ -185,13 +194,27 @@ def test_provider(
     provider_id: str,
     body: ProviderTestRequest | None = None,
     actor: AuthContext = Depends(require_admin),
-) -> dict[str, Any]:
-    payload = body or ProviderTestRequest()
+) -> Response:
+    payload = (body or ProviderTestRequest()).model_dump()
     container = get_container(request)
-    with container.db.session() as session:
+
+    def action(session: Any) -> dict[str, Any]:
         return container.providers.test_provider(
-            session, actor=actor, provider_id=provider_id, model=payload.model, consent=payload.consent
+            session,
+            actor=actor,
+            provider_id=provider_id,
+            model=payload["model"],
+            consent=payload["consent"],
         )
+
+    return run_action(
+        request,
+        scope="providers.test",
+        body={"provider_id": provider_id, **payload},
+        action=action,
+        success_status=200,
+        idempotency="optional",
+    )
 
 
 @admin_router.post("/models/refresh", summary="Aggiorna il catalogo modelli dai provider abilitati")
@@ -199,11 +222,21 @@ def refresh_models(
     request: Request,
     body: ModelRefreshRequest | None = None,
     actor: AuthContext = Depends(require_admin),
-) -> dict[str, Any]:
-    payload = body or ModelRefreshRequest()
+) -> Response:
+    payload = (body or ModelRefreshRequest()).model_dump()
     container = get_container(request)
-    with container.db.session() as session:
-        return container.providers.refresh_models(session, actor=actor, provider_id=payload.provider_id)
+
+    def action(session: Any) -> dict[str, Any]:
+        return container.providers.refresh_models(session, actor=actor, provider_id=payload["provider_id"])
+
+    return run_action(
+        request,
+        scope="models.refresh",
+        body=payload,
+        action=action,
+        success_status=200,
+        idempotency="optional",
+    )
 
 
 # =========================================================================
@@ -234,17 +267,29 @@ def create_credential(
     provider_id: str,
     body: CredentialCreate,
     actor: AuthContext = Depends(require_admin),
-) -> JSONResponse:
+) -> Response:
     container = get_container(request)
-    with container.db.session() as session:
-        view = container.providers.create_credential(
-            session, actor=actor, provider_id=provider_id, data=body.model_dump()
+    payload = body.model_dump()
+    # Il body per l'hash idempotente deve essere JSON-serializzabile anche con
+    # `expires_at`/`budget` (datetime/Decimal): l'azione usa il payload originale.
+    idem_body = {"provider_id": provider_id, **body.model_dump(mode="json")}
+
+    def action(session: Any) -> dict[str, Any]:
+        return container.providers.create_credential(
+            session, actor=actor, provider_id=provider_id, data=payload
         )
-    return _json(
-        view,
-        status=201,
-        etag=view["etag"],
-        location=f"{API_PREFIX}/providers/{provider_id}/credentials/{view['id']}",
+
+    return run_action(
+        request,
+        scope="providers.credentials.create",
+        body=idem_body,
+        action=action,
+        success_status=201,
+        idempotency="optional",
+        respond=json_responder(
+            etag=lambda view: view.get("etag"),
+            location=lambda view: f"{API_PREFIX}/providers/{provider_id}/credentials/{view['id']}",
+        ),
     )
 
 
@@ -307,17 +352,28 @@ def rotate_credential(
     credential_id: str,
     body: CredentialRotateRequest,
     actor: AuthContext = Depends(require_admin),
-) -> JSONResponse:
+) -> Response:
     container = get_container(request)
-    with container.db.session() as session:
-        view = container.providers.rotate_credential(
+    payload = body.model_dump()
+
+    def action(session: Any) -> dict[str, Any]:
+        return container.providers.rotate_credential(
             session,
             actor=actor,
             provider_id=provider_id,
             credential_id=credential_id,
-            secret=body.secret,
+            secret=payload["secret"],
         )
-    return _json(view, etag=view["etag"])
+
+    return run_action(
+        request,
+        scope="providers.credentials.rotate",
+        body={"provider_id": provider_id, "credential_id": credential_id, **payload},
+        action=action,
+        success_status=200,
+        idempotency="optional",
+        respond=json_responder(etag=lambda view: view.get("etag")),
+    )
 
 
 @admin_router.post(
@@ -366,18 +422,28 @@ def probe_credential(
     credential_id: str,
     body: CredentialProbeRequest | None = None,
     actor: AuthContext = Depends(require_admin),
-) -> dict[str, Any]:
-    payload = body or CredentialProbeRequest()
+) -> Response:
+    payload = (body or CredentialProbeRequest()).model_dump()
     container = get_container(request)
-    with container.db.session() as session:
+
+    def action(session: Any) -> dict[str, Any]:
         return container.providers.probe_credential(
             session,
             actor=actor,
             provider_id=provider_id,
             credential_id=credential_id,
-            model=payload.model,
-            consent=payload.consent,
+            model=payload["model"],
+            consent=payload["consent"],
         )
+
+    return run_action(
+        request,
+        scope="providers.credentials.probe",
+        body={"provider_id": provider_id, "credential_id": credential_id, **payload},
+        action=action,
+        success_status=200,
+        idempotency="optional",
+    )
 
 
 # =========================================================================
@@ -388,13 +454,23 @@ def create_quota_group(
     request: Request, body: QuotaGroupCreate, actor: AuthContext = Depends(require_admin)
 ) -> Response:
     container = get_container(request)
-    with container.db.session() as session:
-        view = container.providers.create_quota_group(session, actor=actor, data=body.model_dump())
-    return _json(
-        view,
-        status=201,
-        etag=view["etag"],
-        location=f"{API_PREFIX}/quota-groups/{view['id']}",
+    payload = body.model_dump()
+    idem_body = body.model_dump(mode="json")
+
+    def action(session: Any) -> dict[str, Any]:
+        return container.providers.create_quota_group(session, actor=actor, data=payload)
+
+    return run_action(
+        request,
+        scope="quota_groups.create",
+        body=idem_body,
+        action=action,
+        success_status=201,
+        idempotency="optional",
+        respond=json_responder(
+            etag=lambda view: view.get("etag"),
+            location=lambda view: f"{API_PREFIX}/quota-groups/{view['id']}",
+        ),
     )
 
 

@@ -1,6 +1,6 @@
 # mYagent — Decision brief
 
-> **Data:** 21 dicembre 2026 · **Fase:** 4 in corso · **Stato:** documenti, anteprima UI "strumento, non vetrina" (Home chat-first, Inter, CSS 36 KB, 17 test) e backend `myagentd` integrato e testato; Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only v1, chiarimenti `ask`, streaming token v1, verifier con evidenze reali, sandbox R2 (Linux/bubblewrap), tool di rete `http.fetch`, workflow e agenti/team (CRUD/validazione), modalità di permesso stile DeepSeek Harness (read-only, workspace-write, danger-full-access, auto-review) e hardening di sicurezza implementati; Android con onboarding e layer Ktor per health/pairing (mock); desktop Tauri, collegamento UI↔API, motore workflow e runtime team non ancora.
+> **Data:** 21 dicembre 2026 · **Fase:** 4 in corso · **Stato:** documenti, anteprima UI "strumento, non vetrina" (Home chat-first, Inter, CSS 36 KB, 17 test) e backend `myagentd` integrato e testato; Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only v1, chiarimenti `ask`, streaming token v1, verifier con evidenze reali, sandbox R2 (Linux/bubblewrap), tool di rete `http.fetch`, workflow e agenti/team (CRUD/validazione), modalità di permesso stile DeepSeek Harness (read-only, workspace-write, danger-full-access, auto-review), hardening di sicurezza e gate di conformità API (A1) implementati; Android con onboarding e layer Ktor per health/pairing (mock); desktop Tauri, collegamento UI↔API, motore workflow e runtime team non ancora.
 
 ## 1. Tesi di prodotto
 
@@ -98,7 +98,7 @@ cambiano le decisioni di progetto:
   validazione statica (DAG v1), profili agente e team con CRUD/validazione
   (M-01 parte 1), hardening sicurezza (root di progetto, tool fs/git, redazione,
   cancel/pausa, checkpoint, limiti API/scope).
-  `./scripts/check.sh`: ruff, format, mypy e **358 pytest** verdi; fake provider
+  `./scripts/check.sh`: ruff, format, mypy e **380 pytest** verdi (incluso il gate di conformità OpenAPI `test_openapi_conformance.py`); fake provider
   deterministico, test isolati senza rete.
 - `apicluster` è un proxy multi-router OpenAI/Anthropic maturo, MIT, con 1.414
   test raccolti, console web e un modello di pool di chiavi molto curato. È un
@@ -183,7 +183,7 @@ sui client, "compatibilità Claude Code totale". Vedi
 | Requisiti, architettura, sicurezza, API, design system, roadmap | Completata | [`docs/`](README.md) |
 | Logo e design token | Completati | [`apps/desktop/public/brand/mark.svg`](../apps/desktop/public/brand/mark.svg), [`docs/04-design-system.md`](04-design-system.md) |
 | Home, Conversazioni, Provider e chiavi, Impostazioni > Utilizzo (anteprima) | Completate, compilate e "strumento, non vetrina" | [`apps/desktop`](../apps/desktop), screenshot [`01-dashboard-preview.png`](screenshots/01-dashboard-preview.png), [`02-settings-usage-preview.png`](screenshots/02-settings-usage-preview.png), [`03-conversation-preview.png`](screenshots/03-conversation-preview.png), [`04-providers-preview.png`](screenshots/04-providers-preview.png) |
-| Backend `myagentd` — primo nucleo | In corso, integrato e testato | [`services/myagentd`](../services/myagentd); 358 test |
+| Backend `myagentd` — primo nucleo | In corso, integrato e testato | [`services/myagentd`](../services/myagentd); 380 test |
 | Auto Prompting v2 + loop annidati | Implementati nel runtime (verifier modello) | `runtime/autoprompt.py`, test dedicati; task sequenziali, verifier non indipendente |
 | Plan Review | Implementato (senza esplorazione read-only) | `plan_review`, `PATCH /runs/{id}/plan`, `POST /runs/{id}/plan/approve`; 7 test dedicati |
 | Workspace checkpoint + rewind | Implementati (non annullano shell/rete/DB) | Store ombra, `GET /runs/{id}/checkpoints`, `POST /runs/{id}/rewind`; 9 test dedicati; esclusi `.env`/chiavi/oversize |

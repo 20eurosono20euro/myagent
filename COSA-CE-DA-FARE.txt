@@ -1,14 +1,17 @@
 mYagent — COSA C'È DA FARE (sintesi per la prossima sessione)
 =============================================================
 Data: 21 dicembre 2026 · Branch main · albero pulito
-Base: commit fc94db3 (modalità di permesso + auto-review) + il commit che aggiunge questo file.
+Base: commit A1 (gate di conformità API + allineamento contratto) successivo a fc94db3; questo file aggiornato nello stesso commit.
 Analisi completa: 9 report in docs/planning/ (indice: docs/planning/README.md; piano: docs/planning/09-priorities.md).
 Dettaglio operativo e comandi: RIPRESA-PROGETTO.txt (sezione 0 aggiornata).
 
 
 DOVE SIAMO (in breve)
 ---------------------
-- Backend myagentd: solido e testato (358 pytest), usabile solo via API/CLI.
+- Backend myagentd: solido e testato (380 pytest), usabile solo via API/CLI. A1 chiuso: gate
+  OpenAPI automatico (tests/test_openapi_conformance.py) e contratto allineato su status/header,
+  idempotenza, ETag/Location, schema Run/eventi, filtro since, usage series + display name,
+  blocchi tool_call/tool_result nei messaggi, tag admin su /models/refresh.
   Ha auth/pairing, provider/pool, tool/policy/approvazioni, runtime, streaming,
   Auto Prompting v2, Plan Review, checkpoint/rewind, subagenti, ask, sandbox R2,
   http.fetch, workflow CRUD/validazione, agenti/team CRUD/validazione, hardening.
@@ -34,14 +37,19 @@ DOVE SIAMO (in breve)
 COSA FARE, IN ORDINE (dal basso verso l'alto — chiude il percorso
 "installo → configuro una chiave → chat → approvo un'azione")
 -----------------------------------------------------------------
-OGGI/DOMANI
-  A1  Gate conformità API + allineamento contratto (M)
-      Test automatico OpenAPI↔route; Idempotency-Key su POST /runs e decisioni;
-      pause/resume/cancel 202; Location/ETag; schema Run (plan_version,
-      checked_at, previous_status, step_id/project_id); usage series; blocchi
-      tool_call/tool_result nei messaggi; tag admin su /models/refresh.
-      Parti da: docs/planning/02-api-contract.md §4, docs/research/api-conformance.md,
-      docs/api/openapi.yaml, services/myagentd/myagentd/api/ + tests/.
+FATTO (A1, 21/12/2026)
+  A1  Gate conformità API + allineamento contratto (M) — CHIUSO
+      tests/test_openapi_conformance.py (route/audience/status + JSON Schema runtime),
+      Idempotency-Key obbligatoria su POST /runs e decisioni e opzionale su tutte le POST
+      che la dichiarano, pause/resume/cancel 202, ticket 201 + no-store, Location/ETag,
+      filtro since, schema Run/eventi, usage series/display_name/requests, blocchi
+      tool_call/tool_result nei messaggi, tag admin su /models/refresh.
+      Restano non-A1: GET /commands, /files e attachments, kind=team|workflow,
+      Model.cost_hint, secrets provider-level, TraceNode, UsageEvent outcome/latency,
+      errori 413/429/409 e X-RateLimit-* in OpenAPI. Dettaglio:
+      docs/planning/02-api-contract.md §"Aggiornamento A1".
+
+OGGI/DOMANI (dopo A1)
   A2  POC Tauri + packaging + decisione sidecar/systemd (S/M)
       Serve installare come root webkit2gtk4.1-devel, libsoup3-devel, gtk3-devel,
       libappindicator-gtk3-devel, librsvg2-devel, libxdo-devel, rpm-build.
@@ -106,10 +114,10 @@ COME RIPRENDERE (checklist)
 2. Leggi questo file, RIPRESA-PROGETTO.txt (§0), docs/planning/README.md e
    docs/planning/09-priorities.md.
 3. Verifica baseline:
-     cd services/myagentd && ./scripts/check.sh        # 358 test attesi
+     cd services/myagentd && ./scripts/check.sh        # 380 test attesi
      cd ../.. && pnpm verify                            # typecheck + 17 test + audit:css + build
    (se manca .venv: python3 -m venv .venv && .venv/bin/python -m pip install -e ".[dev]")
-4. Primo task: A1 Gate conformità API (docs/planning/02-api-contract.md).
+4. A1 è chiuso (non rifarlo; estendere il gate se aggiungi route): primo task A2/A3.
    In parallelo se possibile: A2 POC Tauri (serve root per -devel).
 5. Poi B1 → B2 → B3 → C1..C5. Aggiorna contract/OpenAPI/README/roadmap/planning
    a ogni fetta; test verdi; commit conventional.
@@ -137,6 +145,6 @@ RIFERIMENTI RAPIDI
 - Non toccare apicluster (repo separata ignorata): mai leggere .env, apikeys.txt,
   apicluster/data, .venv.
 
-Numeri di riferimento al 21/12/2026: backend 358 pytest; UI 17 Vitest + audit:css
+Numeri di riferimento al 21/12/2026 (dopo A1): backend 380 pytest; UI 17 Vitest + audit:css
 pulito (CSS 36,24 kB); Android 84 test JVM (mock); OpenAPI 88/158 operazioni;
 9 report di gap analysis; 0 link markdown rotti.

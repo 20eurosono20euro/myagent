@@ -19,6 +19,7 @@ from myagentd.db.models import AuditEvent, EventRecord, Run, RunStep
 from myagentd.providers.adapters import FakeAdapter
 from sqlalchemy import select
 
+from conftest import idem_headers
 from test_auto_prompt import PLAN_1
 from test_chat import _conv, _turn
 from test_harness import _env, _make_project, _start_run, _wait, _wait_approval
@@ -178,7 +179,7 @@ def test_assistant_message_and_verification_redacted_in_api(tmp_path: Path) -> N
                 "project_id": project["id"],
                 "input": {"task": "Elenca i file della root", "auto_prompt": True},
             },
-            headers=headers,
+            headers=idem_headers(headers),
         )
         assert response.status_code == 202, response.text
         run_id = response.json()["id"]
@@ -214,7 +215,7 @@ def test_approval_payload_effect_and_audit_redacted(tmp_path: Path) -> None:
         decided = operator.post(
             f"/api/v1/approvals/{approval['id']}/decision",
             json={"decision": "approve", "expected_hash": approval["hash"]},
-            headers=headers,
+            headers=idem_headers(headers),
         )
         assert decided.status_code == 200, decided.text
         assert APPROVAL_SECRET not in json.dumps(decided.json(), ensure_ascii=False, default=str)
@@ -259,7 +260,7 @@ def test_cancel_during_llm_call_prevents_tools_and_keeps_cancelled(tmp_path: Pat
         cancelled = operator.post(
             f"/api/v1/runs/{run_id}/cancel", json={"reason": "stop test"}, headers=headers
         )
-        assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled"
+        assert cancelled.status_code == 202 and cancelled.json()["status"] == "cancelled"
         release.set()
         # Il worker completa la chiamata in volo ma non deve eseguire tool né
         # sovrascrivere lo stato terminale.
@@ -317,7 +318,7 @@ def test_pause_during_llm_call_prevents_tools_until_resume(tmp_path: Path, monke
         run_id = _start_run(operator, headers, project["id"], task="Scrivi creato.txt.")
         assert entered.wait(timeout=10.0), "chiamata LLM non iniziata"
         paused = operator.post(f"/api/v1/runs/{run_id}/pause", headers=headers)
-        assert paused.status_code == 200 and paused.json()["status"] == "paused"
+        assert paused.status_code == 202 and paused.json()["status"] == "paused"
         release.set()
         assert _wait_until(
             lambda: any(
@@ -337,7 +338,7 @@ def test_pause_during_llm_call_prevents_tools_until_resume(tmp_path: Path, monke
         # Ripresa: la chiamata successiva non è bloccata, il tool viene eseguito
         # una sola volta e il run completa.
         resumed = operator.post(f"/api/v1/runs/{run_id}/resume", headers=headers)
-        assert resumed.status_code == 200 and resumed.json()["status"] == "queued"
+        assert resumed.status_code == 202 and resumed.json()["status"] == "queued"
         done = _wait(operator, headers, run_id)
         assert done["status"] == "completed", done
         assert (ws / "creato.txt").exists()

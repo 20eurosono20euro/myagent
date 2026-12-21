@@ -11,6 +11,7 @@ from myagentd.db.models import AuditEvent, EventRecord, Run, RunStep
 from myagentd.runtime.autoprompt import validate_manual_plan
 from sqlalchemy import select
 
+from conftest import idem_headers
 from test_auto_prompt import PLAN_1, PLAN_2, VERIFY_FAIL, VERIFY_OK
 from test_chat import _client_msg, _conv, _turn
 from test_harness import _env, _make_project, _wait
@@ -77,7 +78,7 @@ def _start(
     }
     if budget is not None:
         payload["budget"] = budget
-    response = operator.post("/api/v1/runs", json=payload, headers=headers)
+    response = operator.post("/api/v1/runs", json=payload, headers=idem_headers(headers))
     assert response.status_code == 202, response.text
     return str(response.json()["id"])
 
@@ -467,7 +468,7 @@ def test_plan_review_cancel_during_review(tmp_path: Path) -> None:
         cancelled = operator.post(
             f"/api/v1/runs/{run_id}/cancel", json={"reason": "piano non va bene"}, headers=headers
         )
-        assert cancelled.status_code == 200, cancelled.text
+        assert cancelled.status_code == 202, cancelled.text
         assert cancelled.json()["status"] == "cancelled"
         assert cancelled.json()["pause_reason"] is None
         # L'approvazione dopo l'annullamento → 409 invalid_state
@@ -550,7 +551,7 @@ def test_plan_review_validation_and_message_agent(tmp_path: Path) -> None:
         r_no_auto = operator.post(
             "/api/v1/runs",
             json={"kind": "agent", "project_id": project["id"], "input": base},
-            headers=headers,
+            headers=idem_headers(headers),
         )
         assert r_no_auto.status_code == 400
         assert r_no_auto.json()["code"] == "validation_error"
@@ -562,7 +563,7 @@ def test_plan_review_validation_and_message_agent(tmp_path: Path) -> None:
                 "project_id": project["id"],
                 "input": {"task": "x", "auto_prompt": True, "plan_review": "yes"},
             },
-            headers=headers,
+            headers=idem_headers(headers),
         )
         assert r_bad_type.status_code == 400
         assert "booleano" in r_bad_type.json()["detail"]
@@ -573,12 +574,12 @@ def test_plan_review_validation_and_message_agent(tmp_path: Path) -> None:
                 "project_id": project["id"],
                 "input": {"task": "Elenca i file", "auto_prompt": True, "plan_review": True},
             },
-            headers=headers,
+            headers=idem_headers(headers),
         )
         assert r_ok.status_code == 202, r_ok.text
         run_ok = _wait(operator, headers, r_ok.json()["id"], target="paused")
         assert run_ok["status"] == "paused" and run_ok["pause_reason"] == "plan_review"
-        assert operator.post(f"/api/v1/runs/{r_ok.json()['id']}/cancel", headers=headers).status_code == 200
+        assert operator.post(f"/api/v1/runs/{r_ok.json()['id']}/cancel", headers=headers).status_code == 202
 
         # Conversazione: chat rifiuta plan_review; agent richiede auto_prompt; ok propaga input
         conv_chat = _conv(operator, headers, title="Chat plan")
@@ -625,7 +626,7 @@ def test_plan_review_validation_and_message_agent(tmp_path: Path) -> None:
             f"/api/v1/conversations/{conv_agent['id']}/messages", headers=op_headers
         ).json()["items"]
         assert [m["role"] for m in messages] == ["user", "assistant"]
-        final_text = messages[1]["content"][0]["text"]
+        final_text = messages[1]["content"][-1]["text"]
         assert "Verifica (verified)" in final_text
         assert completed["result"]["text"] == final_text
         # Senza autenticazione → 401
