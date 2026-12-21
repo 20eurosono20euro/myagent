@@ -25,6 +25,7 @@ from myagentd.runtime.engine import RunEngine
 from myagentd.runtime.service import RuntimeService
 from myagentd.sandbox import build_sandbox
 from myagentd.secrets.vault import Argon2Params, Vault
+from myagentd.team.service import AgentsTeamsService
 from myagentd.tools.registry import default_tool_registry
 from myagentd.workflows.service import WorkflowService
 
@@ -45,6 +46,7 @@ class AppContainer:
     pool: CredentialPool
     checkpoints: WorkspaceCheckpointService
     workflows: WorkflowService
+    agents_teams: AgentsTeamsService
     sandbox: Any
     started_at: float = field(default_factory=time.monotonic)
 
@@ -119,6 +121,7 @@ def build_container(
     credential_pool = CredentialPool(settings=settings, vault=active_vault, redactor=active_redactor)
     checkpoint_service = WorkspaceCheckpointService(settings=settings, paths=paths, redactor=active_redactor)
     workflows_service = WorkflowService(settings=settings, redactor=active_redactor)
+    agents_teams_service = AgentsTeamsService(settings=settings, redactor=active_redactor)
     sandbox_runner = sandbox if sandbox is not None else build_sandbox(settings)
     providers_service = ProviderAdminService(
         settings=settings,
@@ -168,6 +171,7 @@ def build_container(
         pool=credential_pool,
         checkpoints=checkpoint_service,
         workflows=workflows_service,
+        agents_teams=agents_teams_service,
         sandbox=sandbox_runner,
     )
 

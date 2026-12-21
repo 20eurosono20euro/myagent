@@ -41,6 +41,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 EXPECTED_TABLES = {
+    "agents",
     "api_tokens",
     "app_settings",
     "approvals",
@@ -62,6 +63,8 @@ EXPECTED_TABLES = {
     "workspace_checkpoints",
     "run_steps",
     "runs",
+    "team_members",
+    "teams",
     "usage_events",
     "workflows",
     "workspaces",

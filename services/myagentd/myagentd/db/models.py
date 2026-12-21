@@ -173,6 +173,67 @@ class Workflow(Base, TimestampMixin):
     validation: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
 
+class Agent(Base, TimestampMixin):
+    """Profilo agente versionato (M-01, parte 1): solo definizione, nessun run."""
+
+    __tablename__ = "agents"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "name", name="uq_agents_workspace_name"),
+        Index("ix_agents_workspace", "workspace_id"),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True, default=lambda: new_id("agt"))
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    role: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    instructions: Mapped[str] = mapped_column(Text, nullable=False)
+    model: Mapped[str | None] = mapped_column(Text, nullable=True)
+    provider_id: Mapped[str | None] = mapped_column(
+        ForeignKey("providers.id", ondelete="SET NULL"), nullable=True
+    )
+    tools: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    permissions: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    budget: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
+
+class Team(Base, TimestampMixin):
+    """Definizione di team multi-agente (M-01, parte 1): nessun run in questa fetta."""
+
+    __tablename__ = "teams"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "name", name="uq_teams_workspace_name"),
+        Index("ix_teams_workspace", "workspace_id"),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True, default=lambda: new_id("team"))
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    strategy: Mapped[str] = mapped_column(Text, nullable=False, default="supervisor")
+    coordinator_agent_id: Mapped[str | None] = mapped_column(
+        ForeignKey("agents.id", ondelete="RESTRICT"), nullable=True
+    )
+    limits: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    budget: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
+
+class TeamMember(Base):
+    """Membro di un team (riferimento al profilo agente + ruolo libero)."""
+
+    __tablename__ = "team_members"
+    __table_args__ = (Index("ix_team_members_agent", "agent_id"),)
+
+    team_id: Mapped[str] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), primary_key=True)
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id", ondelete="RESTRICT"), primary_key=True)
+    role: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ord: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
 class Provider(Base, TimestampMixin):
     __tablename__ = "providers"
     __table_args__ = (

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
@@ -117,6 +117,119 @@ class WorkflowValidateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     yaml: str | None = Field(default=None, max_length=65536)
+
+
+# =========================================================================
+# Profili agente e team (M-01, parte 1: solo definizioni)
+# =========================================================================
+RiskClass = Literal["R0", "R1", "R2", "R3", "R4", "R5", "R6"]
+TeamStrategy = Literal["supervisor", "pipeline", "fan_out_fan_in", "independent_review", "consensus"]
+ToolName = Annotated[str, Field(min_length=1, max_length=100)]
+EgressRule = Annotated[str, Field(min_length=1, max_length=255)]
+DecimalCost = Annotated[str, Field(pattern=r"^[0-9]+(\.[0-9]+)?$", max_length=40)]
+
+
+class AgentPermissionsInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    allowed_tools: list[ToolName] | None = Field(default=None, max_length=200)
+    denied_tools: list[ToolName] | None = Field(default=None, max_length=200)
+    max_risk_class: RiskClass | None = None
+    egress_allowlist: list[EgressRule] | None = Field(default=None, max_length=100)
+    can_delegate: bool | None = None
+
+
+class AgentBudgetInput(BaseModel):
+    """Allineato a OpenAPI `Budget`; i range sono validati dal servizio."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_iterations: int | None = Field(default=None, ge=0)
+    max_loop_rounds: int | None = Field(default=None, ge=1)
+    max_seconds: int | None = Field(default=None, ge=1)
+    max_tokens: int | None = Field(default=None, ge=0)
+    max_cost_usd: DecimalCost | None = None
+    max_concurrency: int | None = Field(default=None, ge=1)
+    max_tokens_per_step: int | None = Field(default=None, ge=0)
+    max_tool_calls: int | None = Field(default=None, ge=0)
+
+
+class AgentProfileCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=100)
+    role: str = Field(min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
+    instructions: str = Field(max_length=32_000)
+    model: str | None = Field(default=None, max_length=200)
+    provider_id: str | None = Field(default=None, max_length=80)
+    tools: list[ToolName] | None = Field(default=None, max_length=200)
+    permissions: AgentPermissionsInput | None = None
+    budget: AgentBudgetInput | None = None
+    enabled: bool = True
+
+
+class AgentProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    role: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
+    instructions: str | None = Field(default=None, max_length=32_000)
+    model: str | None = Field(default=None, max_length=200)
+    provider_id: str | None = Field(default=None, max_length=80)
+    tools: list[ToolName] | None = Field(default=None, max_length=200)
+    permissions: AgentPermissionsInput | None = None
+    budget: AgentBudgetInput | None = None
+    enabled: bool | None = None
+
+
+class TeamMemberInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    agent_id: str = Field(min_length=1, max_length=80)
+    role: str | None = Field(default=None, max_length=100)
+
+
+class TeamLimitsInput(BaseModel):
+    """OpenAPI `TeamLimits` + campi di team-design §1 (validati dal servizio)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_agents: int | None = Field(default=None, ge=1)
+    max_concurrency: int | None = Field(default=None, ge=1)
+    max_depth: int | None = Field(default=None, ge=0)
+    timeout_seconds: int | None = Field(default=None, ge=1)
+    max_tasks: int | None = Field(default=None, ge=1)
+    max_messages: int | None = Field(default=None, ge=1)
+    max_coordinator_turns: int | None = Field(default=None, ge=1)
+    spawn_approval_threshold: int | None = Field(default=None, ge=0)
+
+
+class TeamCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
+    strategy: TeamStrategy = "supervisor"
+    coordinator_agent_id: str | None = Field(default=None, max_length=80)
+    members: list[TeamMemberInput] = Field(max_length=50)
+    limits: TeamLimitsInput | None = None
+    budget: AgentBudgetInput | None = None
+    enabled: bool = True
+
+
+class TeamUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
+    strategy: TeamStrategy | None = None
+    coordinator_agent_id: str | None = Field(default=None, max_length=80)
+    members: list[TeamMemberInput] | None = Field(default=None, max_length=50)
+    limits: TeamLimitsInput | None = None
+    budget: AgentBudgetInput | None = None
+    enabled: bool | None = None
 
 
 class QuotaGroupResetRequest(BaseModel):
@@ -368,6 +481,10 @@ class ModelRefreshRequest(BaseModel):
 # =========================================================================
 # Progetti, run, approvazioni (harness)
 __all__ = [
+    "AgentBudgetInput",
+    "AgentPermissionsInput",
+    "AgentProfileCreate",
+    "AgentProfileUpdate",
     "ApprovalDecisionRequest",
     "BootstrapRequest",
     "BudgetInput",
@@ -400,6 +517,11 @@ __all__ = [
     "RunPlanInput",
     "RunPlanUpdate",
     "StepUpRequest",
+    "TeamCreate",
+    "TeamLimitsInput",
+    "TeamMemberInput",
+    "TeamStrategy",
+    "TeamUpdate",
     "WorkflowCreate",
     "WorkflowUpdate",
     "WorkflowValidateRequest",

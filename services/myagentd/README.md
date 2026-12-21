@@ -71,10 +71,16 @@
 > `"<version>"`, If-Match su PATCH/DELETE, audit `workflow.*` senza contenuto
 > YAML. **Il motore dei workflow non è ancora implementato**: nessuna
 > esecuzione, run, schedulazione o evento `workflow.node.*`.
+> **Agenti e team: definizioni (M-01 parte 1) fatte**: CRUD versionato di
+> profili agente e team sul listener admin (`/agents*`, `/teams*`) con
+> validazione (membri/coordinatore/limiti/budget/strategy), ETag forte,
+> If-Match, audit `agent.*`/`team.*` senza contenuti e `409 agent_in_use` su
+> DELETE di un agente referenziato da un team. **Nessun run team, task board,
+> mailbox o spawn**: il runtime arriva in una fetta successiva.
 > **Mancano**: streaming token-per-token
 > del modello (oggi `message.delta` porta il testo finale completo), verifica
-> automatica (`verification` resta `unverified`), memoria/RAG completa, team,
-> motore dei workflow (esecuzione), tool di rete, API token/push/logs,
+> automatica (`verification` resta `unverified`), memoria/RAG completa, runtime
+> team, motore dei workflow (esecuzione), tool di rete, API token/push/logs,
 /// PDF: placeholder
 
 Modulo Python del backend descritto in [`docs/02-architecture.md`](../../docs/02-architecture.md) §4 e
@@ -156,6 +162,8 @@ Vedi [`myagentd/core/settings.py`](myagentd/core/settings.py) per l'elenco compl
 | API token (AUTH-08), push-subscription, quota group CRUD + pool B-06, chat/SSE B-07 | **da fare** | fasi successive |
 | **Harness (A-01/A-02/A-04/A-05/A-06 parziali)**: progetti, run durevoli (step/eventi/checkpoint/budget), tool builtin (fs.list/fs.read/fs.write/shell.exec/git.status/git.diff), policy allow/ask/deny per clase di rischio e autonomia, approvazioni hash-bound con TTL, loop agente con tool calling, Auto Prompting (piano), cancel/pause/resume/retry, worker + recovery, trace, eventi persistiti | fatto (prima verticale) | `myagentd/tools/`, `policy/`, `runtime/`, `api/routers/runs.py` |
 | Pool B-06 (round-robin/least-used/sticky, lease, quota group, ledger), chat+SSE B-07, verifica automatica, memoria/RAG, team, workflow, sandbox, tool rete, API token/push/logs | **da fare** | fasi successive |
+| Agenti e team (M-01 parte 1): CRUD/validazione definizioni, ETag/If-Match, audit, migrazione `c8d2b3e4f5a6` | fatto | `myagentd/team/`, `api/routers/agents.py` |
+| Runtime team (run, task board, mailbox, spawn, orchestrazione), motore workflow (E-06), API token/push/logs, memoria/RAG completa | **da fare** | fasi successive |
 
 ## B-07: conversazioni, messaggi, SSE, usage
 
@@ -994,6 +1002,101 @@ marca i run `running` trovati all'avvio come `interrupted`.
   end, cicli, id, next/branch, YAML/limiti, warning) e API (CRUD, ETag/
   If-Match, 409, 400, validate bozza vs salvata, listener operatore 404/403,
   paginazione a cursore, audit senza contenuto YAML).
+
+## Agenti e team: definizioni (M-01 parte 1; runtime non ancora)
+
+- **Stato**: solo definizioni persistite, validate e versionate. Nessuna
+  esecuzione: niente run team (`POST /runs` con `kind:"team"`), task board,
+  mailbox, spawn, eventi `team.*` o orchestratore in questa fetta.
+- **API (solo listener admin; 404 sull'operatore)**: `GET/POST /agents`,
+  `GET/PATCH/DELETE /agents/{id}`, `GET/POST /teams`,
+  `GET/PATCH/DELETE /teams/{id}`. Paginazione a cursore (`limit`/`after`),
+  `201` + ETag forte `"<version>"` + `Location` su POST, `If-Match`
+  obbligatorio su PATCH/DELETE (`412 precondition_failed` se manca o non
+  corrisponde; weak `W/"…"` rifiutati), PATCH incrementa `version`, `404` per
+  id inesistente o di altro workspace, `409 conflict` su nome duplicato nel
+  workspace.
+- **Modello DB** (migrazione `c8d2b3e4f5a6`, dopo `b7c1a2d3e4f5`; additiva):
+  `agents` (id `agt_*`), `teams` (id `team_*`), `team_members`
+  (PK `team_id+agent_id`, `role` libero, `ord`); unique
+  `(workspace_id, name)` su agenti e team. `agents.provider_id` è FK a
+  `providers` con `ON DELETE SET NULL` (l'eliminazione del provider azzera il
+  riferimento); `team_members.agent_id` e `teams.coordinator_agent_id` sono FK
+  ad `agents` con `ON DELETE RESTRICT`.
+- **Campi**: agenti `{name, role, description?, instructions, model?,
+  provider_id?, tools, permissions, budget, enabled}`; team `{name,
+  description?, strategy, coordinator_agent_id?, members[{agent_id, role?}],
+  limits, budget, enabled}`. Le viste aggiungono `id, version, created_at,
+  updated_at, etag`; `tools` default `[]`, `permissions`/`budget`/`limits`
+  default `{}`, `strategy` default `supervisor`, `enabled` default `true`.
+- **Validazione** (`myagentd/team/validation.py`): nome 1–100 e unico per
+  workspace (409); `strategy` solo tra i valori enum del contratto
+  (`supervisor`, `pipeline`, `fan_out_fan_in`, `independent_review`,
+  `consensus`); `members` almeno 1 (max 50), agenti esistenti nel workspace e
+  abilitati, niente duplicati; `coordinator_agent_id` (se dato) deve essere tra
+  i membri (`400 validation_error`, `type=coordinator_not_member`); in
+  creazione, se omesso e c'è un solo membro con ruolo `coordinator`, viene
+  scelto quello;
+  `limits`: `max_agents` 1–100 e ≥ numero membri
+  (`max_agents_below_members`), `max_concurrency` 1–16, `max_depth` **= 1** in
+  v1 (`max_depth_not_supported`), `timeout_seconds` 1–86400, `max_tasks` 1–50,
+  `max_messages` 1–500, `max_coordinator_turns` 1–50,
+  `spawn_approval_threshold` 0–1000; `budget`: `max_iterations` 0–10000,
+  `max_loop_rounds` 1–100, `max_seconds` 1–604800, `max_tokens` 0–1e12,
+  `max_cost_usd` stringa decimale 0–1e9 (max 6 cifre decimali),
+  `max_concurrency` 1–64, `max_tokens_per_step` 0–1e9, `max_tool_calls`
+  0–1e6; `permissions`: `allowed_tools`/`denied_tools`/`egress_allowlist`
+  (liste di stringhe, max 200/200/100), `max_risk_class` `R0..R6`,
+  `can_delegate` bool; `provider_id` (se dato) deve esistere nel workspace
+  (`provider_not_found`); `instructions` max 32000 caratteri. Ogni errore è in
+  `errors[]` con `field`, `message`, `type` stabile (fino a 50 voci). Chiavi
+  sconosciute rifiutate (`extra="forbid"`). **Niente segreti**: i valori
+  stringa sono scansionati (Bearer/Basic, `sk-…`, chiavi private,
+  `api_key=…`, credenziali in URL) e rifiutati con `secret_not_allowed`; i
+  segreti restano nel vault dei provider.
+- **PATCH parziale**: scalari e `tools`/`members` vengono sostituiti;
+  `permissions`, `budget` e `limits` sono mappe aggiornate per chiave (una
+  sottochiave `null` rimuove la chiave); `members` sostituisce l'intero elenco
+  preservando l'ordine; body vuoto `400 validation_error`. La validazione
+  avviene prima di ogni modifica: un errore non incrementa `version`.
+- **DELETE (hard)**: nessun `deleted_at`; agenti e team vengono rimossi
+  fisicamente. `DELETE /agents/{id}` risponde `409 agent_in_use` (con
+  `teams: [{id, name}]` nel problem) se l'agente è membro o coordinatore di
+  almeno un team; rimuoverlo dai team lo rende eliminabile. `DELETE /teams/{id}`
+  elimina anche le righe `team_members` (nessun run attivo da bloccare in
+  questa fetta). Quando ci saranno i run resteranno sulla versione usata: non
+  c'è storico versioni, solo la versione corrente.
+- **Audit**: `agent.created/updated/deleted` e `team.created/updated/deleted`
+  con `{name, version}` / `{fields, version}`; mai istruzioni, descrizioni,
+  tool, permessi, budget, id dei membri o segreti.
+- **Limiti/secche**: niente runtime team (run, task, mailbox, spawn, SSE
+  `team.*`, approvazioni figli), niente `Idempotency-Key` su POST (come i
+  workflow), niente storico versioni, niente `POST /teams/{id}/validate`,
+  `DELETE /teams/{id}` non controlla run attivi (non esistono ancora),
+  `coordinator_agent_id` può restare `null` se non fornito e nessun membro ha
+  ruolo `coordinator`.
+- **Test**: `tests/test_agents_teams.py` (9): unità su validazione (campi,
+  segreti, limiti, budget, coerenza) e API (CRUD agenti/team, ETag/If-Match,
+  409 duplicati, 400 su membri/coordinatore/strategy/limiti/budget invalidi,
+  `agent_in_use`, `ON DELETE SET NULL` del provider, paginazione a cursore,
+  audit senza contenuti né segreti, listener operatore 404/403).
+- **OpenAPI (`docs/api/openapi.yaml`, non modificato qui) — divergenze**:
+  `TeamLimits` dichiara solo `max_agents`/`max_concurrency`/`max_depth`/
+  `timeout_seconds` (additionalProperties implicito); l'implementazione
+  accetta anche `max_tasks`/`max_messages`/`max_coordinator_turns`/
+  `spawn_approval_threshold` (da `team-design.md` §1) e rifiuta chiavi
+  sconosciute. `max_depth` ha `minimum: 0` nello schema ma in v1 è fissato a 1.
+  `AgentPermissions`/`TeamLimits`/`Budget`/`TeamUpdate` ecc. non dichiarano
+  `additionalProperties: false`, mentre le schede Pydantic usano
+  `extra="forbid"`; i massimi di budget/limiti/campi non sono in OpenAPI
+  (solo i minimi). `TeamCreate.members` non ha `minItems` (qui minimo 1, max
+  50). `DELETE /agents/{id}` parla di `409 conflict`, qui il codice stabile è
+  `agent_in_use`; `DELETE /teams/{id}` non ha ancora il 409 per run attivi.
+  `Idempotency-Key` opzionale su POST è nello schema ma non implementato.
+  `coordinator_agent_id` è descritto con default "ruolo coordinator tra i
+  membri": qui la derivazione avviene solo se c'è un unico membro con quel
+  ruolo, altrimenti resta `null`. `team-design.md` §5 nomina audit
+  `agent_profile.created/...`, qui (come richiesto) sono `agent.created/...`.
 
 ## Scelte e scostamenti dal contratto
 

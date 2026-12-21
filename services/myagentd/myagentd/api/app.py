@@ -20,6 +20,7 @@ from myagentd.api.health import router as health_router
 from myagentd.api.limits import StreamConnectionLimiter
 from myagentd.api.middleware import RequestContextMiddleware
 from myagentd.api.problem import install_exception_handlers
+from myagentd.api.routers import agents as agent_routes
 from myagentd.api.routers import auth as auth_routes
 from myagentd.api.routers import chat as chat_routes
 from myagentd.api.routers import providers as provider_routes
@@ -79,6 +80,7 @@ def create_app(container: AppContainer, *, role: Role) -> FastAPI:
         app.include_router(auth_routes.admin_router)
         app.include_router(provider_routes.admin_router)
         app.include_router(workflow_routes.admin_router)
+        app.include_router(agent_routes.admin_router)
     return app
 
 
