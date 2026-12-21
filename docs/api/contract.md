@@ -86,7 +86,7 @@ della porta admin.
   `credential_disabled`, `credential_quota_exhausted`, `provider_error`,
   `stream_already_started`, `budget_exhausted`, `policy_denied`,
   `plugin_permission_denied`, `extension_signature_invalid`,
-  `event_cursor_expired`, `internal_error`.
+  `event_cursor_expired`, `payload_too_large`, `internal_error`.
 - `502`/`503`/`504` solo per problemi upstream/servizio, mai per errori di
   validazione.
 
@@ -587,6 +587,22 @@ Audit `tool.executed` e `tool_call.start` riportano host/status/byte e
 l'anteprima dell'URL **senza query**; il contenuto scaricato non entra in
 audit/log. Limite dichiarato: tra validazione DNS e connessione resta una
 finestra di rebinding (nessun pinning TLS in v1).
+
+**Scope e limiti delle richieste (implementato).** I dispositivi di pairing
+hanno scope `read`, `write`, `approve`; la gerarchia è cumulativa
+`read < write < approve` e l'admin soddisfa tutti. Le GET richiedono `read`; le
+mutazioni di progetti/run/conversazioni (`POST`, `PATCH`, `cancel`, `pause`,
+`resume`, `retry`, `input`, `rewind`) richiedono `write`; le decisioni su
+approvazioni e piani (`/approvals/{id}/decision`, `/runs/{id}/plan/approve`)
+richiedono `approve`. `GET /auth/me` e `POST /auth/logout` restano accessibili
+a qualsiasi sessione valida; le route admin restano separate. Il body HTTP è
+limitato a `MYAGENTD_MAX_BODY_BYTES` (default 1 MiB; `413 payload_too_large`
+in `application/problem+json`, senza eco del contenuto; SSE in uscita non è
+interessato). Le connessioni SSE concorrenti sono limitate per dispositivo
+(`MYAGENTD_EVENT_MAX_CONNECTIONS_PER_DEVICE`, default 4; per i ticket
+EventSource il limite è per workspace); i ticket SSE sono rate-limited
+(`MYAGENTD_RATE_LIMIT_EVENT_TICKET_PER_MINUTE`, default 30/min). I limiti sono
+in memoria, per processo.
 
 ### 7.4 Profili di permesso, grant e anteprima
 

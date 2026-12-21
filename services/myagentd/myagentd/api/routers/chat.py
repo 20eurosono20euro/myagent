@@ -20,11 +20,20 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 
-from myagentd.api.deps import get_container, optional_auth, require_auth, run_action
+from myagentd.api.deps import (
+    assert_scope,
+    get_container,
+    optional_auth,
+    require_read,
+    require_write,
+    run_action,
+)
+from myagentd.api.limits import LimitedStreamingResponse, StreamConnectionLimiter
 from myagentd.api.schemas import ConversationCreate, ConversationUpdate, MessageCreateRequest
+from myagentd.auth.rate_limit import rate_limit_headers
 from myagentd.auth.tokens import AuthContext
 from myagentd.core.errors import AppError, unauthenticated, validation_error
 from myagentd.core.logging import iso_z
@@ -44,7 +53,7 @@ def _json(view: dict[str, Any], *, status: int = 200, location: str | None = Non
 # =========================================================================
 @router.post("/conversations", status_code=201, summary="Crea una conversazione")
 def create_conversation(
-    request: Request, body: ConversationCreate, actor: AuthContext = Depends(require_auth)
+    request: Request, body: ConversationCreate, actor: AuthContext = Depends(require_write)
 ) -> JSONResponse:
     container = get_container(request)
     with container.db.session() as session:
@@ -59,7 +68,7 @@ def list_conversations(
     project_id: str | None = Query(default=None, max_length=80),
     limit: int | None = Query(default=None, ge=1, le=200),
     after: str | None = Query(default=None, max_length=512),
-    actor: AuthContext = Depends(require_auth),
+    actor: AuthContext = Depends(require_read),
 ) -> dict[str, Any]:
     container = get_container(request)
     with container.db.session() as session:
@@ -70,7 +79,7 @@ def list_conversations(
 
 @router.get("/conversations/{conversation_id}", summary="Dettaglio conversazione")
 def get_conversation(
-    request: Request, conversation_id: str, actor: AuthContext = Depends(require_auth)
+    request: Request, conversation_id: str, actor: AuthContext = Depends(require_read)
 ) -> dict[str, Any]:
     container = get_container(request)
     with container.db.session() as session:
@@ -82,7 +91,7 @@ def update_conversation(
     request: Request,
     conversation_id: str,
     body: ConversationUpdate,
-    actor: AuthContext = Depends(require_auth),
+    actor: AuthContext = Depends(require_write),
 ) -> dict[str, Any]:
     container = get_container(request)
     with container.db.session() as session:
@@ -96,7 +105,7 @@ def update_conversation(
 
 @router.delete("/conversations/{conversation_id}", status_code=204, summary="Elimina una conversazione")
 def delete_conversation(
-    request: Request, conversation_id: str, actor: AuthContext = Depends(require_auth)
+    request: Request, conversation_id: str, actor: AuthContext = Depends(require_write)
 ) -> Response:
     container = get_container(request)
     with container.db.session() as session:
@@ -113,7 +122,7 @@ def list_messages(
     conversation_id: str,
     limit: int | None = Query(default=None, ge=1, le=200),
     after: str | None = Query(default=None, max_length=512),
-    actor: AuthContext = Depends(require_auth),
+    actor: AuthContext = Depends(require_read),
 ) -> dict[str, Any]:
     container = get_container(request)
     with container.db.session() as session:
@@ -131,7 +140,7 @@ def create_message(
     request: Request,
     conversation_id: str,
     body: MessageCreateRequest,
-    actor: AuthContext = Depends(require_auth),
+    actor: AuthContext = Depends(require_write),
 ) -> Response:
     payload = body.model_dump()
 
@@ -165,7 +174,7 @@ def list_usage_events(
     project_id: str | None = Query(default=None, max_length=80),
     limit: int | None = Query(default=None, ge=1, le=200),
     after: str | None = Query(default=None, max_length=512),
-    actor: AuthContext = Depends(require_auth),
+    actor: AuthContext = Depends(require_read),
 ) -> dict[str, Any]:
     container = get_container(request)
     with container.db.session() as session:
@@ -191,7 +200,7 @@ def usage_summary(
     to: str | None = Query(default=None, max_length=40),
     project_id: str | None = Query(default=None, max_length=80),
     run_id: str | None = Query(default=None, max_length=80),
-    actor: AuthContext = Depends(require_auth),
+    actor: AuthContext = Depends(require_read),
 ) -> dict[str, Any]:
     container = get_container(request)
     with container.db.session() as session:
@@ -204,8 +213,23 @@ def usage_summary(
 # Eventi SSE
 # =========================================================================
 @router.post("/events/ticket", summary="Ticket monouso per aprire /events via EventSource")
-def create_events_ticket(request: Request, actor: AuthContext = Depends(require_auth)) -> dict[str, Any]:
+def create_events_ticket(request: Request, actor: AuthContext = Depends(require_read)) -> dict[str, Any]:
     container = get_container(request)
+    settings = container.settings
+    result = container.auth.rate_limiter.check(
+        "events_ticket",
+        f"device:{actor.device_id}",
+        limit=settings.rate_limit_event_ticket_per_minute,
+        window_seconds=60,
+    )
+    if not result.allowed:
+        raise AppError(
+            "rate_limited",
+            status=429,
+            detail="Troppi ticket SSE richiesti. Riprova più tardi.",
+            action=f"Riprova tra {max(1, result.reset_after)} secondi.",
+            headers=rate_limit_headers(result),
+        )
     return container.chats.issue_stream_ticket(actor.workspace_id)
 
 
@@ -243,10 +267,17 @@ async def stream_events(
     ticket: str | None = Query(default=None, max_length=128),
     last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
     actor: AuthContext | None = Depends(optional_auth),
-) -> StreamingResponse:
+) -> LimitedStreamingResponse:
     container = get_container(request)
-    workspace_id = actor.workspace_id if actor is not None else None
-    if workspace_id is None:
+    settings = container.settings
+    stream_key: str
+    workspace_id: str | None
+    if actor is not None:
+        assert_scope(actor, "read")
+        workspace_id = actor.workspace_id
+        stream_key = f"device:{actor.device_id}"
+    else:
+        workspace_id = None
         if not ticket:
             raise unauthenticated(
                 "Autenticazione richiesta: Bearer token oppure ticket SSE monouso (?ticket=...)."
@@ -254,6 +285,8 @@ async def stream_events(
         workspace_id = container.chats.consume_stream_ticket(ticket)
         if workspace_id is None:
             raise unauthenticated("Ticket SSE non valido, scaduto o già utilizzato.")
+        # Il ticket è monouso e non porta il device: si limita per workspace.
+        stream_key = f"workspace:{workspace_id}"
     cursor_raw = after if after is not None else last_event_id
     cursor = 0
     if cursor_raw is not None and cursor_raw != "":
@@ -263,7 +296,6 @@ async def stream_events(
             raise validation_error("`after`/`Last-Event-ID` deve essere un intero (seq).") from exc
         if cursor < 0:
             raise validation_error("`after`/`Last-Event-ID` non può essere negativo.")
-    settings = container.settings
     with container.db.session() as session:
         latest = int(session.scalar(select(func.coalesce(func.max(EventRecord.seq), 0))) or 0)
     if cursor > latest or latest - cursor > settings.event_stream_max_gap:
@@ -271,6 +303,15 @@ async def stream_events(
             "event_cursor_expired",
             detail="Il cursore eventi è troppo vecchio o non valido: ricarica lo stato e riapri lo stream.",
             action="Ricarica run/conversazione da /runs o /conversations e riapri /events senza `after` (o con after=0).",
+        )
+    limiter: StreamConnectionLimiter = request.app.state.stream_limiter
+    if not limiter.try_acquire(stream_key, limit=settings.event_max_connections_per_device):
+        raise AppError(
+            "rate_limited",
+            status=429,
+            detail="Troppe connessioni SSE aperte per questo dispositivo o workspace.",
+            action="Chiudi uno stream esistente e riprova.",
+            headers={"Retry-After": "5"},
         )
 
     def _fetch(after_seq: int) -> list[EventRecord]:
@@ -314,7 +355,13 @@ async def stream_events(
             await asyncio.sleep(settings.event_poll_seconds)
 
     headers = {"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"}
-    return StreamingResponse(_stream(), media_type="text/event-stream", headers=headers)
+    return LimitedStreamingResponse(
+        _stream(),
+        media_type="text/event-stream",
+        headers=headers,
+        limiter=limiter,
+        key=stream_key,
+    )
 
 
 __all__ = ["router"]

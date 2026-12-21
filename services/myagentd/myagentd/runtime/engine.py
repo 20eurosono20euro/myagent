@@ -32,7 +32,7 @@ import contextlib
 import copy
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -220,8 +220,24 @@ class RunEngine:
             action=action,
             target_type=target_type,
             target_id=target_id,
-            details=details or {},
+            details=self.redactor.redact(details or {}),
         )
+
+    def _stopped_status(self, session: Session, run: Run) -> str | None:
+        """Rilegge lo stato del run dal DB: `cancelled`/`paused` se l'API l'ha fermato.
+
+        Da chiamare dopo ogni chiamata di rete (LLM) e prima di ogni effetto
+        collaterale (tool, completamento): una cancel/pausa concorrente mentre la
+        chiamata era in volo non deve essere sovrascritta dal worker.
+        """
+
+        # Le modifiche pendenti (checkpoint, step) vanno scritte prima del refresh,
+        # altrimenti il refresh le scarterebbe; lo stato del run non è tra queste.
+        session.flush()
+        session.refresh(run)
+        if run.status in ("cancelled", "paused"):
+            return run.status
+        return None
 
     def _next_step_index(self, session: Session, run_id: str) -> int:
         value = session.scalar(
@@ -539,23 +555,24 @@ class RunEngine:
         if status in ("failed", "cancelled") and message.status == "complete":
             return message
         now = utc_now()
+        safe_text = self.redactor.redact_text(text) if text is not None else None
         message.status = status
         if status in ("complete", "failed", "cancelled"):
             message.completed_at = now
-        if text is not None:
-            message.content = [{"type": "text", "text": text}]
+        if safe_text is not None:
+            message.content = [{"type": "text", "text": safe_text}]
         if model is not None:
             message.model = model
         if usage is not None:
             message.usage = dict(usage)
         if error is not None:
-            message.error = error
-        if status == "complete" and text is not None:
+            message.error = self.redactor.redact(error)
+        if status == "complete" and safe_text is not None:
             fts_upsert(
                 session,
                 conversation_id=message.conversation_id,
                 message_id=message.id,
-                content=text,
+                content=safe_text,
             )
         session.flush()
         return message
@@ -640,14 +657,16 @@ class RunEngine:
 
         if not isinstance(assistant_message_id, str) or not assistant_message_id:
             return
+        safe_delta = self.redactor.redact_text(delta)
+        safe_accumulated = self.redactor.redact_text(accumulated)
         if placeholder is not None:
-            placeholder.content = [{"type": "text", "text": accumulated}]
+            placeholder.content = [{"type": "text", "text": safe_accumulated}]
         self.emit(
             session,
             workspace_id=run.workspace_id,
             type="message.delta",
             run=run,
-            data={"message_id": assistant_message_id, "delta": delta, "kind": "text"},
+            data={"message_id": assistant_message_id, "delta": safe_delta, "kind": "text"},
         )
         # Commit per delta: un client SSE connesso vede i delta mentre il run è in corso.
         session.commit()
@@ -719,7 +738,7 @@ class RunEngine:
                 ErrorClass.NETWORK,
                 "stream interrotto prima della fine (evento done mancante)",
             )
-        text = "".join(text_parts)
+        text = self.redactor.redact_text("".join(text_parts))
         tool_calls: list[ToolCall] = []
         for item in done_payload.get("tool_calls") or []:
             if not isinstance(item, Mapping):
@@ -803,6 +822,8 @@ class RunEngine:
         last_error: ProviderError | None = None
         streaming_enabled = allow_stream and self._should_stream(run)
         for attempt in range(attempts):
+            if self._stopped_status(session, run) is not None:
+                raise _RunInterrupted()
             if checkpoint is not None and limits is not None:
                 self._guard_budget(session, run, checkpoint, limits)
             try:
@@ -964,6 +985,9 @@ class RunEngine:
                     ) from exc
                 excluded.add(target.credential.id)
                 last_error = exc
+                if self._stopped_status(session, run) is not None:
+                    # Cancel/pausa arrivati durante la chiamata: niente failover/retry.
+                    raise _RunInterrupted() from exc
                 if exc.error_class not in FAILOVER_CLASSES:
                     raise _RunFailure(
                         "provider_error",
@@ -1025,7 +1049,9 @@ class RunEngine:
                 checkpoint["model"] = target.model
                 run.checkpoint = copy.deepcopy(checkpoint)
             session.flush()
-            return result.text, result.tool_calls, step, result
+            # Il testo del modello non deve mai raggiungere messaggi/eventi/API con
+            # segreti registrati o pattern riconosciuti.
+            return self.redactor.redact_text(result.text), result.tool_calls, step, result
         assert last_error is not None
         raise _RunFailure(
             "provider_error",
@@ -1322,7 +1348,17 @@ class RunEngine:
             )
         if tool_name == "subagent":
             return self._execute_subagent_tool(session, run, arguments, root, step, call_id)
-        result = self.tools.execute(tool_name, arguments, ctx)
+        raw_result = self.tools.execute(tool_name, arguments, ctx)
+        # Redazione conservativa (segreti registrati/pattern) prima di step, eventi,
+        # audit e soprattutto del messaggio `role=tool` inviato al modello.
+        result = replace(
+            raw_result,
+            output=self.redactor.redact_text(raw_result.output),
+            error=self.redactor.redact_text(raw_result.error) if raw_result.error else raw_result.error,
+            metadata=self.redactor.redact(raw_result.metadata)
+            if raw_result.metadata
+            else raw_result.metadata,
+        )
         step.status = "completed" if result.ok else "failed"
         step.output = {
             "ok": result.ok,
@@ -1439,7 +1475,9 @@ class RunEngine:
         arguments = dict(call.get("arguments") or {})
         question = str(arguments.get("question") or "").strip()
         raw_options = arguments.get("options") or []
-        options = [str(entry).strip() for entry in raw_options if isinstance(entry, str)]
+        options = [
+            self.redactor.redact_text(str(entry).strip()) for entry in raw_options if isinstance(entry, str)
+        ]
         prompt = question
         if options:
             prompt = f"{question}\nOpzioni: " + "; ".join(options)
@@ -1470,7 +1508,11 @@ class RunEngine:
             "options": options,
             "created_at": iso_z(now),
             "expires_at": iso_z(expires_at),
-            "call": {"id": call_id, "name": "ask", "arguments": arguments},
+            "call": {
+                "id": call_id,
+                "name": "ask",
+                "arguments": self.redactor.redact(arguments),
+            },
             "answer": None,
         }
         pending["current"] = None
@@ -1609,12 +1651,12 @@ class RunEngine:
         """Esegue un subagente read-only inline e restituisce il risultato tool (untrusted) al parent."""
 
         def _tool_end(ok: bool, payload: dict[str, Any], summary: str) -> str:
-            content = json.dumps(payload, ensure_ascii=False)
+            content = self.redactor.redact_text(json.dumps(payload, ensure_ascii=False))
             step.status = "completed" if ok else "failed"
             step.output = {
                 "ok": ok,
                 "output_preview": self.redactor.redact_text(summary[:2000]),
-                "error": None if ok else summary[:2000],
+                "error": None if ok else self.redactor.redact_text(summary[:2000]),
                 "truncated": False,
                 "subagent": True,
             }
@@ -1874,7 +1916,9 @@ class RunEngine:
                 "role": "tool",
                 "tool_call_id": str(call.get("id") or ""),
                 "name": str(call.get("name") or ""),
-                "content": content,
+                # Ultima difesa: nessun tool result (anche subagente/ask/deny) può
+                # finire nel prompt o nel checkpoint con un segreto in chiaro.
+                "content": self.redactor.redact_text(content),
             }
         )
 
@@ -1944,8 +1988,10 @@ class RunEngine:
         project: Project | None,
         root: Path,
     ) -> str:
-        """Processa le tool call pendenti; ritorna `blocked` o `calls_done`."""
+        """Processa le tool call pendenti; ritorna `blocked`, `interrupted` o `calls_done`."""
 
+        if self._stopped_status(session, run) is not None:
+            return "interrupted"
         pending = checkpoint.get("pending")
         if not isinstance(pending, dict):
             return "calls_done"
@@ -1953,6 +1999,10 @@ class RunEngine:
         budget = dict(run.budget or {})
         max_tool_calls = int(budget.get("max_tool_calls") or self.settings.max_tool_calls)
         while True:
+            # Cancel/pausa concorrenti (es. durante un tool precedente o l'approvazione):
+            # non eseguire altri tool e non toccare lo stato deciso dall'API.
+            if self._stopped_status(session, run) is not None:
+                return "interrupted"
             approval_id = pending.get("approval_id")
             if approval_id:
                 approval = session.get(Approval, str(approval_id))
@@ -1968,6 +2018,8 @@ class RunEngine:
                         pause_reason="approval_rejected",
                     )
                 if approval.status == "approved":
+                    if self._stopped_status(session, run) is not None:
+                        return "interrupted"
                     current = pending.get("current") or {}
                     content = self._execute_tool_call(
                         session, run, current, root=root, approved=True, approval_id=approval.id
@@ -2157,6 +2209,8 @@ class RunEngine:
                     run.checkpoint = copy.deepcopy(checkpoint)
                     session.flush()
                     return "blocked"
+                if self._stopped_status(session, run) is not None:
+                    return "interrupted"
                 content = self._execute_tool_call(session, run, call, root=root)
                 self._append_tool_message(messages, call, content)
                 pending["remaining"] = remaining[1:]
@@ -2176,17 +2230,21 @@ class RunEngine:
                 continue
             # ASK: crea la richiesta di approvazione
             now = utc_now()
+            # Gli argomenti/effetto mostrati e salvati nell'approvazione e nell'audit
+            # sono redatti; l'esecuzione usa comunque la call approvata (pending.current).
+            safe_arguments = self.redactor.redact(arguments)
+            safe_effect = self.redactor.redact_text(self.policy.describe_effect(spec, arguments))
             approval = Approval(
                 id=new_id("apr"),
                 workspace_id=run.workspace_id,
                 run_id=run.id,
                 step_id=None,
                 tool_name=tool_name,
-                action=self.policy.describe_action(spec, arguments),
-                args_canonical=arguments,
-                args_hash=approval_hash(arguments),
+                action=self.redactor.redact_text(self.policy.describe_action(spec, arguments)),
+                args_canonical=safe_arguments,
+                args_hash=approval_hash(safe_arguments),
                 risk_class=spec.risk_class.value,
-                effect=self.policy.describe_effect(spec, arguments),
+                effect=safe_effect,
                 status="pending",
                 expires_at=now + timedelta(seconds=self.settings.approval_ttl_seconds),
                 created_at=now,
@@ -2299,6 +2357,7 @@ class RunEngine:
             command = (
                 " ".join(str(part) for part in argv_raw)[:200] if isinstance(argv_raw, list) else "shell.exec"
             )
+            command = self.redactor.redact_text(command)
             output = step.output if isinstance(step.output, dict) else {}
             ok = bool(output.get("ok"))
             if ok:
@@ -2306,6 +2365,7 @@ class RunEngine:
             else:
                 error = self.redactor.redact_text(str(output.get("error") or "uscita diversa da zero")[:160])
                 summary = f"Comando fallito: {command} — {error}"
+            summary = self.redactor.redact_text(summary)
             commands.append(
                 {
                     "kind": "command",
@@ -2360,7 +2420,7 @@ class RunEngine:
             phase = "plan"
         if checkpoint.get("pending"):
             outcome = self._advance_pending(session, run, checkpoint, project, root)
-            if outcome == "blocked":
+            if outcome != "calls_done":
                 return
             checkpoint["pending"] = None
             phase = str(checkpoint.get("phase") or phase)
@@ -2427,6 +2487,9 @@ class RunEngine:
                         )
                         session.flush()
                     raise
+                if self._stopped_status(session, run) is not None:
+                    # Cancel/pausa mentre il plan era in volo: non pubblicare piano/task.
+                    return
                 new_plan, source = parse_plan(
                     text, task_text=task_text, plan_version=int(checkpoint.get("plan_version") or 0) + 1
                 )
@@ -2618,11 +2681,19 @@ class RunEngine:
                             )
                             session.flush()
                         raise
+                    if self._stopped_status(session, run) is not None:
+                        # Cancel/pausa mentre la risposta era in volo: nessun tool, nessun
+                        # salvataggio del task come done; lo stato deciso dall'API resta.
+                        return
                     assistant = {
                         "role": "assistant",
-                        "content": text,
+                        "content": self.redactor.redact_text(text),
                         "tool_calls": [
-                            {"id": call.id, "name": call.name, "arguments": call.arguments}
+                            {
+                                "id": call.id,
+                                "name": call.name,
+                                "arguments": self.redactor.redact(call.arguments),
+                            }
                             for call in tool_calls
                         ],
                     }
@@ -2694,7 +2765,7 @@ class RunEngine:
                     run.checkpoint = copy.deepcopy(checkpoint)
                     session.flush()
                     outcome = self._advance_pending(session, run, checkpoint, project, root)
-                    if outcome == "blocked":
+                    if outcome != "calls_done":
                         return
                     messages = list(checkpoint.get("messages") or [])
                     checkpoint["messages"] = messages
@@ -2729,11 +2800,6 @@ class RunEngine:
                         round_no=round_no,
                         limits=limits,
                     )
-                    verification = apply_evidence_rules(
-                        parse_verification(vtext, round_no=round_no),
-                        real_evidence,
-                        plan_source=checkpoint.get("plan_source"),
-                    )
                 except _RunFailure as failure:
                     if failure.status == "budget_exhausted":
                         self._emit_round_finished(
@@ -2757,6 +2823,21 @@ class RunEngine:
                         real_evidence,
                         plan_source=checkpoint.get("plan_source"),
                     )
+                else:
+                    if self._stopped_status(session, run) is not None:
+                        # Cancel/pausa durante la verifica: non scrivere `verification` né
+                        # avanzare di fase; lo stato terminale deciso dall'API resta.
+                        return
+                    verification = apply_evidence_rules(
+                        parse_verification(vtext, round_no=round_no),
+                        real_evidence,
+                        plan_source=checkpoint.get("plan_source"),
+                    )
+                if self._stopped_status(session, run) is not None:
+                    # Cancel/pausa durante la verifica: non scrivere `verification` né
+                    # avanzare di fase; lo stato terminale deciso dall'API resta.
+                    return
+                verification = self.redactor.redact(verification)
                 run.verification = copy.deepcopy(verification)
                 verified = verification["status"] == "verified"
                 outcome = "verified" if verified else ("error" if verifier_error else "needs_work")
@@ -2819,6 +2900,8 @@ class RunEngine:
                 continue
 
             # phase == "finalize"
+            if self._stopped_status(session, run) is not None:
+                return
             plan_dict = dict(checkpoint.get("plan") or {})
             history = list(checkpoint.get("task_history") or [])
             verification_raw = checkpoint.get("last_verification") or run.verification
@@ -3027,12 +3110,17 @@ class RunEngine:
         # Auto Prompting v2: loop annidato round → task → tool (incluso resume da
         # approvazione/pausa; il pending è gestito lì dentro).
         if auto_prompt:
-            self._execute_auto_prompt(session, run, checkpoint, project, root, self._limits(run))
+            try:
+                self._execute_auto_prompt(session, run, checkpoint, project, root, self._limits(run))
+            except _RunInterrupted:
+                # Cancel/pausa arrivati durante una chiamata del loop Auto Prompting:
+                # lo stato deciso dall'API resta, nessun tool/completamento.
+                return
             return
         # 1) Pending da prima (resume da approvazione o pausa)
         if checkpoint.get("pending"):
             outcome = self._advance_pending(session, run, checkpoint, project, root)
-            if outcome == "blocked":
+            if outcome != "calls_done":
                 return
             checkpoint["pending"] = None
             run.checkpoint = copy.deepcopy(checkpoint)
@@ -3057,11 +3145,25 @@ class RunEngine:
                 # Cancel/pausa durante lo stream: il run resta nello stato deciso
                 # dall'API, il parziale è già nel messaggio/eventi.
                 return
+            # Finestra post-LLM (chiamata non streamata o dopo l'ultimo delta):
+            # se l'API ha cancellato/messo in pausa il run non si eseguono tool e
+            # non si sovrascrive lo stato con `completed`.
+            if self._stopped_status(session, run) is not None:
+                return
+            interrupt = self._parent_interrupt_reason(session, run)
+            if interrupt is not None:
+                self._cancel_for_parent(session, run, interrupt)
+                return
             assistant = {
                 "role": "assistant",
-                "content": text,
+                "content": self.redactor.redact_text(text),
                 "tool_calls": [
-                    {"id": call.id, "name": call.name, "arguments": call.arguments} for call in tool_calls
+                    {
+                        "id": call.id,
+                        "name": call.name,
+                        "arguments": self.redactor.redact(call.arguments),
+                    }
+                    for call in tool_calls
                 ],
             }
             messages.append(assistant)
@@ -3069,6 +3171,8 @@ class RunEngine:
             run.checkpoint = copy.deepcopy(checkpoint)
             session.flush()
             if not tool_calls or run.mode == "chat":
+                if self._stopped_status(session, run) is not None:
+                    return
                 self.finalize_assistant_message(
                     session,
                     run,
@@ -3094,6 +3198,8 @@ class RunEngine:
                         run=run,
                         data={"message_id": assistant_message_id, "delta": text, "kind": "text"},
                     )
+                if self._stopped_status(session, run) is not None:
+                    return
                 run.finished_at = utc_now()
                 run.verification = {
                     "status": "unverified",
@@ -3149,7 +3255,7 @@ class RunEngine:
             run.checkpoint = copy.deepcopy(checkpoint)
             session.flush()
             outcome = self._advance_pending(session, run, checkpoint, project, root)
-            if outcome == "blocked":
+            if outcome != "calls_done":
                 return
             messages = list(checkpoint.get("messages") or [])
             session.flush()

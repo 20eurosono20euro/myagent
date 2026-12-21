@@ -17,6 +17,7 @@ from typing import Literal
 from fastapi import FastAPI
 
 from myagentd.api.health import router as health_router
+from myagentd.api.limits import StreamConnectionLimiter
 from myagentd.api.middleware import RequestContextMiddleware
 from myagentd.api.problem import install_exception_handlers
 from myagentd.api.routers import auth as auth_routes
@@ -49,6 +50,7 @@ def create_app(container: AppContainer, *, role: Role) -> FastAPI:
     )
     app.state.container = container
     app.state.role = role
+    app.state.stream_limiter = StreamConnectionLimiter()
     install_exception_handlers(app)
     app.add_middleware(
         RequestContextMiddleware,
@@ -56,6 +58,7 @@ def create_app(container: AppContainer, *, role: Role) -> FastAPI:
         trusted_hosts=settings.trusted_hosts,
         cors_allow_origins=settings.cors_allow_origins,
         redactor=container.redactor,
+        max_body_bytes=settings.max_body_bytes,
     )
     app.include_router(health_router)
     app.include_router(system_routes.router)

@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
 
-from myagentd.api.deps import get_container, require_admin, require_auth
+from myagentd.api.deps import get_container, require_admin, require_read
 from myagentd.api.schemas import (
     CredentialCreate,
     CredentialProbeRequest,
@@ -59,7 +59,7 @@ def list_models(
     q: str | None = Query(default=None, max_length=100),
     limit: int | None = Query(default=None, ge=1, le=200),
     after: str | None = Query(default=None, max_length=512),
-    actor: AuthContext = Depends(require_auth),
+    actor: AuthContext = Depends(require_read),
 ) -> dict[str, Any]:
     _ = actor
     if capability is not None and capability not in CAPABILITIES:

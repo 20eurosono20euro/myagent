@@ -84,7 +84,7 @@ class ConversationService:
             action=action,
             target_type=target_type,
             target_id=target_id,
-            details=details or {},
+            details=self.redactor.redact(details or {}),
         )
 
     def _get(self, session: Session, actor: AuthContext, conversation_id: str) -> Conversation:
@@ -106,7 +106,9 @@ class ConversationService:
         )
 
     def _message_view(self, message: Message) -> dict[str, Any]:
-        content: Any = message.content or []
+        # Difesa in profondità in uscita: anche messaggi persistiti prima della
+        # redazione in scrittura non devono restituire segreti via API.
+        content: Any = self.redactor.redact(message.content or [])
         return {
             "id": message.id,
             "conversation_id": message.conversation_id,
@@ -118,7 +120,7 @@ class ConversationService:
             "completed_at": iso_z(message.completed_at) if message.completed_at else None,
             "model": message.model,
             "usage": message.usage,
-            "error": message.error,
+            "error": self.redactor.redact(message.error) if message.error is not None else None,
             "client_message_id": message.client_message_id,
         }
 

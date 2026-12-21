@@ -89,6 +89,45 @@ Questi limiti vanno comunicati chiaramente nella documentazione utente.
   valida viene rifiutato. Le ACL Tailscale sono una seconda barriera, non
   l'unica.
 
+**Stato implementato (21 dicembre 2026).**
+
+- **Root di progetto (F-01):** la root deve essere una directory dedicata con
+  almeno due componenti; sono rifiutate `/`, le directory di primo livello di
+  sistema (`/proc`, `/sys`, `/etc`, `/usr`, `/var`, `/home`, `/tmp`, ...), la
+  home dell'utente e i suoi antenati, i file e i path inesistenti; la
+  validazione si ripete all'avvio del run. Con `MYAGENTD_PROJECTS_BASE`
+  impostata la root deve stare strettamente dentro quella base (fail-closed se
+  la base non è valida).
+- **Tool filesystem e git (F-02/F-03/F-04):** `fs.read/list/write/patch` hanno
+  una denylist per `.env*` (tranne `.env.example`), chiavi/certificati,
+  credenziali, `.git/`, `.ssh/`, `.aws/`, `.gnupg/`; `AGENTS.md`/`CLAUDE.md`
+  sono leggibili ma non scrivibili dall'agente (evita l'auto-elevazione del
+  system prompt). `git.status`/`git.diff` girano con ambiente ripulito, config
+  globale/system disabilitata, `core.fsmonitor=false`,
+  `core.hooksPath=/dev/null`, `diff.external=`, `protocol.allow=never`,
+  `--no-ext-diff --no-textconv --no-color`.
+- **Redazione (F-05/F-06):** i tool result sono redatti prima del messaggio al
+  modello, dello step, degli eventi, dell'audit e dei checkpoint; sono redatti
+  anche contenuti/errori dei messaggi finali, verifiche, note di approvazione
+  scritte dal motore e payload audit del motore. Limiti: i frammenti di un
+  segreto spezzato su più delta SSE possono comparire nei delta già emessi;
+  `runtime/service.py` (note manuali di piano e viste approvazione) e chiamate
+  dirette future ad `AuditRepository` non passano ancora tutte dal redactor.
+- **Cancel/pausa durante chiamata LLM (F-07):** lo stato del run viene
+  ricontrollato dopo ogni chiamata LLM e prima di ogni tool; un cancel/pausa
+  concorrente non esegue tool e non sovrascrive lo stato terminale.
+- **Checkpoint (F-08/F-09):** escluse anche `.ssh/`, `.aws/`, `.gnupg/`,
+  `id_rsa*`, `id_ed25519*`, `.netrc`, `.npmrc`, `.pypirc`, `.gitconfig`,
+  `.git-credentials`, `credentials*`, `*.p12`, `*.pfx`, `*.kdbx`, `*.token`.
+  Il rewind è rifiutato se un altro run dello stesso progetto è attivo e
+  rivalida i path prima di ogni scrittura; resta una finestra TOCTOU su
+  symlink (nessun `openat2`/dirfd in v1).
+- **Rate limit e API (F-10..F-16):** refresh limitato per dispositivo, pairing
+  per sessione, ticket SSE per device/workspace, limite connessioni SSE,
+  body limitato (`413 payload_too_large`), scope `read < write < approve`
+  applicati alle route operatore. I limiter sono in memoria per processo;
+  i token sconosciuti ricadono nel bucket del peer.
+
 ### 3.2 Autorizzazione
 
 - In v1 l'utente locale è l'owner del workspace; i dispositivi hanno capacità

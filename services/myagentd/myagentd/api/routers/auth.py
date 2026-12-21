@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
+from sqlalchemy import select
 
 from myagentd.api.deps import (
     client_key,
@@ -35,15 +36,56 @@ from myagentd.api.schemas import (
     RefreshRequest,
     StepUpRequest,
 )
-from myagentd.auth.tokens import AuthContext
+from myagentd.auth.tokens import AuthContext, hash_token
 from myagentd.core.logging import iso_z
 from myagentd.core.version import API_PREFIX
+from myagentd.db.models import DeviceSession, PairingRequest
 
 router = APIRouter(prefix=API_PREFIX, tags=["auth"])
 admin_router = APIRouter(prefix=API_PREFIX, tags=["auth"])
 
 PairingId = Path(min_length=1, max_length=80, description="ID della sessione di pairing")
 DeviceId = Path(min_length=1, max_length=80, description="ID del dispositivo")
+
+
+def _peer_rate_key(request: Request) -> str:
+    """Chiave di fallback per il rate limit: peer diretto (loopback o IP).
+
+    È la stessa forma usata da `bootstrap` (`client_key(request)`), così i
+    bucket condivisi restano coerenti con i test e con il comportamento attuale.
+    """
+
+    return client_key(request)
+
+
+def _refresh_rate_key(request: Request, refresh_token: str) -> str:
+    """Chiave rate limit del refresh: per dispositivo se il token è noto, altrimenti peer.
+
+    Dietro Tailscale Serve/reverse proxy tutte le richieste arrivano da
+    `127.0.0.1`: usare il dispositivo evita che un client esaurisca il bucket
+    condiviso degli altri. Un token sconosciuto ricade sul peer, così il brute
+    force resta limitato e non si creano bucket arbitrari (memoria del limiter).
+    """
+
+    container = get_container(request)
+    with container.db.session() as session:
+        row = session.scalar(
+            select(DeviceSession).where(DeviceSession.refresh_token_hash == hash_token(refresh_token))
+        )
+    if row is not None:
+        return f"device:{row.device_id}"
+    return _peer_rate_key(request)
+
+
+def _pairing_rate_key(request: Request, pairing_id: str) -> str:
+    """Chiave rate limit del pairing: per sessione di pairing esistente, altrimenti peer."""
+
+    container = get_container(request)
+    with container.db.session() as session:
+        exists = session.get(PairingRequest, pairing_id) is not None
+    if exists:
+        return f"pairing:{pairing_id}"
+    return _peer_rate_key(request)
 
 
 # =========================================================================
@@ -64,7 +106,7 @@ def complete_pairing(body: PairingCompleteRequest, request: Request) -> Response
             platform=body.device.platform,
             app_version=body.device.app_version,
             client_nonce=body.client_nonce,
-            client_key=client_key(request),
+            client_key=_pairing_rate_key(request, body.pairing_id),
         )
 
     return run_action(
@@ -93,7 +135,7 @@ def claim_pairing(
             pairing_id=pairing_id,
             code=body.code,
             client_nonce=body.client_nonce,
-            client_key=client_key(request),
+            client_key=_pairing_rate_key(request, pairing_id),
         )
 
     return run_action(
@@ -126,7 +168,7 @@ def cancel_pairing(
             pairing_id=pairing_id,
             code=payload.code,
             client_nonce=payload.client_nonce,
-            client_key=client_key(request),
+            client_key=(client_key(request) if actor is not None else _pairing_rate_key(request, pairing_id)),
         )
 
     return run_action(
@@ -143,7 +185,9 @@ def cancel_pairing(
 def refresh_session(request: Request, body: RefreshRequest) -> Response:
     def action(session: Any) -> dict[str, Any]:
         return get_container(request).auth.refresh(
-            session, refresh_token=body.refresh_token, client_key=client_key(request)
+            session,
+            refresh_token=body.refresh_token,
+            client_key=_refresh_rate_key(request, body.refresh_token),
         )
 
     return run_action(

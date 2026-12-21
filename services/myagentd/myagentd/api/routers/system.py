@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
-from myagentd.api.deps import get_container, require_auth
+from myagentd.api.deps import get_container, require_read
 from myagentd.auth.tokens import AuthContext
 from myagentd.core.errors import AppError
 from myagentd.core.settings import Settings
@@ -29,7 +29,7 @@ openapi_router = APIRouter(prefix=API_PREFIX, tags=["system"])
 
 
 @router.get("/status", summary="Stato dettagliato del servizio (autenticato)")
-def get_status(request: Request, actor: AuthContext = Depends(require_auth)) -> dict[str, Any]:
+def get_status(request: Request, actor: AuthContext = Depends(require_read)) -> dict[str, Any]:
     _ = actor
     container = get_container(request)
     settings = container.settings
@@ -116,7 +116,7 @@ def load_contract(settings: Settings) -> dict[str, Any]:
 
 
 @openapi_router.get("/openapi.json", summary="Contratto OpenAPI 3.1 versionato (autenticato)")
-def get_openapi(request: Request, actor: AuthContext = Depends(require_auth)) -> JSONResponse:
+def get_openapi(request: Request, actor: AuthContext = Depends(require_read)) -> JSONResponse:
     _ = actor
     container = get_container(request)
     return JSONResponse(content=load_contract(container.settings))

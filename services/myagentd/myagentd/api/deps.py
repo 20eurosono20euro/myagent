@@ -1,9 +1,23 @@
-"""Dipendenze FastAPI: container, autenticazione, audience admin, idempotenza."""
+"""Dipendenze FastAPI: container, autenticazione, scope, audience admin, idempotenza.
+
+Scope dei token operatore (`read`/`write`/`approve`, docs/03-security.md §3.2):
+gerarchia cumulativa `read < write < approve`; `admin` soddisfa tutti (i
+dispositivi admin hanno comunque `read,write,approve,admin`).
+
+- `read`: tutte le GET e le operazioni di sola lettura, inclusi i ticket SSE;
+- `write`: mutazioni di progetto/run/conversazione, input ai run, modifica del
+  piano, rewind dei checkpoint, creazione conversazioni/messaggi;
+- `approve`: decisioni sulle approvazioni (`POST /approvals/{id}/decision`) e
+  approvazione del piano (`POST /runs/{id}/plan/approve`).
+
+Un token con `write` può quindi anche leggere; uno con `approve` può leggere,
+scrivere e approvare. Un token con solo `read` non può mutare né approvare.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
@@ -13,6 +27,16 @@ from myagentd.auth.idempotency import Idempotency
 from myagentd.auth.tokens import AuthContext
 from myagentd.core.container import AppContainer
 from myagentd.core.errors import AppError, forbidden, unauthenticated
+
+RequiredScope = Literal["read", "write", "approve"]
+
+# Scope accettati per ciascuno scope richiesto (gerarchia cumulativa; `admin`
+# soddisfa tutto). `read` è implicito in `write`/`approve`; `write` in `approve`.
+_SCOPE_ACCEPTS: dict[RequiredScope, frozenset[str]] = {
+    "read": frozenset({"read", "write", "approve", "admin"}),
+    "write": frozenset({"write", "approve", "admin"}),
+    "approve": frozenset({"approve", "admin"}),
+}
 
 
 def get_container(request: Request) -> AppContainer:
@@ -58,6 +82,43 @@ def require_auth(request: Request) -> AuthContext:
     if ctx is None:
         raise unauthenticated("Autenticazione richiesta: invia `Authorization: Bearer <access_token>`.")
     return ctx
+
+
+def has_required_scope(ctx: AuthContext, required: RequiredScope) -> bool:
+    """True se il contesto soddisfa lo scope richiesto secondo la gerarchia."""
+
+    accepted = _SCOPE_ACCEPTS[required]
+    return any(scope in accepted for scope in ctx.scopes)
+
+
+def assert_scope(ctx: AuthContext, required: RequiredScope) -> None:
+    """Solleva 403 `forbidden` se il token non ha lo scope richiesto."""
+
+    if has_required_scope(ctx, required):
+        return
+    raise forbidden(
+        f"Questa operazione richiede lo scope `{required}`.",
+        action=(
+            "Usa un dispositivo o un token con lo scope richiesto "
+            "(gerarchia: read < write < approve; admin soddisfa tutti)."
+        ),
+    )
+
+
+def _require_scope(required: RequiredScope) -> Callable[[Request], AuthContext]:
+    def _dependency(request: Request) -> AuthContext:
+        ctx = require_auth(request)
+        assert_scope(ctx, required)
+        return ctx
+
+    _dependency.__name__ = f"require_{required}"
+    _dependency.__qualname__ = f"require_{required}"
+    return _dependency
+
+
+require_read = _require_scope("read")
+require_write = _require_scope("write")
+require_approve = _require_scope("approve")
 
 
 def require_admin(request: Request) -> AuthContext:
@@ -159,13 +220,18 @@ def run_action(
 
 
 __all__ = [
+    "assert_scope",
     "bearer_token",
     "client_key",
     "get_container",
+    "has_required_scope",
     "idempotency_key",
     "optional_auth",
     "require_admin",
     "require_admin_actor",
+    "require_approve",
     "require_auth",
+    "require_read",
+    "require_write",
     "run_action",
 ]

@@ -11,7 +11,9 @@ all'hash degli argomenti. Rifiuto o scadenza di un'approvazione mettono il run i
 
 from __future__ import annotations
 
+import contextlib
 import copy
+import os
 import threading
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -61,6 +63,121 @@ _BUDGET_KEYS = (
     "max_tool_calls",
     "max_loop_rounds",
 )
+
+# F-01 (docs/research/security-audit.md): la root di progetto è il confine di
+# filesystem, checkpoint e sandbox. Non può essere la root di sistema, una
+# directory di primo livello sensibile, la home dell'utente (o un suo antenato)
+# né un percorso troppo corto: un dispositivo operatore potrebbe altrimenti
+# autorizzare `/` o `$HOME` e annullare il confine.
+_SENSITIVE_TOP_LEVEL_ROOTS = frozenset(
+    Path(path)
+    for path in (
+        "/",
+        "/proc",
+        "/sys",
+        "/dev",
+        "/etc",
+        "/usr",
+        "/var",
+        "/boot",
+        "/root",
+        "/run",
+        "/bin",
+        "/sbin",
+        "/lib",
+        "/lib64",
+        "/opt",
+        "/srv",
+        "/home",
+        "/tmp",
+        "/mnt",
+        "/media",
+        "/lost+found",
+    )
+)
+_MIN_PROJECT_ROOT_COMPONENTS = 2
+_PROJECTS_BASE_ENV = "MYAGENTD_PROJECTS_BASE"
+_FORBIDDEN_PROJECT_ROOT = (
+    "`root_path` non consentito: indicare una directory di progetto dedicata "
+    "(non la root di sistema, una directory di sistema o la home dell'utente)."
+)
+
+
+def _user_home_directories() -> tuple[Path, ...]:
+    """Home dell'utente corrente (da `Path.home()` e, su POSIX, da passwd)."""
+
+    candidates: list[Path] = []
+    with contextlib.suppress(RuntimeError, OSError):
+        candidates.append(Path.home())
+    try:
+        import pwd
+
+        candidates.append(Path(pwd.getpwuid(os.getuid()).pw_dir))
+    except (ImportError, KeyError, OSError):
+        pass
+    homes: list[Path] = []
+    for candidate in candidates:
+        try:
+            resolved = candidate.expanduser().resolve()
+        except (OSError, RuntimeError):
+            continue
+        if resolved not in homes:
+            homes.append(resolved)
+    return tuple(homes)
+
+
+def _configured_projects_base() -> Path | None:
+    """Directory base opzionale (`MYAGENTD_PROJECTS_BASE`); fail-closed se invalida."""
+
+    raw = os.environ.get(_PROJECTS_BASE_ENV)
+    if raw is None or not raw.strip():
+        return None
+    base = Path(raw.strip()).expanduser()
+    try:
+        resolved = base.resolve(strict=True)
+    except OSError as exc:
+        raise validation_error(
+            f"Configurazione `{_PROJECTS_BASE_ENV}` non valida: directory non esistente o non accessibile."
+        ) from exc
+    if not resolved.is_dir():
+        raise validation_error(f"Configurazione `{_PROJECTS_BASE_ENV}` non valida: non è una directory.")
+    return resolved
+
+
+def _validate_project_root(raw_root: str) -> Path:
+    """Valida e risolve la root di un progetto secondo la regola F-01.
+
+    I messaggi non includono il percorso risolto né distinguono quale regola
+    abbia rifiutato il path, per non offrire un oracle aggiuntivo.
+    """
+
+    root = Path(raw_root).expanduser()
+    if not root.is_absolute():
+        raise validation_error("`root_path` deve essere un percorso assoluto.")
+    try:
+        resolved = root.resolve(strict=True)
+    except OSError as exc:
+        raise validation_error("`root_path` non esiste o non è accessibile.") from exc
+    if not resolved.is_dir():
+        raise validation_error("`root_path` deve essere una directory.")
+    # Almeno due componenti sotto la root (es. `/home/neokov` ne ha due ma è la
+    # home; `/tmp` ne ha una ed è già vietata): evita di autorizzare una
+    # directory di primo livello per errore o per path troncato.
+    if len(resolved.parts) - 1 < _MIN_PROJECT_ROOT_COMPONENTS:
+        raise validation_error(_FORBIDDEN_PROJECT_ROOT)
+    if resolved in _SENSITIVE_TOP_LEVEL_ROOTS:
+        raise validation_error(_FORBIDDEN_PROJECT_ROOT)
+    for home in _user_home_directories():
+        # `is_relative_to` copre anche l'uguaglianza: rifiuta la home e ogni
+        # suo antenato (es. `/home`, `/`).
+        if home.is_relative_to(resolved):
+            raise validation_error(_FORBIDDEN_PROJECT_ROOT)
+    base = _configured_projects_base()
+    if base is not None and not (resolved.is_relative_to(base) and resolved != base):
+        raise validation_error(
+            "`root_path` deve trovarsi all'interno della directory base dei progetti configurata."
+        )
+    return resolved
 
 
 def _etag(version: int) -> str:
@@ -141,15 +258,7 @@ class RuntimeService:
         raw_root = data.get("root_path")
         if not isinstance(raw_root, str) or not raw_root.strip():
             raise validation_error("`root_path` obbligatorio (percorso assoluto di una directory esistente).")
-        root = Path(raw_root).expanduser()
-        if not root.is_absolute():
-            raise validation_error("`root_path` deve essere un percorso assoluto.")
-        try:
-            resolved = root.resolve(strict=True)
-        except OSError as exc:
-            raise validation_error("`root_path` non esiste o non è accessibile.") from exc
-        if not resolved.is_dir():
-            raise validation_error("`root_path` deve essere una directory.")
+        resolved = _validate_project_root(raw_root)
         instructions = data.get("instructions")
         if instructions is not None and not isinstance(instructions, str):
             raise validation_error("`instructions` deve essere una stringa.")
@@ -372,8 +481,15 @@ class RuntimeService:
         project = session.get(Project, project_id)
         if project is None or project.workspace_id != actor.workspace_id or project.deleted_at is not None:
             raise validation_error(f"progetto inesistente: {project_id}")
-        if not Path(project.root_path).is_dir():
-            raise validation_error("la root del progetto non esiste più sul filesystem.")
+        try:
+            _validate_project_root(project.root_path)
+        except AppError as exc:
+            # Ripete il controllo all'avvio del run: anche un progetto creato
+            # prima di questa regola (o una root cambiata su disco) non deve
+            # poter aprire un run con una root vietata.
+            raise validation_error(
+                "la root del progetto non esiste più sul filesystem o non è consentita."
+            ) from exc
         try:
             autonomy = normalize_autonomy(data.get("autonomy"), default="assisted")
         except ValueError as exc:

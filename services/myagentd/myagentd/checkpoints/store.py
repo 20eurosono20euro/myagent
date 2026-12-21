@@ -1,11 +1,13 @@
 """Store ombra e scansione del workspace per i checkpoint (CKPT-01..03).
 
 - `scan_workspace`: cammina la root del progetto senza seguire symlink,
-  applica le esclusioni di default (`.git`, `.hg`, `.svn`, `node_modules`,
-  `.venv`, `venv`, `__pycache__`, cache, `dist`, `build`, `.env*`, `*.pem`,
-  `*.key`, symlink, file oltre `max_file_bytes`) e i limiti (`max_files`,
-  `max_total_bytes`). Se `store` è fornito salva i blob (dedup per sha256);
-  altrimenti calcola solo gli hash (per il diff dei rewind).
+  applica le esclusioni di default (`.git`, `.hg`, `.svn`, `.ssh`, `.aws`,
+  `.gnupg`, `node_modules`, `.venv`, `venv`, `__pycache__`, cache, `dist`,
+  `build`, `.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.kdbx`, `*.token`,
+  `id_rsa*`, `id_ed25519*`, `.netrc`, `.npmrc`, `.pypirc`, `.gitconfig`,
+  `.git-credentials`, `credentials*`, symlink, file oltre `max_file_bytes`) e i
+  limiti (`max_files`, `max_total_bytes`). Se `store` è fornito salva i blob
+  (dedup per sha256); altrimenti calcola solo gli hash (per il diff dei rewind).
 - `ShadowStore`: store content-addressed locale (`objects/<2 hex>/<sha256>`,
   0600) + manifest JSON (`manifests/<checkpoint_id>.json`, 0600); directory
   0700. Espone `put_blob`, `read_blob`, `write_manifest`, `delete_manifest`,
@@ -29,6 +31,9 @@ from typing import Any
 DEFAULT_EXCLUDED_DIRS = frozenset(
     {
         ".git",
+        ".ssh",
+        ".aws",
+        ".gnupg",
         ".hg",
         ".svn",
         "node_modules",
@@ -42,7 +47,25 @@ DEFAULT_EXCLUDED_DIRS = frozenset(
         "build",
     }
 )
-DEFAULT_EXCLUDED_PATTERNS = (".env", ".env.*", "*.pem", "*.key")
+DEFAULT_EXCLUDED_PATTERNS = (
+    ".env",
+    ".env.*",
+    "*.pem",
+    "*.key",
+    "*.p12",
+    "*.pfx",
+    "*.kdbx",
+    "*.token",
+    "id_rsa*",
+    "id_ed25519*",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+    ".gitconfig",
+    ".git-credentials",
+    "credentials",
+    "credentials.*",
+)
 
 
 @dataclass(slots=True)

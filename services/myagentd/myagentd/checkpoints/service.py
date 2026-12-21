@@ -11,7 +11,10 @@
   (`checkpoint_conflict` con `conflicting_files`). Le modifiche successive
   *tracciate* dai tool del run sono annullate senza `force` (è lo scopo del
   rewind); con `force` si sovrascrivono anche quelle esterne, riportate in
-  `overwritten_files`. Non cambia stato del run né conversazione.
+  `overwritten_files`. Non cambia stato del run né conversazione. Il rewind è
+  rifiutato (`invalid_state`) se il run non è più terminale o se esiste un altro
+  run attivo nello stesso progetto; ogni path viene rivalidato subito prima
+  della sostituzione (F-09, riduce la finestra TOCTOU senza eliminarla).
 - Retention: `workspace_checkpoints_keep_per_run` checkpoint per run (i più
   vecchi vengono rimossi) + GC dei blob non referenziati.
 - Log: solo id/conteggi/motivi; nessun percorso o contenuto.
@@ -564,6 +567,28 @@ class WorkspaceCheckpointService:
                 ],
                 extra={"conflicting_files": conflicting[:200]},
             )
+        # F-09: un rewind mentre un altro run dello stesso progetto è attivo
+        # produrrebbe corse su file e checkpoint. Verifica il più tardi possibile
+        # (non esiste un lock di progetto persistente; resta una finestra residua).
+        active_other = session.scalar(
+            select(Run.id)
+            .where(
+                Run.workspace_id == run.workspace_id,
+                Run.project_id == run.project_id,
+                Run.id != run.id,
+                Run.status.not_in(REWIND_ALLOWED_STATUSES),
+            )
+            .limit(1)
+        )
+        if active_other is not None:
+            raise AppError(
+                "invalid_state",
+                detail="Rewind non consentito mentre un altro run dello stesso progetto è attivo.",
+                action=(
+                    "Attendi la fine o annulla gli altri run del progetto, poi ripeti il rewind; "
+                    "nessun file è stato modificato."
+                ),
+            )
         restored: list[str] = []
         deleted: list[str] = []
         skipped: list[str] = []
@@ -600,6 +625,12 @@ class WorkspaceCheckpointService:
                     os.fsync(handle.fileno())
                 mode = entry.get("mode")
                 os.chmod(tmp, int(mode) & 0o777 if isinstance(mode, int) else 0o644)
+                # Rivalidazione immediata prima della sostituzione (symlink/escape).
+                if safe_restore_path(root, rel) != target:
+                    skipped.append(rel)
+                    with contextlib.suppress(OSError):
+                        tmp.unlink()
+                    continue
                 os.replace(tmp, target)
             except OSError:
                 skipped.append(rel)
@@ -613,6 +644,9 @@ class WorkspaceCheckpointService:
         for rel in sorted(set(current_sha) - set(target_files)):
             target = safe_restore_path(root, rel)
             if target is None or not target.is_file():
+                skipped.append(rel)
+                continue
+            if safe_restore_path(root, rel) != target:
                 skipped.append(rel)
                 continue
             try:

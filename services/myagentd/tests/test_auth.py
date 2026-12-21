@@ -983,7 +983,10 @@ def test_pairing_start_rate_limit(tmp_path: Path) -> None:
 
 
 def test_pairing_attempt_limit_and_auth_rate_limit(tmp_path: Path) -> None:
-    settings = make_settings(tmp_path, rate_limit_pairing_attempts=2, rate_limit_auth_per_minute=2)
+    # Il bucket auth del pairing è per sessione di pairing (non più condiviso per
+    # peer dietro proxy): con auth=3 il primo limite che scatta è quello dei
+    # tentativi falliti per pairing.
+    settings = make_settings(tmp_path, rate_limit_pairing_attempts=2, rate_limit_auth_per_minute=3)
     container = build_container(settings, configure_logs=False)
     try:
         admin = TestClient(create_admin_app(container), base_url=ADMIN_BASE_URL, client=LOOPBACK_PEER)
@@ -1005,19 +1008,23 @@ def test_pairing_attempt_limit_and_auth_rate_limit(tmp_path: Path) -> None:
                 "device": {"name": "x", "platform": "android", "app_version": "1"},
                 "client_nonce": "nonce-1234567890-att",
             }
-            # 1° tentativo: check pairing ok (non consuma), auth bucket 2° slot, fallisce → record
+            # 1° tentativo: check pairing ok (non consuma), auth bucket 1° slot, fallisce → record
             first = operator.post(
                 "/api/v1/auth/pairing/complete", json=body, headers={"Idempotency-Key": "att-1"}
             )
             assert first.status_code == 410
-            # 2° tentativo: pairing attempts arrivati a 2 → 429 pairing_rate_limited
-            # (il bucket auth è già esaurito; il pairing attempt viene controllato prima)
+            # 2° tentativo: auth bucket 2° slot, pairing attempts ancora 1 → fallisce → record
             second = operator.post(
                 "/api/v1/auth/pairing/complete", json=body, headers={"Idempotency-Key": "att-2"}
             )
-            assert second.status_code == 429
-            assert second.json()["code"] in ("pairing_rate_limited", "rate_limited")
-            assert "Retry-After" in second.headers
+            assert second.status_code == 410
+            # 3° tentativo: pairing attempts arrivati a 2 → 429 pairing_rate_limited
+            third = operator.post(
+                "/api/v1/auth/pairing/complete", json=body, headers={"Idempotency-Key": "att-3"}
+            )
+            assert third.status_code == 429
+            assert third.json()["code"] == "pairing_rate_limited"
+            assert "Retry-After" in third.headers
     finally:
         container.close()
 

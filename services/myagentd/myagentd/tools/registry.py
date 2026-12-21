@@ -19,9 +19,11 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import tempfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
+from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
 
@@ -114,6 +116,79 @@ def safe_path(root: Path, raw: Any, *, must_exist: bool = True) -> Path:
     return resolved
 
 
+# --------------------------------------------------------------------- denylist
+# File e directory sensibili dentro la root del progetto (F-02/F-04). La stessa
+# politica vale per lettura, scrittura, patch ed elenco: i segreti non entrano
+# nel contesto del modello e `.git`/`.ssh` non sono alterabili dai tool.
+SENSITIVE_FILE_PATTERNS = (
+    ".env",
+    ".env.*",
+    "*.pem",
+    "*.key",
+    "*.p12",
+    "*.pfx",
+    "*.kdbx",
+    "*.token",
+    "id_rsa*",
+    "id_ed25519*",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+    ".gitconfig",
+    ".git-credentials",
+    "credentials",
+    "credentials.json",
+    "credentials.yaml",
+    "credentials.yml",
+    "credentials.txt",
+)
+SENSITIVE_DIRECTORIES = frozenset({".git", ".ssh", ".aws", ".gnupg"})
+PROTECTED_INSTRUCTION_FILES = frozenset({"AGENTS.md", "CLAUDE.md"})
+# Unico template `.env` legittimo da leggere/modificare (non contiene segreti).
+SENSITIVE_FILE_EXCEPTIONS = frozenset({".env.example"})
+
+
+def _sensitive_file_name(name: str) -> bool:
+    if name in SENSITIVE_FILE_EXCEPTIONS:
+        return False
+    return any(fnmatch(name, pattern) for pattern in SENSITIVE_FILE_PATTERNS)
+
+
+def _entry_denied(name: str) -> bool:
+    """True se la voce (file o directory) va nascosta in `fs.list`."""
+
+    return name in SENSITIVE_DIRECTORIES or _sensitive_file_name(name)
+
+
+def _sensitive_reason(root: Path, resolved: Path, *, write: bool) -> str | None:
+    action = "scrittura" if write else "lettura"
+    try:
+        parts = resolved.relative_to(root.resolve()).parts
+    except ValueError:
+        return "percorso fuori dalla root del progetto"
+    for part in parts:
+        if part in SENSITIVE_DIRECTORIES:
+            return f"{action} non consentita in `{part}/`: file sensibili protetti"
+    if not parts:
+        return None
+    name = parts[-1]
+    if write and name in PROTECTED_INSTRUCTION_FILES:
+        # F-04: un agente non deve poter riscrivere il proprio system prompt.
+        return (
+            f"modifica manuale richiesta per `{name}`: i file di istruzioni del progetto "
+            "sono protetti in scrittura"
+        )
+    if _sensitive_file_name(name):
+        return f"{action} non consentita per il file sensibile `{name}`"
+    return None
+
+
+def _ensure_allowed(root: Path, resolved: Path, *, write: bool) -> None:
+    reason = _sensitive_reason(root, resolved, write=write)
+    if reason is not None:
+        raise ToolError(f"accesso negato: {reason}")
+
+
 def _rel(root: Path, path: Path) -> str:
     try:
         return str(path.relative_to(root.resolve()))
@@ -137,9 +212,15 @@ def _tool_fs_list(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
     target = safe_path(ctx.root, args.get("path", "."), must_exist=True)
     if not target.is_dir():
         raise ToolError("`fs.list` richiede una directory")
+    _ensure_allowed(ctx.root, target, write=False)
     limit = _int_arg(args, "max_entries", 200, maximum=1000)
     entries: list[dict[str, Any]] = []
-    children = sorted(target.iterdir(), key=lambda item: item.name)
+    # Le voci sensibili (`.env`, chiavi, `.git`, `.ssh`, ...) non compaiono
+    # nell'elenco: il modello non deve nemmeno scoprirne l'esistenza.
+    children = sorted(
+        (child for child in target.iterdir() if not _entry_denied(child.name)),
+        key=lambda item: item.name,
+    )
     truncated = len(children) > limit
     for child in children[:limit]:
         entry: dict[str, Any] = {"name": child.name, "type": "dir" if child.is_dir() else "file"}
@@ -162,6 +243,7 @@ def _tool_fs_read(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
     target = safe_path(ctx.root, args.get("path"), must_exist=True)
     if not target.is_file():
         raise ToolError("`fs.read` richiede un file")
+    _ensure_allowed(ctx.root, target, write=False)
     max_bytes = _int_arg(args, "max_bytes", ctx.max_output_bytes, maximum=ctx.max_output_bytes)
     raw = target.read_bytes()
     truncated = len(raw) > max_bytes
@@ -176,6 +258,7 @@ def _tool_fs_read(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
 
 def _tool_fs_write(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
     target = safe_path(ctx.root, args.get("path"), must_exist=False)
+    _ensure_allowed(ctx.root, target, write=True)
     content = args.get("content")
     if not isinstance(content, str):
         raise ToolError("`content` deve essere una stringa")
@@ -207,7 +290,13 @@ def _minimal_env(root: Path) -> dict[str, str]:
     return env
 
 
-def _run_argv(argv: list[str], ctx: ToolContext, *, timeout: int | None = None) -> tuple[int, str, str, bool]:
+def _run_argv(
+    argv: list[str],
+    ctx: ToolContext,
+    *,
+    timeout: int | None = None,
+    env: Mapping[str, str] | None = None,
+) -> tuple[int, str, str, bool]:
     """Esegue `argv` in root con env minimale; ritorna (rc, stdout, stderr, timeout_hit)."""
 
     effective_timeout = timeout if timeout is not None else ctx.shell_timeout_seconds
@@ -215,7 +304,7 @@ def _run_argv(argv: list[str], ctx: ToolContext, *, timeout: int | None = None) 
         completed = subprocess.run(
             argv,
             cwd=str(ctx.root),
-            env=_minimal_env(ctx.root),
+            env=dict(env) if env is not None else _minimal_env(ctx.root),
             capture_output=True,
             text=True,
             errors="replace",
@@ -237,6 +326,7 @@ def _tool_fs_patch(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
     target = safe_path(ctx.root, args.get("path"), must_exist=True)
     if not target.is_file():
         raise ToolError("`fs.patch` richiede un file esistente")
+    _ensure_allowed(ctx.root, target, write=True)
     old = args.get("old")
     new = args.get("new")
     replace_all = bool(args.get("replace_all", False))
@@ -311,8 +401,68 @@ def _tool_shell_exec(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
     )
 
 
+# --------------------------------------------------------------------- git
+# F-03: `git.status`/`git.diff` sono R0 e girano fuori sandbox. Un repo ostile
+# può scegliere helper da eseguire (`.git/config`, `.gitconfig` del progetto,
+# attributi, alias, pager, hook, fsmonitor). Difesa in profondità:
+# - ambiente creato da zero: nessun `GIT_EXTERNAL_DIFF`/`GIT_CONFIG_COUNT`
+#   ereditato, `HOME` a una directory temporanea vuota, config di sistema e
+#   globale disabilitate, nessun prompt/askpass, pager `cat`;
+# - override `-c` (prima del sottocomando) per le chiavi pericolose note;
+# - sottocomandi e opzioni sicure (`--no-ext-diff`, `--no-textconv`, ...).
+_GIT_SAFE_CONFIG = (
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "diff.external=",
+    "-c",
+    "core.pager=cat",
+    "-c",
+    "core.editor=true",
+    "-c",
+    "core.sshCommand=false",
+    "-c",
+    "protocol.allow=never",
+    "-c",
+    "credential.helper=",
+    "-c",
+    "gc.auto=0",
+    "-c",
+    "core.autocrlf=false",
+)
+
+
+def _git_env(home: Path) -> dict[str, str]:
+    """Ambiente minimale e ripulito per le invocazioni git automatizzate."""
+
+    return {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "LANG": "C.UTF-8",
+        "LC_ALL": "C.UTF-8",
+        "HOME": str(home),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_CONFIG_SYSTEM": "/dev/null",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_ASKPASS": "true",
+        "GIT_PAGER": "cat",
+        "PAGER": "cat",
+    }
+
+
+def _run_git(args: list[str], ctx: ToolContext) -> tuple[int, str, str, bool]:
+    """Esegue git con configurazione/ambiente blindati (opzioni globali prima del sottocomando)."""
+
+    with tempfile.TemporaryDirectory(prefix="myagentd-git-home-") as home:
+        argv = ["git", *_GIT_SAFE_CONFIG, *args]
+        return _run_argv(argv, ctx, env=_git_env(Path(home)))
+
+
 def _tool_git_status(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
-    rc, stdout, stderr, timed_out = _run_argv(["git", "status", "--porcelain=v1", "-b"], ctx)
+    _ = args
+    rc, stdout, stderr, timed_out = _run_git(["status", "--porcelain=v1", "--branch"], ctx)
     if timed_out:
         return ToolResult(ok=False, output="", error="timeout", metadata={"returncode": rc})
     if rc != 0:
@@ -326,13 +476,14 @@ def _tool_git_status(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
 
 
 def _tool_git_diff(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
-    argv = ["git", "diff"]
+    argv = ["diff", "--no-ext-diff", "--no-textconv", "--no-color"]
     if args.get("staged") is True:
         argv.append("--cached")
     if args.get("path") is not None:
         target = safe_path(ctx.root, args.get("path"), must_exist=False)
+        _ensure_allowed(ctx.root, target, write=False)
         argv.extend(["--", _rel(ctx.root, target)])
-    rc, stdout, stderr, timed_out = _run_argv(argv, ctx)
+    rc, stdout, stderr, timed_out = _run_git(argv, ctx)
     output, truncated = _truncate(stdout, ctx.max_output_bytes)
     if timed_out:
         return ToolResult(ok=False, output=output, error="timeout", metadata={"returncode": rc})

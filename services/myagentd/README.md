@@ -919,6 +919,35 @@ del run ed export non ancora; `team`/`workflow`/chat da messaggio non ancora;
 un run ripreso dopo crash/`interrupted` funziona via `/resume`; il worker
 marca i run `running` trovati all'avvio come `interrupted`.
 
+## Sicurezza di filesystem e root progetto (F-01..F-04, F-07, F-09)
+
+- **Root di progetto**: `POST /api/v1/projects` e l'avvio di un run rifiutano
+  `/`, le directory di primo livello di sistema (`/proc`, `/sys`, `/etc`,
+  `/usr`, `/var`, `/home`, `/tmp`, ...), la home dell'utente e i suoi antenati,
+  i file/inesistenti e i symlink verso quei luoghi. La root deve avere almeno
+  due componenti ed essere una directory. Con `MYAGENTD_PROJECTS_BASE` (default
+  nessuna) la root deve trovarsi strettamente dentro quella directory base;
+  base inesistente/non directory ⇒ fail-closed.
+- **Tool fs/git**: denylist per `.env*` (tranne `.env.example`), chiavi,
+  certificati, credenziali, `.git/`, `.ssh/`, `.aws/`, `.gnupg/`; `AGENTS.md`
+  e `CLAUDE.md` leggibili ma non scrivibili dall'agente. `git.status` e
+  `git.diff` usano un ambiente ripulito e config blindata (niente
+  `diff.external`, `core.fsmonitor`, hook, pager, alias o rete).
+- **Redazione**: i tool result e i messaggi/verifiche/approvazioni scritti dal
+  motore sono redatti prima di modello, API, eventi, audit e checkpoint
+  (limiti noti in `docs/03-security.md`).
+- **Cancel/pausa**: ricontrollo dello stato dopo ogni chiamata LLM e prima di
+  ogni tool; niente tool né `completed` dopo un cancel concorrente.
+- **Checkpoint**: escluse anche directory/chiavi/credenziali (`.ssh`, `.aws`,
+  `.gnupg`, `id_rsa*`, `id_ed25519*`, `.netrc`, `credentials*`, `*.p12`,
+  `*.pfx`, `*.kdbx`, `*.token`); rewind rifiutato se un altro run del progetto
+  è attivo.
+- **API**: limiti `MYAGENTD_MAX_BODY_BYTES` (default 1 MiB;
+  `413 payload_too_large`), `MYAGENTD_EVENT_MAX_CONNECTIONS_PER_DEVICE`
+  (default 4), `MYAGENTD_RATE_LIMIT_EVENT_TICKET_PER_MINUTE` (default 30);
+  scope token `read < write < approve` applicati alle route operatore; refresh
+  rate-limited per dispositivo e pairing per sessione.
+
 ## Workflow: definizioni e validazione (E-06 parte 1; motore non ancora)
 
 - **Stato**: solo definizioni YAML versionate + validazione. Nessuna esecuzione:

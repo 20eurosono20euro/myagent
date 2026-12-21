@@ -84,6 +84,10 @@ class Settings(BaseSettings):
     # (docs/api/contract.md §2). Esposto solo con auth; `false` risponde 404.
     openapi_enabled: bool = True
 
+    # Limite del corpo delle richieste HTTP (anti-DoS autenticato). Non riguarda
+    # le risposte in streaming SSE: il middleware conta solo il body in ingresso.
+    max_body_bytes: int = Field(default=1024 * 1024, ge=1024, le=64 * 1024 * 1024)
+
     # Logging
     log_level: LogLevel = "INFO"
     log_json: bool = True
@@ -112,6 +116,10 @@ class Settings(BaseSettings):
     event_stream_max_seconds: float = Field(default=900.0, ge=0.2, le=3600.0)
     event_stream_max_gap: int = Field(default=5000, ge=1, le=1_000_000)
     event_ticket_ttl_seconds: int = Field(default=60, ge=10, le=600)
+    # Connessioni SSE concorrenti per dispositivo (o per workspace se si usa un
+    # ticket EventSource) e rate limit sui ticket.
+    event_max_connections_per_device: int = Field(default=4, ge=1, le=64)
+    rate_limit_event_ticket_per_minute: int = Field(default=30, ge=1, le=1000)
 
     # Contratto OpenAPI versionato servito da GET /api/v1/openapi.json
     openapi_contract_path: Path | None = None
