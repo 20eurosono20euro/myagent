@@ -43,6 +43,9 @@ export function App() {
   const [approvalDecision, setApprovalDecision] = useState<ApprovalDecision>("pending");
   const nextToastId = useRef(0);
   const mainRef = useRef<HTMLElement>(null);
+  const overlayOpenerRef = useRef<HTMLElement | null>(null);
+  const overlayWasOpen = useRef(false);
+  const overlayOpen = paletteOpen || drawerOpen;
 
   const commands = useMemo<PaletteCommand[]>(
     () => [
@@ -71,13 +74,23 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (overlayWasOpen.current && !overlayOpen) {
+      const target = overlayOpenerRef.current;
+      overlayOpenerRef.current = null;
+      if (target?.isConnected) target.focus();
+      else mainRef.current?.focus();
+    }
+    overlayWasOpen.current = overlayOpen;
+  }, [overlayOpen]);
+
+  useEffect(() => {
     document.title =
       activeView === "settings"
         ? "mYagent · Impostazioni"
         : activeView === "conversations"
           ? "mYagent · Conversazione"
           : activeView === "providers"
-            ? "mYagent · Provider & chiavi"
+            ? "mYagent · Provider e chiavi"
             : "mYagent";
   }, [activeView]);
 
@@ -86,7 +99,7 @@ export function App() {
       if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
         if (drawerOpen) return;
         event.preventDefault();
-        setPaletteOpen(true);
+        openPalette();
         return;
       }
       if (event.key === "Escape") {
@@ -101,6 +114,25 @@ export function App() {
   function showToast(message: string) {
     nextToastId.current += 1;
     setToast({ id: nextToastId.current, message });
+  }
+
+  function rememberOpener() {
+    if (overlayOpenerRef.current) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body) {
+      overlayOpenerRef.current = active;
+    }
+  }
+
+  function openPalette() {
+    rememberOpener();
+    setPaletteOpen(true);
+  }
+
+  function openDrawer() {
+    rememberOpener();
+    setDrawerFeedback(null);
+    setDrawerOpen(true);
   }
 
   function navigate(view: ViewId) {
@@ -128,8 +160,7 @@ export function App() {
   function handlePaletteSelect(id: string) {
     setPaletteOpen(false);
     if (id === "new-task") {
-      setDrawerFeedback(null);
-      setDrawerOpen(true);
+      openDrawer();
       return;
     }
     const item = navItems.find((candidate) => candidate.id === id);
@@ -138,7 +169,7 @@ export function App() {
 
   function handleApprovalDecision(decision: Exclude<ApprovalDecision, "pending">) {
     setApprovalDecision(decision);
-    showToast("Decisione registrata solo nell’anteprima. Nessun comando eseguito.");
+    showToast("Decisione di esempio registrata. Nessun comando eseguito.");
   }
 
   function handleNewTaskSubmit(draft: NewTaskDraft) {
@@ -160,13 +191,19 @@ export function App() {
       }).format(new Date()),
     [],
   );
-  const overlayOpen = paletteOpen || drawerOpen;
   const dismissToast = useCallback(() => setToast(null), []);
 
   return (
     <>
       <div className="app-shell" inert={overlayOpen}>
-        <a className="skip-link" href="#main-content">
+        <a
+          className="skip-link"
+          href="#main-content"
+          onClick={(event) => {
+            event.preventDefault();
+            mainRef.current?.focus();
+          }}
+        >
           Vai al contenuto
         </a>
         <Sidebar activeId={activeView} onNavigate={handleNavigate} runtime={runtime} />
@@ -181,7 +218,7 @@ export function App() {
                     ? "Conversazione"
                     : "Provider & chiavi"
               }
-              onOpenPalette={() => setPaletteOpen(true)}
+              onOpenPalette={openPalette}
             />
           ) : null}
 
@@ -198,7 +235,7 @@ export function App() {
                     <button
                       type="button"
                       className="icon-button"
-                      onClick={() => setPaletteOpen(true)}
+                      onClick={openPalette}
                       aria-label="Cerca o esegui un comando"
                       title="Cerca (Ctrl K)"
                     >
@@ -207,10 +244,7 @@ export function App() {
                     <button
                       type="button"
                       className="button button--primary"
-                      onClick={() => {
-                        setDrawerFeedback(null);
-                        setDrawerOpen(true);
-                      }}
+                      onClick={openDrawer}
                     >
                       <Plus size={16} strokeWidth={2.1} aria-hidden="true" />
                       Nuova attività
@@ -224,7 +258,7 @@ export function App() {
                     decision={approvalDecision}
                     onDecision={handleApprovalDecision}
                   />
-                  <ActiveRuns runs={runs} onOpenRun={() => navigate("conversations")} />
+                  <ActiveRuns runs={runs} />
                 </div>
 
                 <p className="home-demo">

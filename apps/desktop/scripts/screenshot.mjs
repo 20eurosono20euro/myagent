@@ -105,7 +105,7 @@ try {
   }
   if (isConversation) {
     const conversationHeading = await page
-      .getByRole("heading", { name: "Collega Utilizzo al backend" })
+      .getByRole("heading", { name: "Collega Utilizzo al server" })
       .count();
     if (conversationHeading === 0) {
       errors.push("La schermata Conversazione non è visibile.");
@@ -113,7 +113,7 @@ try {
   }
   if (isProviders) {
     const providersHeading = await page
-      .getByRole("heading", { name: "Provider & chiavi" })
+      .getByRole("heading", { name: "Provider e chiavi" })
       .count();
     if (providersHeading === 0) {
       errors.push("La schermata Provider & chiavi non è visibile.");

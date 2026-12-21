@@ -24,6 +24,8 @@ analisi legale vincolante è stata prodotta.
 | [`ui-deadcode-audit.md`](ui-deadcode-audit.md) | Audit codice morto e CSS: 4 componenti orfani, 563 righe TS/TSX, 146 regole CSS morte, piano di pulizia e bundle. | 126 |
 | [`ui-a11y-audit.md`](ui-a11y-audit.md) | Audit accessibilità: contrasto calcolato, focus, tastiera, target, overflow, problemi P0. | 93 |
 | [`security-audit.md`](security-audit.md) | Audit sicurezza backend: 16 findings con prove (root progetto arbitraria, git config, redazione, cancel, checkpoint). | 497 |
+| [`ui-final-audit.md`](ui-final-audit.md) | Audit finale dopo il de-slop: numeri prima→dopo, problemi residui (copy, CSS, dettagli mobile), top 3 next step. | 86 |
+| [`ui-a11y-postfix.md`](ui-a11y-postfix.md) | Verifica accessibilità dopo le fix: finding risolti/parziali/regressioni e priorità residue. | 52 |
 
 ## 1. Sintesi per decisioni
 

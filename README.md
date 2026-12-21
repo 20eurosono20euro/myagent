@@ -20,15 +20,20 @@ piano sono sequenziali, Plan Review non include ancora l'esplorazione read-only,
 il rewind non annulla shell/rete/DB, i subagenti v1 sono sincroni/read-only e lo
 streaming copre chat e agent da conversazione senza auto-prompt; OpenAI Chat,
 Anthropic e fake usano streaming vero, Gemini/OpenAI Responses il fallback.
-Guscio Tauri, app Android, packaging e collegamento reale delle schermate non
-sono ancora implementati.
-Dashboard, Impostazioni > Usage e Conversazione sono un'anteprima React reale
-con **dati dimostrativi dichiarati**.
+Sono stati aggiunti definizioni workflow YAML validate (CRUD; motore non ancora),
+hardening di sicurezza (root di progetto, tool fs/git, redazione, cancel, limiti
+API), CI backend su Python 3.12/3.13 e uno scheletro Android di onboarding
+compilato e testato, senza rete. Guscio Tauri, collegamento reale delle
+schermate e packaging non sono ancora implementati.
+Home, Conversazioni, Provider e chiavi e Impostazioni > Utilizzo sono
+un'anteprima React reale con **dati di esempio dichiarati**, ripulita dallo "AI
+slop" (testi più chiari, meno controlli, niente vicoli ciechi).
 
 ![Anteprima della dashboard mYagent](docs/screenshots/01-dashboard-preview.png)
 
-*Dashboard desktop, tema scuro caldo con titoli serif e accento lilla spento, 1600×900. I dati sono di esempio: nessun
-agente o provider è realmente connesso in questa build.*
+*Home desktop, tema scuro caldo con titoli serif e accento lilla spento, 1600×900. I dati sono di esempio: nessun
+agente o provider è realmente connesso in questa build. Altre schermate:
+[Conversazioni](docs/screenshots/03-conversation-preview.png), [Provider e chiavi](docs/screenshots/04-providers-preview.png), [Impostazioni > Utilizzo](docs/screenshots/02-settings-usage-preview.png).*
 
 ## Perché mYagent
 
@@ -63,7 +68,8 @@ Non un altro chatbot. Un ambiente che combina, sotto policy e budget:
 - **Team di agenti governati**: coordinatore, task DAG, mailbox, contesti
   separati, budget e ownership dei file.
 - **Workflow durevoli**: YAML versionato e testabile, con checkpoint, retry,
-  approvazioni e scheduler; editor visuale solo quando il motore è stabile.
+  approvazioni e scheduler; editor visuale solo quando il motore è stabile. Oggi
+  sono implementati CRUD e validazione statica (DAG v1), senza esecuzione.
 - **Estensibilità aperta**: MCP dual-era, Agent Skills, `AGENTS.md`, import di
   skill/plugin Claude con report di compatibilità, manifest nativo con permessi
   default-deny.
@@ -175,11 +181,12 @@ repository; l'analisi e le raccomandazioni di riuso sono in
 |---|---|
 | Ricerca, requisiti, architettura, sicurezza, API, roadmap, ADR | Documenti prodotti e revisionabili |
 | Logo provvisorio, design token, componenti React | Implementati |
-| Dashboard, Usage e Conversazione compilate con screenshot reali | Implementati (demo) |
-| Test frontend, typecheck, build | Eseguiti (13 test Vitest nella UI) |
-| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, pool multi-chiave, tool/policy/approvazioni, sandbox R2, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, verifier con evidenze reali, `http.fetch`; 253 test |
-| Tauri, Android, packaging, release installabile | **Non implementati** |
-| CI/CD multi-piattaforma, firme, SBOM | Struttura iniziale; da completare |
+| Home, Conversazioni, Provider e chiavi, Impostazioni > Utilizzo compilate con screenshot reali | Implementate (anteprima con dati di esempio) |
+| Test frontend, typecheck, build | Eseguiti (16 test Vitest; audit Playwright 320–1600 senza overflow) |
+| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, pool multi-chiave, tool/policy/approvazioni, sandbox R2, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, verifier con evidenze reali, `http.fetch`, workflow CRUD/validazione, hardening sicurezza; 312 test |
+| App Android | Scheletro onboarding Kotlin/Compose compilato (36 test JVM, APK debug), **senza rete né pairing reale**; screenshot/emulatore non verificati |
+| Tauri, packaging, release installabile | **Non implementati** |
+| CI/CD multi-piattaforma, firme, SBOM | CI con job backend (3.12/3.13), frontend e docs; firme/SBOM da completare |
 | Collegamento UI ↔ backend reale | **Non ancora**: le schermate usano fixture demo |
 
 ## Licenza

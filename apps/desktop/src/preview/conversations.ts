@@ -113,7 +113,7 @@ export const conversations: [
 ] = [
   {
     id: "usage-client",
-    title: "Collega Utilizzo al backend",
+    title: "Collega Utilizzo al server",
     statusLabel: "In esecuzione",
     tone: "active",
     modelId: "claude-sonnet-5-5",

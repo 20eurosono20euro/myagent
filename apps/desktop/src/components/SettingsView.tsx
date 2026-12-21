@@ -9,7 +9,7 @@ export function SettingsView() {
       <header className="page-head">
         <div className="page-head__copy">
           <h1>Impostazioni</h1>
-          <p>Preferenze e consumi del workspace.</p>
+          <p>Preferenze e consumi.</p>
         </div>
       </header>
 

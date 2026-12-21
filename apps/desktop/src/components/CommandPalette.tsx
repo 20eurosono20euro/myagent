@@ -86,6 +86,7 @@ export function CommandPalette({ open, commands, onClose, onSelect }: CommandPal
       className="overlay overlay--palette"
       role="presentation"
       onMouseDown={(event) => {
+        event.preventDefault();
         if (event.target === event.currentTarget) onClose();
       }}
     >
@@ -108,7 +109,7 @@ export function CommandPalette({ open, commands, onClose, onSelect }: CommandPal
             placeholder="Cerca una schermata o un comando…"
             aria-label="Cerca schermate e comandi"
             role="combobox"
-            aria-expanded="true"
+            aria-expanded={filtered.length > 0}
             aria-controls="palette-listbox"
             aria-autocomplete="list"
             aria-activedescendant={activeOptionId}
@@ -125,7 +126,9 @@ export function CommandPalette({ open, commands, onClose, onSelect }: CommandPal
           aria-label="Comandi disponibili"
         >
           {filtered.length === 0 ? (
-            <p className="palette__empty">Nessun risultato.</p>
+            <p className="palette__empty" role="status">
+              Nessun risultato.
+            </p>
           ) : (
             filtered.map((command, index) => {
               const Icon = command.icon;

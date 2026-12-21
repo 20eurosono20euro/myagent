@@ -36,7 +36,7 @@ anteprima UI). Il runtime non è implementato.
 | `research/*` | completo | Ricerca con fonti al 2026-12-20 |
 | `design/android.md` | specifica | UX mobile e schermate |
 | `screenshots/*` | evidenza | Screenshot reali dell'anteprima |
-| `../apps/desktop/` | implementato (demo) | Dashboard, Usage e Conversazione React |
+| `../apps/desktop/` | implementato (demo) | Home, Conversazioni, Provider e chiavi e Impostazioni > Utilizzo (React) |
 | `../services/myagentd/` | in corso | Backend locale e harness core, testato |
 | `../docs/03-security.md` | — | Modello tecnico (non è la security policy) |
 

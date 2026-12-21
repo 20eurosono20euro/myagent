@@ -14,6 +14,6 @@ export interface NavItem {
 export const navItems: NavItem[] = [
   { id: "dashboard", label: "Home", icon: House },
   { id: "conversations", label: "Conversazioni", icon: MessagesSquare },
-  { id: "providers", label: "Provider & chiavi", icon: KeyRound },
+  { id: "providers", label: "Provider e chiavi", icon: KeyRound },
   { id: "settings", label: "Impostazioni", icon: Settings2 },
 ];

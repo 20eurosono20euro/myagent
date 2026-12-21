@@ -3,7 +3,7 @@ import { cleanup } from "@testing-library/react";
 
 beforeEach(() => {
   window.history.replaceState(null, "", "/");
-  document.title = "mYagent · Centro di orchestrazione";
+  document.title = "mYagent";
 });
 
 afterEach(() => {

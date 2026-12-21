@@ -13,7 +13,8 @@ describe("mYagent desktop preview", () => {
     expect(screen.getByRole("heading", { name: "Bentornato." })).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "Percorso" })).toBeNull();
     expect(screen.getAllByText(/dati di esempio/i).length).toBeGreaterThan(0);
-    expect(screen.getByRole("status", { name: /Stato del runtime/i })).toBeTruthy();
+    const runtimeStatus = screen.getByText("Anteprima locale");
+    expect(runtimeStatus.closest('[role="status"]')).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Da approvare" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "In corso" })).toBeTruthy();
   });
@@ -29,7 +30,7 @@ describe("mYagent desktop preview", () => {
     expect(options.join(" ")).toMatch(/Nuova attività/);
     expect(options.join(" ")).toMatch(/Home/);
     expect(options.join(" ")).toMatch(/Conversazioni/);
-    expect(options.join(" ")).toMatch(/Provider & chiavi/);
+    expect(options.join(" ")).toMatch(/Provider e chiavi/);
     expect(options.join(" ")).toMatch(/Impostazioni/);
     expect(screen.queryByRole("option", { name: /Agenti & team/ })).toBeNull();
     expect(screen.queryByText(/Pianificato/)).toBeNull();
@@ -45,7 +46,7 @@ describe("mYagent desktop preview", () => {
     fireEvent.click(screen.getByRole("button", { name: "Approva" }));
 
     expect(
-      screen.getByText("Decisione demo registrata · nessun comando eseguito."),
+      screen.getByText("Decisione di esempio registrata · nessun comando eseguito."),
     ).toBeTruthy();
   });
 
@@ -147,7 +148,7 @@ describe("mYagent desktop preview", () => {
     fireEvent.click(screen.getByRole("button", { name: "Conversazioni" }));
 
     expect(
-      screen.getByRole("heading", { name: "Collega Utilizzo al backend" }),
+      screen.getByRole("heading", { name: "Collega Utilizzo al server" }),
     ).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Dettagli" })).toBeNull();
     expect(screen.queryByText(/Loop annidati/)).toBeNull();
@@ -220,14 +221,14 @@ describe("mYagent desktop preview", () => {
   it("opens the read-only Provider & chiavi preview from the sidebar", () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Provider & chiavi" }));
+    fireEvent.click(screen.getByRole("button", { name: "Provider e chiavi" }));
 
-    expect(screen.getByRole("heading", { name: "Provider & chiavi" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Provider e chiavi" })).toBeTruthy();
     expect(window.location.hash).toBe("#/providers");
     expect(
-      screen.getByRole("button", { name: "Provider & chiavi" }).getAttribute("aria-current"),
+      screen.getByRole("button", { name: "Provider e chiavi" }).getAttribute("aria-current"),
     ).toBe("page");
-    expect(document.title).toBe("mYagent · Provider & chiavi");
+    expect(document.title).toBe("mYagent · Provider e chiavi");
     expect(screen.getAllByText(/dati di esempio/i).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("article")).toHaveLength(3);
     expect(screen.getAllByRole("heading", { name: "Chiavi · 2" })).toHaveLength(2);
@@ -236,14 +237,14 @@ describe("mYagent desktop preview", () => {
 
     // The command palette exposes the screen as available.
     fireEvent.click(screen.getByRole("button", { name: "Cerca o esegui un comando" }));
-    const option = screen.getByRole("option", { name: /Provider & chiavi/ });
+    const option = screen.getByRole("option", { name: /Provider e chiavi/ });
     expect(option.textContent).toContain("Apri");
   });
 
   it("keeps providers read-only with no fake controls", () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Provider & chiavi" }));
+    fireEvent.click(screen.getByRole("button", { name: "Provider e chiavi" }));
 
     expect(screen.queryByRole("button", { name: /Aggiungi chiave/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Test connessione/ })).toBeNull();

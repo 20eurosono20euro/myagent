@@ -1126,3 +1126,142 @@ textarea {
     transform: none;
   }
 }
+
+/* Navigazione mobile: la sidebar diventa una barra orizzontale ----------- */
+
+@media (max-width: 760px) {
+  .app-shell {
+    display: block;
+  }
+
+  .sidebar {
+    position: static;
+    display: flex;
+    flex-direction: row;
+    gap: 8px;
+    align-items: center;
+    height: auto;
+    padding: 8px 12px;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--border-subtle);
+    background: var(--bg);
+  }
+
+  .sidebar__brand {
+    flex: 0 0 auto;
+    padding: 0 4px 0 0;
+  }
+
+  .sidebar__mark {
+    width: 26px;
+    height: 26px;
+  }
+
+  .sidebar__name {
+    display: none;
+  }
+
+  .sidebar__nav {
+    flex: 1 1 auto;
+    flex-direction: row;
+    gap: 2px;
+    align-items: center;
+    min-width: 0;
+    margin: 0;
+    overflow-x: auto;
+  }
+
+  .nav-item {
+    flex: 0 0 auto;
+    justify-content: flex-start;
+    width: auto;
+    height: 34px;
+    gap: 6px;
+    padding: 0 9px;
+  }
+
+  .nav-item__label {
+    font-size: 12px;
+  }
+
+  .sidebar__spacer,
+  .runtime-line {
+    display: none;
+  }
+
+  .workspace {
+    padding-top: 18px;
+  }
+
+  .conversation-page {
+    height: calc(100vh - 150px);
+  }
+}
+
+/* Accessibilità: seconda passata ------------------------------------------- */
+
+.skip-link {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--surface-raised);
+}
+
+.button--ghost {
+  border-color: var(--control-border);
+}
+
+.conv-composer__box {
+  border-color: var(--control-border);
+}
+
+.autonomy-segment.is-selected {
+  background: rgba(201, 183, 213, 0.14);
+  box-shadow: inset 0 0 0 1px var(--violet-400);
+}
+
+.option-row.is-disabled {
+  opacity: 1;
+}
+
+.option-row.is-disabled .option-row__label {
+  color: var(--muted);
+}
+
+.option-row.is-disabled .option-row__description {
+  color: var(--faint);
+}
+
+.option-row select:disabled {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.switch {
+  width: 40px;
+  height: 24px;
+}
+
+.switch__thumb {
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+}
+
+.switch[aria-checked="true"] .switch__thumb {
+  transform: translateX(16px);
+}
+
+.palette__search input {
+  min-height: 28px;
+}
+
+.palette__hint {
+  color: var(--muted);
+}
+
+.conv-advanced__summary {
+  min-height: 28px;
+  padding: 4px 0;
+}

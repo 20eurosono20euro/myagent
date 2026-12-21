@@ -38,11 +38,7 @@ export function Sidebar({ activeId, runtime, onNavigate }: SidebarProps) {
 
       <div className="sidebar__spacer" />
 
-      <div
-        className="runtime-line"
-        role="status"
-        aria-label="Stato del runtime (dati di anteprima)"
-      >
+      <div className="runtime-line" role="status" aria-live="polite">
         <span className="status-dot runtime-line__dot" aria-hidden="true" />
         <span>{runtime.status}</span>
         <span className="runtime-line__version">v{brand.versionLabel}</span>

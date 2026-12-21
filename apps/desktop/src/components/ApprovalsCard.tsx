@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import type { ApprovalPreview } from "../preview/dashboard";
 
 export type ApprovalDecision = "pending" | "approved" | "rejected";
@@ -9,11 +10,18 @@ interface ApprovalsCardProps {
 }
 
 export function ApprovalsCard({ approval, decision, onDecision }: ApprovalsCardProps) {
+  const resultRef = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    if (decision !== "pending") {
+      resultRef.current?.focus();
+    }
+  }, [decision]);
+
   return (
     <section className="panel approvals-panel" aria-labelledby="approvals-title">
       <header className="panel__head">
         <h2 id="approvals-title">Da approvare</h2>
-        <span className="panel__meta approvals-panel__meta">Dati di esempio</span>
       </header>
 
       {decision === "pending" ? (
@@ -47,10 +55,12 @@ export function ApprovalsCard({ approval, decision, onDecision }: ApprovalsCardP
         </div>
       ) : (
         <p
+          ref={resultRef}
+          tabIndex={-1}
           className={`approval-result approval-result--${decision}`}
           role="status"
         >
-          Decisione demo registrata · nessun comando eseguito.
+          Decisione di esempio registrata · nessun comando eseguito.
         </p>
       )}
     </section>

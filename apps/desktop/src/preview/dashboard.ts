@@ -28,8 +28,8 @@ export const runs: RunPreview[] = [
     id: "android-client",
     title: "Integrazione client Android",
     context: "Funzionalità · 2 agenti · progetto mYagent app",
-    status: "In pausa",
-    tone: "waiting",
+    status: "In esecuzione",
+    tone: "active",
   },
   {
     id: "license-audit",

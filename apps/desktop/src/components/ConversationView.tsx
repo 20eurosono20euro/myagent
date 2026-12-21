@@ -13,7 +13,6 @@ import {
   X,
 } from "lucide-react";
 import {
-  conversationModels,
   conversations,
   formatConversationCost,
   formatConversationTokens,
@@ -120,16 +119,34 @@ function ToolCallRow({ call }: { call: ToolCallPreview }) {
   );
 }
 
+function useCompactLayout(): boolean {
+  const query = "(max-width: 1100px)";
+  const [compact, setCompact] = useState(
+    () => typeof window.matchMedia === "function" && window.matchMedia(query).matches,
+  );
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia(query);
+    const onChange = () => setCompact(media.matches);
+    media.addEventListener?.("change", onChange);
+    return () => media.removeEventListener?.("change", onChange);
+  }, []);
+
+  return compact;
+}
+
 export function ConversationView({ onNotice }: ConversationViewProps) {
+  const compact = useCompactLayout();
   const [selectedId, setSelectedId] = useState(conversations[0].id);
   const conversation = conversations.find((item) => item.id === selectedId) ?? conversations[0];
-  const [modelId, setModelId] = useState(conversations[0].modelId);
   const [input, setInput] = useState("");
   const [paused, setPaused] = useState(conversations[0].tone === "waiting");
   const [composerNotice, setComposerNotice] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const detailsButtonRef = useRef<HTMLButtonElement>(null);
+  const closeDetailsRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!detailsOpen) return;
@@ -141,6 +158,31 @@ export function ConversationView({ onNotice }: ConversationViewProps) {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [detailsOpen]);
+
+  useEffect(() => {
+    if (detailsOpen && compact) {
+      window.requestAnimationFrame(() => closeDetailsRef.current?.focus());
+    }
+  }, [detailsOpen, compact]);
+
+  function handleDetailsKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (!compact || event.key !== "Tab") return;
+    const focusable = [
+      ...event.currentTarget.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])',
+      ),
+    ].filter((element) => element.offsetParent !== null);
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    if (!first || !last) return;
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
 
   const isWaitingThread = conversation.tone === "waiting";
   const canPause = conversation.tone === "active" || isWaitingThread;
@@ -174,7 +216,6 @@ export function ConversationView({ onNotice }: ConversationViewProps) {
   function selectConversation(id: string) {
     const next = conversations.find((item) => item.id === id) ?? conversations[0];
     setSelectedId(next.id);
-    setModelId(next.modelId);
     setInput("");
     setPaused(next.tone === "waiting");
     setComposerNotice(null);
@@ -239,18 +280,6 @@ export function ConversationView({ onNotice }: ConversationViewProps) {
             <ChevronDown size={14} strokeWidth={1.8} aria-hidden="true" />
           </label>
 
-          <label className="conv-select conv-select--model">
-            <span className="sr-only">Modello</span>
-            <select value={modelId} onChange={(event) => setModelId(event.target.value)}>
-              {conversationModels.map((model) => (
-                <option key={model.id} value={model.id}>
-                  {model.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={14} strokeWidth={1.8} aria-hidden="true" />
-          </label>
-
           <button
             ref={detailsButtonRef}
             type="button"
@@ -272,7 +301,11 @@ export function ConversationView({ onNotice }: ConversationViewProps) {
           <div className="conv-details-backdrop" aria-hidden="true" onClick={closeDetails} />
         ) : null}
 
-        <section className="panel conv-thread" aria-label={`Conversazione: ${conversation.title}`}>
+        <section
+          className="panel conv-thread"
+          aria-label={`Conversazione: ${conversation.title}`}
+          inert={detailsOpen && compact ? true : undefined}
+        >
           <div className="conv-thread__scroll">
             {conversation.messages.map((message) => {
               if (message.role === "user") {
@@ -365,10 +398,14 @@ export function ConversationView({ onNotice }: ConversationViewProps) {
             id="conv-details"
             className="panel conv-inspector"
             aria-labelledby="conv-details-title"
+            role={compact ? "dialog" : undefined}
+            aria-modal={compact ? true : undefined}
+            onKeyDown={handleDetailsKeyDown}
           >
             <header className="conv-inspector__head">
               <h2 id="conv-details-title">Dettagli</h2>
               <button
+                ref={closeDetailsRef}
                 type="button"
                 className="conv-icon-button"
                 aria-label="Chiudi"

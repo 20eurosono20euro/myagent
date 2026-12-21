@@ -47,7 +47,7 @@ export function ProviderView(_props: ProviderViewProps) {
     <div className="providers-view">
       <header className="page-head providers-head">
         <div className="page-head__copy">
-          <h1>Provider &amp; chiavi</h1>
+          <h1>Provider e chiavi</h1>
           <p>
             Ogni provider raccoglie le proprie chiavi, con lo stato e la spesa di
             ognuna. Una chiave resta dentro il provider a cui appartiene.

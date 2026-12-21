@@ -138,6 +138,7 @@ export function NewTaskDrawer({
       className="overlay overlay--drawer"
       role="presentation"
       onMouseDown={(event) => {
+        event.preventDefault();
         if (event.target === event.currentTarget) onClose();
       }}
     >
@@ -277,7 +278,7 @@ export function NewTaskDrawer({
           </details>
 
           <p className="drawer__note" role="note" id="new-task-preview-note">
-            Anteprima: l’invio non è collegato al runtime.
+            Anteprima: l’invio non è collegato al server.
           </p>
 
           {feedback ? (

@@ -196,7 +196,7 @@ export function UsageSection() {
           {currentRange?.label} · {snapshot.periodLabel}
         </span>
         <span className="usage-context__note">
-          Dati di esempio · nessun backend collegato.
+          Dati di esempio · nessun server collegato.
         </span>
       </div>
 
