@@ -47,6 +47,9 @@ const loopPhaseLabels: Record<LoopPhase, string> = {
   done: "completato",
 };
 
+const detailsFocusableSelector =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
 function loopVerificationLabel(status: LoopVerification, phase: LoopPhase): string {
   if (status === "verified") return "Superato dal modello";
   if (status === "failed") return "Non superato";
@@ -147,11 +150,14 @@ export function ConversationView({ onNotice }: ConversationViewProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const detailsButtonRef = useRef<HTMLButtonElement>(null);
   const closeDetailsRef = useRef<HTMLButtonElement>(null);
+  const inspectorRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (!detailsOpen) return;
     function handleKeyDown(event: globalThis.KeyboardEvent) {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      // Se sopra i dettagli c'è la palette o il drawer, Esc chiude prima quelli.
+      if (document.querySelector(".palette, .drawer")) return;
       setDetailsOpen(false);
       window.requestAnimationFrame(() => detailsButtonRef.current?.focus());
     }
@@ -165,24 +171,42 @@ export function ConversationView({ onNotice }: ConversationViewProps) {
     }
   }, [detailsOpen, compact]);
 
-  function handleDetailsKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (!compact || event.key !== "Tab") return;
-    const focusable = [
-      ...event.currentTarget.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])',
-      ),
-    ].filter((element) => element.offsetParent !== null);
-    const first = focusable[0];
-    const last = focusable.at(-1);
-    if (!first || !last) return;
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
+  useEffect(() => {
+    if (!detailsOpen || !compact) return;
+    // Trap a livello di finestra: copre anche il caso in cui un click su un'area
+    // non focalizzabile del pannello sposti il focus fuori dal dialog.
+    function handleTab(event: globalThis.KeyboardEvent) {
+      if (event.key !== "Tab") return;
+      const panel = inspectorRef.current;
+      if (!panel) return;
+      const focusable = [
+        ...panel.querySelectorAll<HTMLElement>(detailsFocusableSelector),
+      ].filter((element) => element.getClientRects().length > 0);
+      const first = focusable[0];
+      const last = focusable.at(-1);
+      if (!first || !last) return;
+      const activeElement = document.activeElement;
+      if (!(activeElement instanceof HTMLElement) || !panel.contains(activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
+      if (activeElement === panel) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
+      if (event.shiftKey && activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     }
-  }
+    window.addEventListener("keydown", handleTab, true);
+    return () => window.removeEventListener("keydown", handleTab, true);
+  }, [detailsOpen, compact]);
 
   const isWaitingThread = conversation.tone === "waiting";
   const canPause = conversation.tone === "active" || isWaitingThread;
@@ -379,9 +403,15 @@ export function ConversationView({ onNotice }: ConversationViewProps) {
                   type="submit"
                   className="button button--primary button--sm"
                   disabled={!input.trim()}
+                  aria-describedby={input.trim() ? undefined : "conv-send-hint"}
                 >
                   Invia
                 </button>
+                {!input.trim() ? (
+                  <span id="conv-send-hint" className="sr-only">
+                    Scrivi prima un messaggio
+                  </span>
+                ) : null}
               </div>
             </div>
 
@@ -395,12 +425,13 @@ export function ConversationView({ onNotice }: ConversationViewProps) {
 
         {detailsOpen ? (
           <aside
+            ref={inspectorRef}
             id="conv-details"
             className="panel conv-inspector"
             aria-labelledby="conv-details-title"
             role={compact ? "dialog" : undefined}
             aria-modal={compact ? true : undefined}
-            onKeyDown={handleDetailsKeyDown}
+            tabIndex={compact ? -1 : undefined}
           >
             <header className="conv-inspector__head">
               <h2 id="conv-details-title">Dettagli</h2>

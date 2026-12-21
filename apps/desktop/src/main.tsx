@@ -9,6 +9,7 @@ import "./styles/settings.css";
 import "./styles/conversation.css";
 import "./styles/calm.css";
 import "./styles/providers.css";
+import "./styles/a11y.css";
 import { App } from "./App";
 
 const root = document.getElementById("root");

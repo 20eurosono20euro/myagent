@@ -44,7 +44,6 @@ export interface ConversationPreview {
   title: string;
   statusLabel: string;
   tone: ConversationTone;
-  modelId: string;
   agent: string;
   messages: ConversationMessage[];
   plan: PlanStep[];
@@ -76,15 +75,6 @@ export interface ConversationModel {
   name: string;
 }
 
-export const conversationModels: [
-  ConversationModel,
-  ...ConversationModel[],
-] = [
-  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
-  { id: "gpt-6-2-sol", name: "GPT-6.2 Sol" },
-  { id: "deepseek-v4-1-flash", name: "DeepSeek V4.1 Flash" },
-  { id: "qwen3-32b", name: "Qwen3 32B" },
-];
 
 const sharedPlan: PlanStep[] = [
   {
@@ -116,7 +106,6 @@ export const conversations: [
     title: "Collega Utilizzo al server",
     statusLabel: "In esecuzione",
     tone: "active",
-    modelId: "claude-sonnet-5-5",
     agent: "Developer",
     loop: {
       round: 1,
@@ -186,7 +175,6 @@ export const conversations: [
     title: "Audit licenze dipendenze",
     statusLabel: "Completata",
     tone: "done",
-    modelId: "gpt-6-2-sol",
     agent: "Researcher",
     loop: {
       round: 1,
@@ -272,7 +260,6 @@ export const conversations: [
     title: "Riorganizza le chiavi dei provider",
     statusLabel: "In pausa",
     tone: "waiting",
-    modelId: "deepseek-v4-1-flash",
     agent: "Developer",
     loop: {
       round: 1,

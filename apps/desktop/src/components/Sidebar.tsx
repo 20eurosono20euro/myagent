@@ -8,6 +8,19 @@ interface SidebarProps {
   onNavigate: (item: NavItem) => void;
 }
 
+/**
+ * Destinazioni reali delle voci di navigazione. Le voci sono link `<a href>`
+ * così restano raggiungibili da tastiera, apribili in una nuova scheda e
+ * visibili come link dalla tecnologia assistiva; il click "normale" resta
+ * gestito in-app da `onNavigate`.
+ */
+const navHrefs: Record<string, string> = {
+  dashboard: "#/",
+  conversations: "#/conversations/usage-client",
+  providers: "#/providers",
+  settings: "#/settings/usage",
+};
+
 export function Sidebar({ activeId, runtime, onNavigate }: SidebarProps) {
   return (
     <aside className="sidebar" aria-label="Navigazione principale">
@@ -21,17 +34,30 @@ export function Sidebar({ activeId, runtime, onNavigate }: SidebarProps) {
           const Icon = item.icon;
           const active = item.id === activeId;
           return (
-            <button
+            <a
               key={item.id}
-              type="button"
+              href={navHrefs[item.id] ?? "#/"}
               className={`nav-item${active ? " is-active" : ""}`}
               aria-label={item.label}
               aria-current={active ? "page" : undefined}
-              onClick={() => onNavigate(item)}
+              onClick={(event) => {
+                if (
+                  event.defaultPrevented ||
+                  event.button !== 0 ||
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.shiftKey ||
+                  event.altKey
+                ) {
+                  return;
+                }
+                event.preventDefault();
+                onNavigate(item);
+              }}
             >
               <Icon size={17} strokeWidth={1.7} aria-hidden="true" />
               <span className="nav-item__label">{item.label}</span>
-            </button>
+            </a>
           );
         })}
       </nav>

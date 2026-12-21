@@ -296,10 +296,19 @@ export function NewTaskDrawer({
               className="button button--primary"
               disabled={!goal.trim()}
               title={goal.trim() ? undefined : "Scrivi prima un obiettivo"}
-              aria-describedby="new-task-preview-note"
+              aria-describedby={
+                goal.trim()
+                  ? "new-task-preview-note"
+                  : "new-task-preview-note new-task-submit-hint"
+              }
             >
               Avvia attività
             </button>
+            {!goal.trim() ? (
+              <span id="new-task-submit-hint" className="sr-only">
+                Scrivi prima un obiettivo
+              </span>
+            ) : null}
           </div>
         </form>
       </aside>

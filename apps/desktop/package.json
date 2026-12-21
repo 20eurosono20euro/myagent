@@ -9,6 +9,7 @@
     "preview": "vite preview --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "audit:css": "node scripts/audit-css.mjs",
     "screenshot": "node scripts/screenshot.mjs",
     "screenshot:usage": "node scripts/screenshot.mjs --screen usage",
     "screenshot:conversation": "node scripts/screenshot.mjs --screen conversation",

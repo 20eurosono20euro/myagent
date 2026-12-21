@@ -12,7 +12,7 @@ Provider e chiavi e Impostazioni > Utilizzo:
   [`src/preview/providers.ts`](src/preview/providers.ts).
 - Test di rendering e interazione in [`src/test`](src/test).
 
-Stato al 21 dicembre 2026 (commit `8f8d391`): nessuna schermata è collegata al
+Stato al 21 dicembre 2026 (commit `491b65e`): nessuna schermata è collegata al
 backend e nessuna azione finge un risultato reale; ciò che non è collegato lo
 dichiara inline, in una nota o con un toast. Il de-slop ha tolto voci
 pianificate, menu slash, azioni Provider e badge demo sparsi (v. «Cosa NON c'è
@@ -28,6 +28,7 @@ pnpm build
 pnpm preview      # http://127.0.0.1:4173
 pnpm typecheck
 pnpm test
+pnpm audit:css    # guardia: classi/regole CSS non usate
 ```
 
 Screenshot (con la preview attiva):
@@ -56,12 +57,29 @@ mostrare tutte le card senza scroll. Lo script avvisa se il documento supera
 larghezza o altezza del viewport (la preview può essere servita anche da URL
 `MYAGENT_PREVIEW_URL`).
 
+### Guardia CSS
+
+`pnpm audit:css` esegue [`scripts/audit-css.mjs`](scripts/audit-css.mjs) (solo
+Node builtin, nessuna dipendenza) e fallisce se nei fogli di `src/styles/` ci
+sono regole con soli selettori di classe non referenziati nei `.ts`/`.tsx` di
+`src/`, classi non usate o `@keyframes` mai richiamati. Le classi dinamiche BEM
+(`run-row--${tone}`, `provider-dot--${tone}`, …) sono riconosciute dal prefisso
+`--`/`__`; `is-active`, `is-selected` e gli altri stati sono letti dalle
+stringhe nei template literal. `--verbose` elenca anche i prefissi dinamici e i
+selettori parzialmente morti; `--json` dà l'output strutturato.
+
+È una guardia conservativa: non valuta i selettori di attributo (es.
+`[class$="..."]`) né le classi costruite a runtime fuori dai template; se in
+futuro servono, vanno aggiunte a `KNOWN_DYNAMIC_CLASSES` nello script. Una
+classe citata solo dentro `:not(...)` risulta non usata. Stato attuale: 600
+regole, 241 classi, 0 regole morte, 0 classi non usate, 0 keyframes orfani.
+
 ## Schermate e rotte
 
 | Schermata | Rotta hash | Stato | Contenuto reale |
 |---|---|---|---|
 | Home | `#/` | Anteprima (fixture) | Inbox: `Da approvare` + `In corso`, righe non cliccabili, nota `Dati di esempio`; niente topbar |
-| Conversazioni | `#/conversations/usage-client` | Anteprima (fixture) | Thread a due zone con `Dettagli` su richiesta; select Conversazione/Modello; composer; Pausa/Riprendi |
+| Conversazioni | `#/conversations/usage-client` | Anteprima (fixture) | Thread a due zone con `Dettagli` su richiesta; select Conversazione; composer; Pausa/Riprendi |
 | Provider e chiavi | `#/providers` | Anteprima (fixture) | 3 card provider in sola lettura, 5 chiavi annidate mascherate; nessun pulsante né switch |
 | Impostazioni > Utilizzo | `#/settings/usage` | Anteprima (fixture) | Riepilogo unico, grafico monocolore, tabella a 13px, filtro 7/30/90 giorni |
 
@@ -84,10 +102,10 @@ Dettagli di routing:
 testato, ma non c'è ancora un client API collegato. La modalità anteprima è
 dichiarata in pochi punti mirati, non con badge sparsi:
 
-- Home: meta `Dati di esempio` nella card `Da approvare` e nota a fondo pagina
+- Home: nota a fondo pagina
   `Dati di esempio · anteprima locale, nessun server collegato.`; la riga di
   stato della sidebar mostra `Anteprima locale` e la versione `v0.1.0-preview`.
-- Drawer `Nuova attività`: nota `Anteprima: l'invio non è collegato al runtime.`
+- Drawer `Nuova attività`: nota `Anteprima: l'invio non è collegato al server.`
 - Conversazioni: notice inline dopo l'invio `Non inviato: l'invio non è ancora
   collegato.`; toast su Pausa/Riprendi che dichiara che nessun processo è stato
   fermato o riavviato.
@@ -98,11 +116,12 @@ dichiarata in pochi punti mirati, non con badge sparsi:
 
 ### Come funzionano oggi le azioni locali
 
-- **Navigazione**: sidebar (4 voci), trigger `Cerca` nella topbar (fuori dalla
-  Home) e icona di ricerca nella Home aprono la palette; i comandi della palette
-  navigano o aprono il drawer. Dopo la navigazione il focus va su `main`; lo
-  skip link `Vai al contenuto` porta il focus su `main` (fuori dalla Home,
-  però, l'hash `#main-content` viene interpretato come Home: difetto noto).
+- **Navigazione**: sidebar con 4 link reali (`<a href="#/...">`, apribili anche
+  in nuova scheda con Ctrl/Meta/Shift/Alt), trigger `Cerca` nella topbar (fuori
+  dalla Home) e icona di ricerca nella Home aprono la palette; i comandi della
+  palette navigano o aprono il drawer. Dopo la navigazione il focus va su
+  `main`; lo skip link `Vai al contenuto` porta il focus su `main` senza
+  cambiare vista.
 - **Command palette**: 5 comandi reali — `Nuova attività` (Componi) e le 4 voci
   di navigazione (Apri). Filtro su label/hint, frecce, Invio, `Esc`; nessuna
   voce `Pianificato`. Mentre il drawer è aperto, `Ctrl/Cmd+K` è ignorato.
@@ -118,8 +137,8 @@ dichiarata in pochi punti mirati, non con badge sparsi:
   (più ` Pianificazione automatica attiva.` se lo switch è on) e un toast con
   l'inizio dell'obiettivo. Nessuna attività è inviata al runtime.
 - **Conversazione**: il select `Conversazione` cambia fixture e azzera bozza,
-  modello, pausa e notice; il select `Modello` cambia solo il valore mostrato;
-  `Invia` (o Invio) mostra il notice inline e **non** svuota il campo;
+  pausa e notice; non c'è più un selettore Modello inerte; `Invia` (o Invio)
+  mostra il notice inline e **non** svuota il campo;
   `Pausa`/`Riprendi` invertono lo stato locale e mostrano il toast; `Dettagli`
   apre/chiude il pannello locale con Budget, Piano, Contesto, Permessi e
   `Avanzate`. Nessun messaggio arriva al runtime. Non c'è menu slash.
@@ -162,28 +181,37 @@ Non aggiungere in questa fase pulsanti che fingano un risultato del backend.
 |---|---|---|
 | [`src/preview/dashboard.ts`](src/preview/dashboard.ts) | `runs` (3 attività: `security-review`, `android-client`, `license-audit`), `runtime.status` (`Anteprima locale`), `approval` (agente, azione, comando, rischio) | Home, sidebar |
 | [`src/preview/usage.ts`](src/preview/usage.ts) | 5 modelli, 3 periodi (`7d`/`30d`/`90d`, default `30d`), bucket giornalieri o da 3 giorni, `endDate` fissa al 20 dicembre 2026, note `Ogni barra = …` | Impostazioni > Utilizzo |
-| [`src/preview/conversations.ts`](src/preview/conversations.ts) | 3 conversazioni (`usage-client` attiva, `license-audit` completata, `provider-pool` in pausa), 4 modelli, piano, tool call, budget, contesto, permessi, loop | Conversazioni |
+| [`src/preview/conversations.ts`](src/preview/conversations.ts) | 3 conversazioni (`usage-client` attiva, `license-audit` completata, `provider-pool` in pausa), piano, tool call, budget, contesto, permessi, loop | Conversazioni |
 | [`src/preview/providers.ts`](src/preview/providers.ts) | 3 provider (Anthropic, OpenAI, Ollama locale) e 5 chiavi (2+2+1) con stato, mascheratura, priorità/peso, spesa, ultimo uso, quota; strategie `priorità`/`peso`/`a rotazione`; stati chiave `Operativa`/`In pausa`/`In quarantena` | Provider e chiavi |
 
 Tutte le fixture sono deterministiche e non effettuano chiamate di rete.
 
 ## Test e verifiche
 
-- **16 test Vitest** in [`src/test/App.test.tsx`](src/test/App.test.tsx):
+- **22 test Vitest** in [`src/test/App.test.tsx`](src/test/App.test.tsx):
   Home senza topbar con dati dichiarati, palette con 5 comandi e nessun
   `Pianificato`, approvazione locale, drawer (validazione, submit locale,
   opzioni avanzate, autopiano che disabilita Passaggi/Revisione, palette che non
   si impila), Impostazioni > Utilizzo raggiungibile solo da Impostazioni (nessun
   pulsante Provider/Generale), cambio range, Conversazione con Dettagli su
   richiesta, cambio thread, invio non collegato, nessun menu slash,
-  Pausa/Riprendi, Provider e chiavi in sola lettura e palette che lo espone.
-- `pnpm test` → 16/16 verdi; `pnpm typecheck` senza errori (21 dicembre 2026).
+  Pausa/Riprendi, Provider e chiavi in sola lettura, palette che lo espone,
+  navigazione come link, stato vuoto di `ActiveRuns`, descrizioni dei pulsanti
+  disabilitati.
+- `pnpm test` → 22/22 verdi; `pnpm typecheck` senza errori; `pnpm audit:css`
+  pulito (21 dicembre 2026).
 - Controlli Playwright sul preview: 0 overflow orizzontale sulle 4 rotte da 320
   a 1600px, 0 gradienti e 0 maiuscoletto nei computed style, testi sotto i 12px
   solo versione sidebar (11px), contatore drawer (11px) e `Esc` palette (11px);
   skip link e focus su `main` dopo la navigazione; 3 card e 5 chiavi Provider,
   0 pulsanti/switch; 5 opzioni in palette. Non sono una suite CI versionata e
   non c'è visual regression; nessun audit axe o screen reader reale.
+- `pnpm audit:css` verifica che non restino classi, regole o keyframes CSS
+  orfani (vedi «Guardia CSS»).
+- Il cleanup CSS del 21 dicembre 2026 ha rimosso 191 regole morte (~1.154
+  righe; sorgente CSS 5.632 → 4.268 righe, build CSS 78,8 → 60,6 KB) con 0
+  differenze di computed style su 24 stati × 3 larghezze; restano regole legacy
+  di `app.css` sovrascritte da `calm.css`, da consolidare in una fase successiva.
 - Gli screenshot in [`docs/screenshots/`](../../docs/screenshots) sono PNG
   dell'app in esecuzione e vanno rigenerati con i comandi sopra dopo modifiche
   visive.

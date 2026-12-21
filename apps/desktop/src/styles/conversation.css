@@ -128,10 +128,6 @@
   width: 190px;
 }
 
-.conv-select--model select {
-  width: 150px;
-}
-
 .conv-select select:hover {
   border-color: var(--border-strong);
 }

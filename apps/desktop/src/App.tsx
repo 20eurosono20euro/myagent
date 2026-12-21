@@ -136,6 +136,9 @@ export function App() {
   }
 
   function navigate(view: ViewId) {
+    // La navigazione porta il focus su <main>: evita che il ripristino
+    // dell'opener dell'overlay lo riporti indietro.
+    overlayOpenerRef.current = null;
     const nextHash =
       view === "settings"
         ? "#/settings/usage"

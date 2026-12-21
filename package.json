@@ -9,11 +9,12 @@
     "build": "pnpm --filter @myagent/desktop build",
     "preview": "pnpm --filter @myagent/desktop preview",
     "typecheck": "pnpm --filter @myagent/desktop typecheck",
+    "audit:css": "pnpm --filter @myagent/desktop audit:css",
     "test": "pnpm --filter @myagent/desktop test",
     "screenshot": "pnpm --filter @myagent/desktop screenshot",
     "screenshot:usage": "pnpm --filter @myagent/desktop screenshot:usage",
     "screenshot:conversation": "pnpm --filter @myagent/desktop screenshot:conversation",
     "screenshot:providers": "pnpm --filter @myagent/desktop screenshot:providers",
-    "verify": "pnpm typecheck && pnpm test && pnpm build"
+    "verify": "pnpm typecheck && pnpm test && pnpm audit:css && pnpm build"
   }
 }

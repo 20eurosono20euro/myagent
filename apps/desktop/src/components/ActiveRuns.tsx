@@ -13,39 +13,45 @@ export function ActiveRuns({ runs, onOpenRun }: ActiveRunsProps) {
         <span className="panel__meta runs-panel__meta">{runs.length} attività</span>
       </header>
 
-      <ul className="run-list">
-        {runs.map((run) => {
-          const row = (
-            <>
-              <span className="run-row__main">
-                <span className="run-row__title">{run.title}</span>
-                <span className="run-row__context">{run.context}</span>
-              </span>
-              <span className="run-row__status">{run.status}</span>
-            </>
-          );
+      {runs.length === 0 ? (
+        <p className="runs-empty" role="status">
+          Nessuna attività in corso.
+        </p>
+      ) : (
+        <ul className="run-list">
+          {runs.map((run) => {
+            const row = (
+              <>
+                <span className="run-row__main">
+                  <span className="run-row__title">{run.title}</span>
+                  <span className="run-row__context">{run.context}</span>
+                </span>
+                <span className="run-row__status">{run.status}</span>
+              </>
+            );
 
-          if (!onOpenRun) {
+            if (!onOpenRun) {
+              return (
+                <li key={run.id} className={`run-row run-row--${run.tone}`}>
+                  {row}
+                </li>
+              );
+            }
+
             return (
-              <li key={run.id} className={`run-row run-row--${run.tone}`}>
-                {row}
+              <li key={run.id} className="run-list__item">
+                <button
+                  type="button"
+                  className={`run-row run-row--${run.tone}`}
+                  onClick={() => onOpenRun(run.id)}
+                >
+                  {row}
+                </button>
               </li>
             );
-          }
-
-          return (
-            <li key={run.id} className="run-list__item">
-              <button
-                type="button"
-                className={`run-row run-row--${run.tone}`}
-                onClick={() => onOpenRun(run.id)}
-              >
-                {row}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+          })}
+        </ul>
+      )}
     </section>
   );
 }

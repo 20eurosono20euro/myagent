@@ -108,6 +108,9 @@ jobs:
       - name: Test
         run: pnpm test
 
+      - name: CSS guard (unused classes/rules)
+        run: pnpm audit:css
+
       - name: Build
         run: pnpm build
 

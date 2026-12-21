@@ -180,8 +180,8 @@ Ombre: `--shadow-panel: none`, `--shadow-violet: none`;
 - **Main**: `<main id="main-content" tabIndex={-1}>`; dopo una navigazione da
   sidebar o palette il focus viene spostato su `main` nel frame successivo. Il
   primo elemento del DOM è lo skip link `Vai al contenuto` (`#main-content`).
-  *Difetto noto:* fuori dalla Home il cambio di hash a `#main-content` fa
-  scattare `hashchange` e `viewFromHash` riporta alla Home (§9).
+  Lo skip link preventDefault e focalizza `main` senza cambiare hash/vista; le
+  voci della sidebar sono `<a href="#/...">` reali (link con `aria-current`).
 - **Rotte hash**: `#/` Home; `#/conversations/...` Conversazioni;
   `#/providers` Provider e chiavi; `#/settings/usage` Impostazioni > Utilizzo.
   Qualsiasi altro hash apre la Home.
@@ -197,7 +197,7 @@ Ombre: `--shadow-panel: none`, `--shadow-violet: none`;
 | `Sidebar` + `runtime-line` | 4 voci reali con `aria-current="page"`; stato runtime demo in basso (`role="status"`) |
 | `Topbar` | Breadcrumb pagina corrente + trigger `Cerca` (`Ctrl K`); solo fuori dalla Home |
 | `CommandPalette` | **5 comandi reali**: `Nuova attività` (Componi) + le 4 voci di navigazione (Apri). Nessuna voce `Pianificato`. Combobox + listbox, filtri su label/hint, frecce con wrap, Invio, Esc, Tab riporta all'input, focus ripristinato alla chiusura; vuoto `Nessun risultato.` |
-| `NewTaskDrawer` | Dialog laterale (`role="dialog"`, `aria-modal`), focus trap, focus iniziale su `Obiettivo`. Controlli: `Obiettivo` (textarea, max 4000, contatore), `Livello di autonomia` segmented `Manuale / Assistita / Autonoma` (radio, default Assistita, una sola descrizione), `Opzioni avanzate` (`<details>` **chiuso** con `Pianificazione automatica` switch, `Passaggi massimi` select 1/2/3, `Revisione del piano` switch), una sola nota `Anteprima: l'invio non è collegato al runtime.`, `Annulla` / `Avvia attività` (disabilitato senza testo, `title` «Scrivi prima un obiettivo»). Con Pianificazione automatica off, Passaggi e Revisione si disabilitano e Revisione torna off. L'invio resta locale: feedback inline + toast, drawer aperto |
+| `NewTaskDrawer` | Dialog laterale (`role="dialog"`, `aria-modal`), focus trap, focus iniziale su `Obiettivo`. Controlli: `Obiettivo` (textarea, max 4000, contatore), `Livello di autonomia` segmented `Manuale / Assistita / Autonoma` (radio, default Assistita, una sola descrizione), `Opzioni avanzate` (`<details>` **chiuso** con `Pianificazione automatica` switch, `Passaggi massimi` select 1/2/3, `Revisione del piano` switch), una sola nota `Anteprima: l'invio non è collegato al server.`, `Annulla` / `Avvia attività` (disabilitato senza testo, `title` «Scrivi prima un obiettivo»). Con Pianificazione automatica off, Passaggi e Revisione si disabilitano e Revisione torna off. L'invio resta locale: feedback inline + toast, drawer aperto |
 | `ApprovalsCard` | `Da approvare` (senza meta); agente, azione, comando esatto in mono, rischio, `Rifiuta` / `Approva`; dopo la decisione il contenuto diventa `Decisione di esempio registrata · nessun comando eseguito.` e parte un toast. Decisione solo in memoria |
 | `ActiveRuns` | `In corso` con 3 righe non interattive: titolo, contesto, stato a destra (`In esecuzione`, `In esecuzione`, `In coda`); nessun click finto. Nessuna barra, tempo o costo |
 | `ConversationView` | Thread a una colonna (fino a 1100px); `Dettagli` apre/chiude un secondo pannello da 320px (sotto 1100px drawer con backdrop). Select `Conversazione` (3 fixture) e `Modello` (4 modelli), composer, `Pausa`/`Riprendi`, tool card `<details>`. Dettagli in §7.5 |
@@ -340,7 +340,7 @@ palette.
   esecuzione; `Integrazione client Android` — In pausa; `Audit licenze
   dipendenze` — In coda), ognuna con titolo, contesto e stato. Sono pulsanti:
   aprono Conversazioni (il click naviga a `#/conversations/usage-client`).
-- **Onestà**: la card `Da approvare` ha il meta `Dati di esempio`; a fondo
+- **Onestà**: la Home ha una nota `Dati di esempio` a fondo pagina; a fondo
   pagina c'è la nota unica `Dati di esempio · anteprima locale, nessun server
   collegato.` Non ci sono badge `demo` sparsi.
 - **Topbar**: assente in Home (test dedicato).
@@ -549,9 +549,14 @@ palette.
   screenshot sono PNG dell'app reale, non mockup. Lo script
   [`apps/desktop/scripts/screenshot.mjs`](../apps/desktop/scripts/screenshot.mjs)
   controlla errori di console e overflow e salva i quattro PNG.
+- **Pulizia CSS (21 dicembre 2026)**: rimosse 191 regole morte (~1.154 righe,
+  classi non referenziate 140→0, 0 keyframe orfani) con 0 differenze di computed
+  style su 24 stati × 3 larghezze; sorgente 5.632→4.268 righe, CSS build
+  78,8→60,6 KB. Guardia `pnpm audit:css` in CI. Restano regole legacy di
+  `app.css` sovrascritte da `calm.css` (consolidamento futuro).
 - **Verifiche del 21 dicembre 2026 sul commit `8f8d391`** (preview
   `http://127.0.0.1:4173`):
-  - `pnpm test`: **16 test Vitest** in
+  - `pnpm test`: **22 test Vitest** in
     [`apps/desktop/src/test/App.test.tsx`](../apps/desktop/src/test/App.test.tsx),
     tutti verdi; `pnpm typecheck` senza errori.
   - Playwright/Chromium: **0 overflow orizzontale** sulle 4 rotte a 320, 375,

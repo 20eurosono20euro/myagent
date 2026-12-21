@@ -1,0 +1,18 @@
+/* ==========================================================================
+   Accessibilità — aggiunte leggere dopo providers.css.
+   Solo ciò che serve ai componenti TSX e non è già coperto dagli altri fogli.
+   ========================================================================== */
+
+/* Le voci di navigazione sono link reali: niente sottolineatura da <a>. */
+.sidebar__nav a.nav-item {
+  text-decoration: none;
+}
+
+/* Stato vuoto sobrio di "In corso" (home). */
+.runs-empty {
+  margin: 0;
+  padding: 17px 0 4px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}

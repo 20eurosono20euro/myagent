@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "../App";
+import { ActiveRuns } from "../components/ActiveRuns";
 
 describe("mYagent desktop preview", () => {
   beforeEach(() => {
@@ -17,6 +18,76 @@ describe("mYagent desktop preview", () => {
     expect(runtimeStatus.closest('[role="status"]')).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Da approvare" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "In corso" })).toBeTruthy();
+  });
+
+  it("exposes the sidebar as real links with current-page state", () => {
+    render(<App />);
+
+    const home = screen.getByRole("link", { name: "Home" });
+    const conversations = screen.getByRole("link", { name: "Conversazioni" });
+    const providers = screen.getByRole("link", { name: "Provider e chiavi" });
+    const settings = screen.getByRole("link", { name: "Impostazioni" });
+
+    expect(home.getAttribute("href")).toBe("#/");
+    expect(conversations.getAttribute("href")).toBe("#/conversations/usage-client");
+    expect(providers.getAttribute("href")).toBe("#/providers");
+    expect(settings.getAttribute("href")).toBe("#/settings/usage");
+    expect(home.getAttribute("aria-current")).toBe("page");
+
+    fireEvent.click(conversations);
+    expect(window.location.hash).toBe("#/conversations/usage-client");
+    expect(conversations.getAttribute("aria-current")).toBe("page");
+    expect(home.getAttribute("aria-current")).toBeNull();
+  });
+
+  it("moves focus to the main region after navigating from the sidebar", async () => {
+    render(<App />);
+
+    const settings = screen.getByRole("link", { name: "Impostazioni" });
+    settings.focus();
+    fireEvent.click(settings);
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole("main"));
+    });
+  });
+
+  it("explains why the primary actions are disabled", () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("link", { name: "Conversazioni" }));
+    const send = screen.getByRole("button", { name: "Invia" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    expect(send.getAttribute("aria-describedby")).toBe("conv-send-hint");
+    expect(document.getElementById("conv-send-hint")?.textContent?.trim()).toBe(
+      "Scrivi prima un messaggio",
+    );
+    fireEvent.change(screen.getByLabelText("Scrivi un messaggio"), {
+      target: { value: "Ciao" },
+    });
+    expect(send.disabled).toBe(false);
+    expect(send.getAttribute("aria-describedby")).toBeNull();
+
+    fireEvent.click(screen.getByRole("link", { name: "Home" }));
+    fireEvent.click(screen.getByRole("button", { name: "Nuova attività" }));
+    const launch = screen.getByRole("button", { name: "Avvia attività" }) as HTMLButtonElement;
+    expect(launch.disabled).toBe(true);
+    expect(launch.getAttribute("aria-describedby")).toContain("new-task-submit-hint");
+    expect(document.getElementById("new-task-submit-hint")?.textContent?.trim()).toBe(
+      "Scrivi prima un obiettivo",
+    );
+    fireEvent.change(screen.getByLabelText("Obiettivo"), {
+      target: { value: "Analizza il repository" },
+    });
+    expect(launch.disabled).toBe(false);
+    expect(launch.getAttribute("aria-describedby")).not.toContain("new-task-submit-hint");
+  });
+
+  it("shows a sober empty state when no run is in progress", () => {
+    render(<ActiveRuns runs={[]} />);
+
+    expect(screen.getByRole("status").textContent).toBe("Nessuna attività in corso.");
+    expect(screen.queryByRole("list")).toBeNull();
   });
 
   it("offers only real sections in the command palette", () => {
@@ -37,6 +108,20 @@ describe("mYagent desktop preview", () => {
 
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Menu dei comandi" })).toBeNull();
+  });
+
+  it("announces an empty command palette instead of an expanded list", () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Cerca o esegui un comando" }));
+    const input = screen.getByRole("combobox", { name: "Cerca schermate e comandi" });
+    const dialog = screen.getByRole("dialog", { name: "Menu dei comandi" });
+    expect(input.getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.change(input, { target: { value: "zzzz" } });
+    expect(within(dialog).getByRole("status").textContent).toContain("Nessun risultato.");
+    expect(input.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryAllByRole("option")).toHaveLength(0);
   });
 
   it("keeps approval actions local to the preview and says so", () => {
@@ -111,11 +196,26 @@ describe("mYagent desktop preview", () => {
     expect(screen.getByRole("dialog", { name: "Nuova attività" })).toBeTruthy();
   });
 
+  it("restores focus to the opener after palette → drawer → Esc", () => {
+    render(<App />);
+
+    const search = screen.getByRole("button", { name: "Cerca o esegui un comando" });
+    search.focus();
+    fireEvent.click(search);
+    fireEvent.click(screen.getByRole("option", { name: /Nuova attività/ }));
+
+    expect(screen.getByRole("dialog", { name: "Nuova attività" })).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(screen.queryByRole("dialog", { name: "Nuova attività" })).toBeNull();
+    expect(document.activeElement).toBe(search);
+  });
+
   it("reaches the Usage section only through Settings", () => {
     render(<App />);
 
     expect(screen.queryByRole("heading", { name: "Utilizzo e costi" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Impostazioni" }));
+    fireEvent.click(screen.getByRole("link", { name: "Impostazioni" }));
 
     expect(screen.getByRole("heading", { name: "Impostazioni" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Utilizzo e costi" })).toBeTruthy();
@@ -130,7 +230,7 @@ describe("mYagent desktop preview", () => {
   it("changes the Usage range and its displayed period", () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Impostazioni" }));
+    fireEvent.click(screen.getByRole("link", { name: "Impostazioni" }));
     fireEvent.click(screen.getByRole("button", { name: "Ultimi 7 giorni" }));
 
     expect(
@@ -145,7 +245,7 @@ describe("mYagent desktop preview", () => {
   it("opens the conversation with details only on demand", () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Conversazioni" }));
+    fireEvent.click(screen.getByRole("link", { name: "Conversazioni" }));
 
     expect(
       screen.getByRole("heading", { name: "Collega Utilizzo al server" }),
@@ -173,7 +273,7 @@ describe("mYagent desktop preview", () => {
   it("switches conversation from the toolbar select", () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Conversazioni" }));
+    fireEvent.click(screen.getByRole("link", { name: "Conversazioni" }));
     fireEvent.change(screen.getByLabelText("Conversazione"), {
       target: { value: "license-audit" },
     });
@@ -186,7 +286,7 @@ describe("mYagent desktop preview", () => {
   it("does not send messages and says so inline", () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Conversazioni" }));
+    fireEvent.click(screen.getByRole("link", { name: "Conversazioni" }));
     const composer = screen.getByLabelText("Scrivi un messaggio");
     fireEvent.change(composer, { target: { value: "Ciao" } });
     fireEvent.click(screen.getByRole("button", { name: "Invia" }));
@@ -198,7 +298,7 @@ describe("mYagent desktop preview", () => {
   it("does not offer fake slash commands", () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Conversazioni" }));
+    fireEvent.click(screen.getByRole("link", { name: "Conversazioni" }));
     const composer = screen.getByLabelText("Scrivi un messaggio");
     fireEvent.change(composer, { target: { value: "/" } });
 
@@ -209,7 +309,7 @@ describe("mYagent desktop preview", () => {
   it("pauses and resumes the preview run without pretending to stop a process", () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Conversazioni" }));
+    fireEvent.click(screen.getByRole("link", { name: "Conversazioni" }));
     expect(screen.getByText("mYagent sta scrivendo…")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Pausa" }));
 
@@ -221,12 +321,12 @@ describe("mYagent desktop preview", () => {
   it("opens the read-only Provider & chiavi preview from the sidebar", () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Provider e chiavi" }));
+    fireEvent.click(screen.getByRole("link", { name: "Provider e chiavi" }));
 
     expect(screen.getByRole("heading", { name: "Provider e chiavi" })).toBeTruthy();
     expect(window.location.hash).toBe("#/providers");
     expect(
-      screen.getByRole("button", { name: "Provider e chiavi" }).getAttribute("aria-current"),
+      screen.getByRole("link", { name: "Provider e chiavi" }).getAttribute("aria-current"),
     ).toBe("page");
     expect(document.title).toBe("mYagent · Provider e chiavi");
     expect(screen.getAllByText(/dati di esempio/i).length).toBeGreaterThan(0);
@@ -244,7 +344,7 @@ describe("mYagent desktop preview", () => {
   it("keeps providers read-only with no fake controls", () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Provider e chiavi" }));
+    fireEvent.click(screen.getByRole("link", { name: "Provider e chiavi" }));
 
     expect(screen.queryByRole("button", { name: /Aggiungi chiave/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Test connessione/ })).toBeNull();
