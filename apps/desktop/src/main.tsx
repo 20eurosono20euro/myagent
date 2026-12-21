@@ -8,6 +8,7 @@ import "./styles/app.css";
 import "./styles/settings.css";
 import "./styles/conversation.css";
 import "./styles/calm.css";
+import "./styles/providers.css";
 import { App } from "./App";
 
 const root = document.getElementById("root");

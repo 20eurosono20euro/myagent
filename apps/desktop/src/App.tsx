@@ -8,6 +8,7 @@ import type { PaletteCommand } from "./components/CommandPalette";
 import { ConversationView } from "./components/ConversationView";
 import { NewTaskDrawer } from "./components/NewTaskDrawer";
 import type { AutonomyLevel, NewTaskDraft } from "./components/NewTaskDrawer";
+import { ProviderView } from "./components/ProviderView";
 import { SettingsView } from "./components/SettingsView";
 import { Sidebar } from "./components/Sidebar";
 import { Toast } from "./components/Toast";
@@ -20,10 +21,11 @@ import {
   runtime,
 } from "./preview/dashboard";
 
-type ViewId = "dashboard" | "conversations" | "settings";
+type ViewId = "dashboard" | "conversations" | "providers" | "settings";
 
 function viewFromHash(): ViewId {
   if (window.location.hash.startsWith("#/conversations")) return "conversations";
+  if (window.location.hash.startsWith("#/providers")) return "providers";
   return window.location.hash.startsWith("#/settings") ? "settings" : "dashboard";
 }
 
@@ -77,7 +79,9 @@ export function App() {
         ? "mYagent · Impostazioni"
         : activeView === "conversations"
           ? "mYagent · Conversazione"
-        : "mYagent · Panoramica";
+          : activeView === "providers"
+            ? "mYagent · Provider & chiavi"
+            : "mYagent · Panoramica";
   }, [activeView]);
 
   useEffect(() => {
@@ -108,7 +112,9 @@ export function App() {
         ? "#/settings/usage"
         : view === "conversations"
           ? "#/conversations/usage-client"
-          : "#/";
+          : view === "providers"
+            ? "#/providers"
+            : "#/";
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash;
     }
@@ -128,8 +134,12 @@ export function App() {
       navigate("conversations");
       return;
     }
+    if (item.id === "providers") {
+      navigate("providers");
+      return;
+    }
     showToast(
-      `“${item.label}” è pianificata per una fase successiva. In questa anteprima sono disponibili Panoramica, Conversazioni e Impostazioni > Usage.`,
+      `“${item.label}” è pianificata per una fase successiva. In questa anteprima sono disponibili Panoramica, Conversazioni, Provider & chiavi e Impostazioni > Usage.`,
     );
   }
 
@@ -198,7 +208,9 @@ export function App() {
                 ? "Impostazioni"
                 : activeView === "conversations"
                   ? "Conversazione"
-                  : "Panoramica"
+                  : activeView === "providers"
+                    ? "Provider & chiavi"
+                    : "Panoramica"
             }
             onOpenPalette={() => setPaletteOpen(true)}
             onNewTask={() => {
@@ -242,8 +254,13 @@ export function App() {
                   Dati demo · questa è un’anteprima locale, nessun server è collegato.
                 </p>
               </>
+            ) : activeView === "providers" ? (
+              <ProviderView onNotice={showToast} />
             ) : activeView === "settings" ? (
-              <SettingsView onPlanned={handleSettingsPlanned} />
+              <SettingsView
+                onPlanned={handleSettingsPlanned}
+                onOpenProviders={() => navigate("providers")}
+              />
             ) : (
               <ConversationView onNotice={showToast} />
             )}

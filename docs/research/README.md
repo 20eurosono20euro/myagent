@@ -19,6 +19,9 @@ analisi legale vincolante è stata prodotta.
 | [`ui-copy-audit.md`](ui-copy-audit.md) | Audit della copy italiana: glossario, guida di voce, 46 stringhe prima→dopo, stringhe da eliminare. | 159 |
 | [`team-design.md`](team-design.md) | Progetto del team multi-agente M-01: modello dati, orchestrazione, mailbox, budget, sicurezza, piano a fette. | 120 |
 | [`api-conformance.md`](api-conformance.md) | Confronto OpenAPI vs implementazione: 78 operazioni presenti, 80 mancanti, drift di status/header/idempotenza/schema, blocchi UI, prossimi passi. | 477 |
+| [`ui-slop-audit.md`](ui-slop-audit.md) | Audit visivo anti-AI-slop: numeri misurati su 4 schermate, proposte P0–P2, home e conversazione target. | 152 |
+| [`ui-interaction-audit.md`](ui-interaction-audit.md) | Audit interazioni e onestà: 62 controlli, falsi affordance, focus, stato perso, rumore demo, 5 azioni da sistemare. | 126 |
+| [`ui-deadcode-audit.md`](ui-deadcode-audit.md) | Audit codice morto e CSS: 4 componenti orfani, 563 righe TS/TSX, 146 regole CSS morte, piano di pulizia e bundle. | 126 |
 
 ## 1. Sintesi per decisioni
 

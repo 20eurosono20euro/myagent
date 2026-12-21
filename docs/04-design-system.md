@@ -1,7 +1,8 @@
 # Design system e direzione visiva (provvisoria)
 
-> **Stato:** identità provvisoria e prima schermata implementata come anteprima
-> React compilata. Lo screenshot di riferimento è
+> **Stato:** identità provvisoria e quattro schermate implementate come anteprima
+> React compilata: Panoramica, Conversazioni, Provider & chiavi e Impostazioni >
+> Usage. Lo screenshot di riferimento della Panoramica è
 > [`docs/screenshots/01-dashboard-preview.png`](screenshots/01-dashboard-preview.png)
 > (1600×900, dati dimostrativi). Le altre schermate sono specificate qui e
 > verranno realizzate una alla volta, con screenshot di ogni iterazione.
@@ -128,15 +129,17 @@ Sorgente: [`apps/desktop/src/styles/tokens.css`](../apps/desktop/src/styles/toke
 ### 4.1 Shell desktop
 
 - **Sidebar 224px** (rail 76px a 980px, nascosta <760px): brand, solo le sezioni
-  disponibili (*Panoramica, Conversazioni, Impostazioni*) e una riga di stato
-  runtime in basso. Niente workspace-card, niente voci pianificate nel menu:
-  restano nel command palette (`Ctrl K`), dove non fanno rumore.
+  disponibili (*Panoramica, Conversazioni, Provider & chiavi, Impostazioni*) e
+  una riga di stato runtime in basso. Niente workspace-card, niente voci
+  pianificate nel menu: restano nel command palette (`Ctrl K`), dove non fanno
+  rumore.
 - **Topbar 56px**: breadcrumb, ricerca (`Cerca`, `Ctrl K`) e pulsante nuova
   attività. Nessun badge promozionale, nessun blur.
 - **Area principale**: intestazione con data e H1 serif, una CTA primaria, poi
   il contenuto. La home ha due pannelli: *In corso* e *Da approvare*.
-- Team, workflow, provider, metriche e orbite non stanno nella home: hanno
-  schermate dedicate nel backlog. Una cosa per schermata.
+- Team, workflow, metriche e orbite non stanno nella home: hanno schermate
+  dedicate nel backlog. I provider hanno la schermata dedicata §7.6. Una cosa
+  per schermata.
 - Tutte le schermate future usano la stessa shell; nessuna "pagina speciale" che
   rompe il modello.
 
@@ -154,7 +157,8 @@ Sorgente: [`apps/desktop/src/styles/tokens.css`](../apps/desktop/src/styles/toke
 | `RunRow` | titolo, stato testuale, contesto, barra sottile, tempo e costo; niente orb o avatar nella home |
 | `TeamOrbit` | nodi agente con linea, stato leggibile, legenda, budget; riservato alla futura schermata Agenti & team |
 | `WorkflowSteps` | timeline con stato done/active/queued; icone e testo; riservato alla futura schermata Workflow |
-| `ProviderPool` | monogramma, nome, note, pallini chiave healthy/cooldown; riservato alla futura schermata Provider |
+| `ProviderView` | card logica per provider, chiavi annidate mascherate, stato/cooldown con causa, barre budget, quota group, azioni locali con nota demo; schermata §7.6 |
+| `ProviderPool` | monogramma, nome, pallini chiave healthy/cooldown; non usato nella home né in Provider & chiavi (superato da `ProviderView`) |
 | `ApprovalCard` | comando esatto, rischio, scadenza, azioni; decisione locale nell'anteprima |
 | `CommandPalette` | ricerca, gruppi, frecce, Invio, Esc; ogni comando indica se è disponibile/pianificato |
 | `NewTaskDrawer` | obiettivo, autonomia, contesto demo, nota che l'invio non è collegato; submit disabilitato senza testo |
@@ -229,12 +233,12 @@ identità.
 |---|---|---|---|
 | 1 | **Panoramica** | Saluto con data, attività in corso, richieste da approvare, nota demo | **Anteprima implementata** (demo) |
 | 2 | **Conversazione** | **cronologia, thread, tool call espandibili, composer con slash, selettore modello, inspector con piano/budget/contesto/permessi, stop/riprendi** | **Anteprima implementata** (demo) |
-| 3 | Provider | elenco provider, adapter, endpoint, strategia, quota group, test | Da realizzare |
-| 4 | Chiavi provider | più chiavi, priorità/peso, stato, cooldown, budget, rotazione, mascheratura | Da realizzare |
+| 3 | **Provider & chiavi** | **card per provider con adapter, endpoint, strategia, quota group, stato/health, budget e consumo, ultimo test; chiavi annidate** | **Anteprima implementata** (demo, §7.6) |
+| 4 | **Chiavi provider** | **più chiavi mascherate con fingerprint, priorità/peso, stato healthy/cooldown/quarantined con causa e reset, budget e ultimo uso; annidate nella card del provider** | **Anteprima implementata** (demo, dentro §7.6) |
 | 5 | Plugin & skill | catalogo, installati, permessi, compatibilità, import Claude, log | Da realizzare |
 | 6 | Agenti & team | profili, ruoli, team, budget, mailbox, dipendenze | Da realizzare |
 | 7 | Workflow & attività | libreria workflow, editor YAML/visuale, run, trace, approvazioni | Da realizzare |
-| 8 | **Impostazioni** | **Usage** con KPI, andamento stacked per modello, mix, cache, tabella e filtro 7g/30g/90g; altre sezioni pianificate | **Parzialmente implementata** (demo) |
+| 8 | **Impostazioni** | **Usage** con KPI, andamento stacked per modello, mix, cache, tabella e filtro 7g/30g/90g; la tab Provider apre Provider & chiavi (§7.6); altre sezioni pianificate | **Parzialmente implementata** (demo) |
 | 9 | Android | onboarding/pairing, chat, attività, approvazioni, impostazioni | Da realizzare (Compose) |
 
 ### 7.1 Direzione per la conversazione desktop
@@ -251,6 +255,11 @@ identità.
   passaggio a "agente" è una scelta esplicita dell'utente.
 
 ### 7.2 Direzione per le impostazioni provider
+
+> **Stato:** realizzata come schermata dedicata **Provider & chiavi** (§7.6), non
+> dentro le tab di Impostazioni. La tab Provider di Impostazioni apre la
+> schermata. Mancano chiamate/errori reali, rotazione e l'azione «riattiva»
+> auditata: non sono simulate nell'anteprima.
 
 - Un provider è una **card logica**; le chiavi sono righe annidate, non provider
   duplicati. Mostrare: adapter, endpoint, strategia, quota group, stato,
@@ -280,8 +289,9 @@ identità.
 
 - **Collocazione**: la sezione vive **solo** in Impostazioni > Usage, non nella
   Panoramica. La sidebar apre Impostazioni; il breadcrumb, la voce attiva e la
-  tab `Usage` confermano la posizione. Le altre tab (Generale, Autonomia,
-  Provider, Notifiche, Server) sono visibili ma marcate pianificate.
+  tab `Usage` confermano la posizione. La tab Provider apre la schermata
+  Provider & chiavi (§7.6); le altre tab (Generale, Autonomia, Notifiche,
+  Server) sono visibili ma marcate pianificate.
 - **Contenuto**: quattro KPI (token totali, richieste, cache, costo stimato),
   grafico a barre impilate per modello, donut di composizione con legenda,
   tabella per modello con provider, richieste, input, output, cache, costo e
@@ -335,15 +345,60 @@ identità.
 - **Screenshot**: [`docs/screenshots/03-conversation-preview.png`](screenshots/03-conversation-preview.png)
   (1600×1000, dati demo).
 
+### 7.6 Provider & chiavi (implementata come anteprima)
+
+- **Collocazione**: rotta `#/providers`, voce sidebar «Provider & chiavi» nel
+  gruppo Estendi, attiva quando la schermata è aperta; breadcrumb
+  `Workspace / Provider & chiavi`, titolo pagina `mYagent · Provider & chiavi`.
+  La palette (`Ctrl K`) la elenca come comando disponibile («Apri») e la tab
+  Provider di Impostazioni apre la stessa schermata.
+- **Layout**: quattro card logiche in griglia 2×2 da 1600px (una colonna sotto
+  1340px): Anthropic (`priority`), OpenAI (`weighted`), DeepSeek (`sticky`),
+  Ollama locale (`round_robin`). Ogni card mostra adapter ed endpoint in mono,
+  strategia, quota group, stato (Operativo / Degradato / Disabilitato) con
+  causa, budget mensile con barra e consumo, ultimo test (orario, latenza,
+  esito) e l'elenco **annidato** delle chiavi: mascherate (`sk-ant-…a1b2`),
+  fingerprint sintetico, priorità/peso, stato (Operativa / Cooldown /
+  Quarantena) con causa e reset, barra budget per chiave, ultimo uso. Le chiavi
+  multiple non diventano provider separati.
+- **Quota group**: ogni card ha una nota dedicata. OpenAI e DeepSeek condividono
+  «team-core» (120 richieste/min aggregate) e la nota dichiara che il tetto è di
+  gruppo, non per chiave; Anthropic ha «anthropic-org», Ollama «locale» (nessun
+  tetto, inferenza sulla macchina). Ollama non ha budget API: al posto della
+  barra mostra «Inferenza locale · nessun costo API».
+- **Stato demo**: dati sintetici; badge `dati demo`, banner «Anteprima locale»
+  con l'elenco di ciò che non è collegato e nota di chiusura. Fixture in
+  [`apps/desktop/src/preview/providers.ts`](../apps/desktop/src/preview/providers.ts);
+  nessuna chiamata di rete.
+- **Azioni locali**: «Test connessione» aggiorna l'ultimo test come «simulato
+  nell'anteprima»; «Aggiungi chiave» inserisce una riga demo mascherata
+  (`sk-ant-…demo1`) con priorità in coda e senza tetto; l'interruttore
+  abilita/disabilita il provider e mostra «Disabilitato solo in questa
+  anteprima». Ogni azione emette un toast che dichiara di non essere collegata
+  al backend e nessuna richiesta parte verso i provider. Le chiavi aggiunte e
+  gli stati valgono solo finché la schermata resta montata.
+- **Accessibilità**: card come `article` con `aria-labelledby`, chiavi in liste
+  etichettate, switch `role="switch"` con `aria-checked`, barre budget
+  `role="progressbar"` con `aria-valuetext`, stato mai comunicato solo dal
+  colore, focus visibile. La riattivazione di una chiave in cooldown/quarantena
+  non è implementata nell'anteprima.
+- **Responsive**: griglia a 2 colonne da 1341px, 1 colonna sotto; sotto 760px
+  card, chip, righe chiave e pulsanti vanno a capo; nessun overflow orizzontale
+  da 320 a 1600px e nessun testo sotto i 10px.
+- **Screenshot**: [`docs/screenshots/04-providers-preview.png`](screenshots/04-providers-preview.png)
+  (1600×1308, dati demo; l'altezza è quella reale del contenuto, lo script
+  allunga il viewport da 1600×1000 all'altezza necessaria).
+
 ## 8. Verifica e iterazione
 
-- Dashboard, Impostazioni > Usage e Conversazione sono compilate con Vite e
-  aperte in Chromium reale; gli screenshot sono PNG dell'app in esecuzione, non
-  mockup.
-- Verifiche eseguite: typecheck, **13 test Vitest**, build, screenshot,
+- Dashboard, Impostazioni > Usage, Conversazione e Provider & chiavi sono
+  compilate con Vite e aperte in Chromium reale; gli screenshot sono PNG dell'app
+  in esecuzione, non mockup.
+- Verifiche eseguite: typecheck, **15 test Vitest**, build, screenshot,
   assenza di overflow orizzontale da 320 a 1600px, audit della Panoramica con
   **0 gradienti** e **0 testi sotto i 10px**, altezza documento = viewport per
-  le tre schermate (900 dashboard, 1200 Usage, 1000 Conversazione); ispezione DOM con
+  Dashboard (900), Usage (1200) e Conversazione (1000), Provider & chiavi
+  catturata a 1600×1308 (altezza reale del contenuto); ispezione DOM con
   Playwright di focus trap, `inert`, ripristino del focus, palette (combobox,
   `aria-activedescendant`, scroll della voce attiva), toast persistente,
   filtro periodo 7g/30g/90g e interazioni Conversazione (cambio thread,
@@ -352,16 +407,29 @@ identità.
   Riprendi. I controlli Playwright non sono ancora una suite CI versionata: vanno
   portati in CI nella Fase 4. Il contrasto è stato verificato sui token, non con
   un audit axe completo.
+- **Provider & chiavi, audit dedicato** (Playwright, 15 larghezze da 320 a
+  1600px): `scrollWidth` = viewport e nessun elemento oltre i bordi a ogni
+  larghezza; **0 testi sotto i 10px**; **0 gradienti/ombre** nel contenuto della
+  schermata; intestazioni in Newsreader, fondo `#15120f`. Verificati: hash
+  `#/providers`, voce sidebar attiva, breadcrumb e titolo, palette (comando
+  «Apri»), tab Provider di Impostazioni, deep link, `aria-valuenow`/`valuetext`
+  delle barre budget, stato dello switch. Le tre azioni locali producono un
+  cambiamento visibile nel DOM e un toast che dichiara la simulazione; nessuna
+  richiesta di rete esterna parte al clic (0 richieste fuori da
+  `127.0.0.1:4173`).
 - Le fixture demo sono separate in
   [`apps/desktop/src/preview/dashboard.ts`](../apps/desktop/src/preview/dashboard.ts),
-  [`apps/desktop/src/preview/usage.ts`](../apps/desktop/src/preview/usage.ts) e
-  [`apps/desktop/src/preview/conversations.ts`](../apps/desktop/src/preview/conversations.ts).
+  [`apps/desktop/src/preview/usage.ts`](../apps/desktop/src/preview/usage.ts),
+  [`apps/desktop/src/preview/conversations.ts`](../apps/desktop/src/preview/conversations.ts) e
+  [`apps/desktop/src/preview/providers.ts`](../apps/desktop/src/preview/providers.ts).
 - Le schermate non ancora implementate sono dichiarate nel codice e nella UI;
   cliccare una voce pianificata mostra un toast, non una pagina finta.
-- Prossime iterazioni visive: revisione umana di Panoramica, Usage e
-  Conversazione; poi Provider/Chiavi, Plugin & Skill, Agenti & Team, Workflow,
+- Prossime iterazioni visive: revisione umana di Panoramica, Usage,
+  Conversazione e Provider & chiavi; poi Plugin & Skill, Agenti & Team, Workflow,
   Impostazioni (altre tab), Android. Ogni schermata avrà screenshot e criteri di
-  accettazione.
+  accettazione. Per Provider & chiavi il passo successivo è il collegamento
+  all'admin listener locale (F-04): CRUD reale, test di connessione vero,
+  chiamate/errori e riattivazione esplicita e auditata.
 
 ## 9. Cosa non è ancora coperto
 
@@ -369,12 +437,18 @@ identità.
   Il guscio nativo verrà collegato in Fase 4; l'ambiente Fedora non aveva
   `webkit2gtk4.1-devel`.
 - I temi chiaro non sono previsti in v1; il tema scuro è il default e unico.
-- Le schermate non sono ancora collegate al backend: dashboard, Usage e
-  Conversazione usano fixture demo. Il composer non invia messaggi, il selettore
-  modello non cambia il provider reale e Ferma/Riprendi non tocca un run. Le
-  azioni che richiedono backend sono disabilitate o spiegano di non essere
-  collegate.
-- Di Impostazioni è implementata solo la tab **Usage**; le altre tab mostrano un
-  avviso di sezione pianificata. Anche i dati Usage sono dimostrativi e il
-  filtro periodo non interroga un backend.
+- Le schermate non sono ancora collegate al backend: dashboard, Usage,
+  Conversazione e Provider & chiavi usano fixture demo. Il composer non invia
+  messaggi, il selettore modello non cambia il provider reale e Ferma/Riprendi
+  non tocca un run. Le azioni che richiedono backend sono disabilitate o
+  spiegano di non essere collegate. In Provider & chiavi test, aggiunta chiave e
+  abilita/disabilita sono locali e dichiarati: non toccano il pool, non salvano
+  chiavi e non inviano richieste.
+- Di Impostazioni è implementata solo la tab **Usage**; la tab Provider apre
+  Provider & chiavi; le altre tab mostrano un avviso di sezione pianificata.
+  Anche i dati Usage sono dimostrativi e il filtro periodo non interroga un
+  backend.
+- Provider & chiavi non mostra ancora chiamate/errori reali né rotazione,
+  riattivazione o fingerprint reali; il test di connessione è una simulazione
+  locale con latenza fissa e le chiavi aggiunte sono righe demo senza tetto.
 - Il logo è provvisorio; nessuna registrazione o claim di marchio.

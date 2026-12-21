@@ -11,6 +11,7 @@ import { UsageSection } from "./UsageSection";
 
 interface SettingsViewProps {
   onPlanned: (label: string) => void;
+  onOpenProviders: () => void;
 }
 
 interface SettingsTab {
@@ -24,12 +25,12 @@ const settingsTabs: SettingsTab[] = [
   { id: "general", label: "Generale", icon: SlidersHorizontal, available: false },
   { id: "usage", label: "Usage", icon: ChartColumn, available: true },
   { id: "autonomy", label: "Autonomia", icon: ShieldCheck, available: false },
-  { id: "providers", label: "Provider", icon: KeyRound, available: false },
+  { id: "providers", label: "Provider", icon: KeyRound, available: true },
   { id: "notifications", label: "Notifiche", icon: Bell, available: false },
   { id: "server", label: "Server", icon: Server, available: false },
 ];
 
-export function SettingsView({ onPlanned }: SettingsViewProps) {
+export function SettingsView({ onPlanned, onOpenProviders }: SettingsViewProps) {
   return (
     <div className="settings-view">
       <header className="page-head">
@@ -51,10 +52,15 @@ export function SettingsView({ onPlanned }: SettingsViewProps) {
               aria-current={active ? "page" : undefined}
               aria-label={tab.available ? tab.label : `${tab.label} (pianificata)`}
               title={
-                tab.available ? undefined : "Sezione pianificata per una fase successiva"
+                tab.id === "providers"
+                  ? "Apre la schermata Provider & chiavi"
+                  : tab.available
+                    ? undefined
+                    : "Sezione pianificata per una fase successiva"
               }
               onClick={() => {
-                if (!tab.available) onPlanned(tab.label);
+                if (tab.id === "providers") onOpenProviders();
+                else if (!tab.available) onPlanned(tab.label);
               }}
             >
               <Icon size={15} strokeWidth={1.8} aria-hidden="true" />

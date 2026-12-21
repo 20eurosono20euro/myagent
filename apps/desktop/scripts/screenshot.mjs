@@ -6,6 +6,8 @@
  *   pnpm --filter @myagent/desktop preview     # one terminal
  *   pnpm screenshot                            # dashboard
  *   pnpm screenshot:usage                      # Settings > Usage
+ *   pnpm screenshot:conversation               # Conversation
+ *   pnpm screenshot:providers                  # Provider & keys
  *   node scripts/screenshot.mjs --screen usage [output.png]
  *
  * Environment:
@@ -36,11 +38,14 @@ for (let index = 0; index < args.length; index += 1) {
 
 const isSettings = screen === "settings" || screen === "usage";
 const isConversation = screen === "conversation" || screen === "conversations";
+const isProviders = screen === "providers" || screen === "provider";
 const hash = isSettings
   ? "#/settings/usage"
   : isConversation
     ? "#/conversations/usage-client"
-    : "";
+    : isProviders
+      ? "#/providers"
+      : "";
 const url =
   process.env.MYAGENT_PREVIEW_URL ??
   `http://127.0.0.1:4173/${hash}`;
@@ -52,11 +57,13 @@ const output = explicitOutput
         ? "docs/screenshots/02-settings-usage-preview.png"
         : isConversation
           ? "docs/screenshots/03-conversation-preview.png"
-        : "docs/screenshots/01-dashboard-preview.png",
+          : isProviders
+            ? "docs/screenshots/04-providers-preview.png"
+            : "docs/screenshots/01-dashboard-preview.png",
     );
 const viewport = isSettings
   ? { width: 1600, height: 1200 }
-  : isConversation
+  : isConversation || isProviders
     ? { width: 1600, height: 1000 }
     : { width: 1600, height: 900 };
 const executablePath = process.env.CHROMIUM_PATH ?? "/usr/bin/chromium-browser";
@@ -102,6 +109,23 @@ try {
       .count();
     if (conversationHeading === 0) {
       errors.push("La schermata Conversazione non è visibile.");
+    }
+  }
+  if (isProviders) {
+    const providersHeading = await page
+      .getByRole("heading", { name: "Provider & chiavi" })
+      .count();
+    if (providersHeading === 0) {
+      errors.push("La schermata Provider & chiavi non è visibile.");
+    }
+    // The provider cards need more room than 1000px: grow the viewport to the
+    // real content height so the PNG shows the whole screen without scrolling.
+    const neededHeight = await page.evaluate(() =>
+      Math.ceil(document.documentElement.scrollHeight),
+    );
+    if (neededHeight > viewport.height) {
+      await page.setViewportSize({ width: viewport.width, height: neededHeight });
+      await page.waitForTimeout(150);
     }
   }
 

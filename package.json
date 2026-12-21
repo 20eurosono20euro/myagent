@@ -13,6 +13,7 @@
     "screenshot": "pnpm --filter @myagent/desktop screenshot",
     "screenshot:usage": "pnpm --filter @myagent/desktop screenshot:usage",
     "screenshot:conversation": "pnpm --filter @myagent/desktop screenshot:conversation",
+    "screenshot:providers": "pnpm --filter @myagent/desktop screenshot:providers",
     "verify": "pnpm typecheck && pnpm test && pnpm build"
   }
 }
