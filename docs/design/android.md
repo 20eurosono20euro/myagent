@@ -1,7 +1,15 @@
 # Design Android — mYagent (Kotlin + Jetpack Compose, Material 3)
 
-> **Stato:** specifica di design proposta, **non implementata**. Data: 2026-12-20.
-> Nessuna schermata descritta qui esiste oggi in `apps/android`.
+> **Stato:** specifica di design proposta. **Implementazione parziale
+> (2026-12-21):** in [`apps/android`](../../apps/android) esiste uno scheletro
+> Compose dell'onboarding (3 passi + riepilogo "Anteprima locale", tema,
+> validazione locale, ViewModel/StateFlow, test JVM). Non è collegato al
+> backend: nessuna rete, nessun pairing reale, nessun QR/fotocamera, nessun
+> Keystore, nessuna notifica. Le altre schermate descritte qui non esistono
+> ancora. Dettagli e limiti in
+> [`apps/android/README.md`](../../apps/android/README.md). Lo scheletro usa i
+> token caldi di [`docs/04-design-system.md`](../04-design-system.md) §3.1 (la
+> §2.1 è allineata). Data: 2026-12-20.
 > Riferimenti: [requisiti](../01-requirements.md) (`AND-*`, `AUTH-05`, `REM-06/07`),
 > [architettura](../02-architecture.md), [sicurezza](../03-security.md),
 > [design system](../04-design-system.md), [contratto API](../api/contract.md),
@@ -26,19 +34,23 @@ Tema **solo scuro** in v1, dynamic color (Material You) disabilitato, font inclu
 
 | Ruolo | Valore | Uso / nota |
 |---|---|---|
-| `background` / `onBackground` | `#07050e` / `#f5f2ff` | Fondo app, testo primario |
-| `surface` / `onSurface` | `#0b0816` / `#f5f2ff` | Superfici base |
-| `surfaceContainerLow` / `Container` / `High` / `Highest` | `#100c1c` / `#141026` / `#1a1430` / `#211a3a` | Card, barre, sheet, menu |
-| `onSurfaceVariant` | `#c1b9d7` | Testo secondario (9,8:1 su `surfaceContainer`) |
-| `primary` / `onPrimary` | `#c4b5fd` / `#1a0d33` | Testo accentato, icone, link, focus (10,7:1 su fondo) |
-| Pulsanti pieni (override brand) | `#7c3aed` / `#ffffff` | CTA primarie (5,7:1); premuto `#6d28d9` |
-| `primaryContainer` / `onPrimaryContainer` | `#4c1d95` / `#ede9fe` | Superfici accentate, selezioni |
-| `secondary` / `onSecondary` | `#8b5cf6` / `#180d2e` | Indicatori e badge brand |
-| `secondaryContainer` / `onSecondaryContainer` | `#2e1d55` / `#e4dcff` | Pillola della tab attiva, chip |
-| `tertiary` / `onTertiary` | `#7df0c4` / `#04261b` | Mint: attivo/operativo |
-| `error` / `onError` | `#fb8fa3` / `#3b0712` | Errore e distruttivo |
-| `outline` / `outlineVariant` | `#6b6385` / `#3a3357` | Bordi interattivi (3,3:1) / decorativi |
-| Stato semantico | mint `#7df0c4`, ambra `#f5c77e`, rosa `#fb8fa3`, blu `#93c5fd` | Sempre con icona + etichetta, mai solo colore |
+| `background` / `onBackground` | `#15120f` / `#f2eadf` | Fondo app, testo primario |
+| `surface` / `onSurface` | `#1b1713` / `#f2eadf` | Superfici base |
+| `surfaceContainerLow` / `Container` / `High` / `Highest` | `#1b1713` / `#1e1a15` / `#221d17` / `#27211a` | Card, barre, sheet, menu |
+| `onSurfaceVariant` | `#a99d8c` | Testo secondario (contrasto ≥4,5:1 su `#221d17`) |
+| `primary` / `onPrimary` | `#c9b7d5` / `#1c1620` | Testo accentato, icone, link, focus |
+| Pulsanti pieni (override brand) | `#f2eadf` / `#15120f` | CTA primarie (crema, non viola) |
+| `primaryContainer` / `onPrimaryContainer` | `#2c2433` / `#e0d3e8` | Superfici accentate sobrie |
+| `secondary` / `onSecondary` | `#b29bc3` / `#1c1620` | Indicatori e stati attivi |
+| `secondaryContainer` / `onSecondaryContainer` | `#2a2330` / `#e0d3e8` | Pillola della tab attiva, chip |
+| `tertiary` / `onTertiary` | `#a4bd9b` / `#16200f` | Mint spento: attivo/operativo |
+| `error` / `onError` | `#c7a0a2` / `#2a1415` | Errore e distruttivo |
+| `outline` / `outlineVariant` | `#6f6553` / `#332c23` | Bordi interattivi / decorativi |
+| Stato semantico | mint `#a4bd9b`, ambra `#d4b07a`, rosa `#c7a0a2`, blu `#9eb3bf` | Sempre con icona + etichetta, mai solo colore |
+
+Niente gradienti, glow o viola saturo (#7c3aed/#8b5cf6/#c4b5fd): il tema è caldo e
+piatto, come la UI desktop. Contrasto minimo AA (4,5:1 testo, 3:1 UI); il rosa
+errore è sempre accompagnato da testo; focus/errore non dipendono dall'animazione.
 
 Grandi aree viola sature vietate; il viola pieno è per CTA, focus e stati attivi; la tab attiva usa `secondaryContainer`. Contrasto minimo AA (4,5:1 testo, 3:1 UI); il rosa errore è sempre accompagnato da testo; focus/errore non dipendono dall'animazione.
 
@@ -46,13 +58,13 @@ Grandi aree viola sature vietate; il viola pieno è per CTA, focus e stati attiv
 
 | Stile | Font | Peso | Dimensione/riga | Uso |
 |---|---|---|---|---|
-| Display / Headline | Newsreader | 500 | 30/36, 24/30 sp | Home, titolo schermata, stato vuoto |
-| Title large / medium | Newsreader | 500 | 20/26, 16/22 sp | Sezioni, header card/sheet |
+| Display / Headline | Serif di sistema (Newsreader non incluso nello scheletro) | 500 | 30/36, 24/30 sp | Home, titolo schermata, stato vuoto |
+| Title large / medium | Serif di sistema | 500 | 20/26, 16/22 sp | Sezioni, header card/sheet |
 | Body large / medium | Sans di sistema | 400 | 16/24, 14/20 sp | Messaggi chat / testo UI |
 | Label large | Sans di sistema | 600 | 14/20 sp | Bottoni, tab, chip |
 | Monospace | JetBrains Mono | 400/500 | 13/18 sp | Comandi, hash, ID, percorsi, costi |
 
-Newsreader e JetBrains Mono sono inclusi nell'APK (OFL); il testo corrente usa il font di sistema come da design system §7.3, non Inter. Minimo operativo 12 sp; nessun maiuscolo salvo etichette brevi; tracking negativo solo ≥24 sp; cifre tabulari per costi e contatori; dimensioni in `sp` e altezze flessibili (testo che va a capo, mai clipping).
+Nello scheletro attuale i font sono quelli di sistema (nessun file font nell'APK): Newsreader, Inter e JetBrains Mono verranno inclusi quando ci sarà il packaging; il testo corrente usa il sans di sistema come da design system §7.3. Minimo operativo 12 sp; nessun maiuscolo salvo etichette brevi; tracking negativo solo ≥24 sp; cifre tabulari per costi e contatori; dimensioni in `sp` e altezze flessibili (testo che va a capo, mai clipping).
 
 ### 2.3 Forma, spazio, movimento
 

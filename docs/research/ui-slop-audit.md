@@ -34,7 +34,7 @@ Scale di font distinte: 11 in home, 12 in Usage, 10 in Conversazione (incluso `1
 
 ## 2. Quanto resta del vecchio stile "AI dashboard"
 
-- **Usage** — 4 KPI card con icona colorata (`.usage-kpi__icon` viola, sfondi `rgba(139,92,246,.14)`), range attivo viola `rgba(139,92,246,.24)` (`.usage-range__button.is-active`, non sovrascritto da `calm.css`), 30 barre × 5 segmenti = **150** `span.usage-bar__segment`; 5 colori Tailwind (`#a78bfa #7df0c4 #60a5fa #f5c77e #fb8fa3`, [preview/usage.ts](../../apps/desktop/src/preview/usage.ts) 71–115) ripetuti su **165** nodi (barre + pallini legenda + pallini tabella + barre quota); donut 166px con `filter: drop-shadow`; 41 ombre (30 `usage-bar` con anello inset, 10 pallini con glow `0 0 8px`, 1 range attivo); 9 etichette uppercase (8 `th` + "TOKEN" al centro del donut); tabella e celle a 10px. Stesso dato mostrato **tre volte** (KPI, barre, donut, tabella).
+- **Usage** — 4 KPI card con icona colorata (`.usage-kpi__icon` viola, sfondi `rgba(139,92,246,.14)`), range attivo viola `rgba(139,92,246,.24)` (`.usage-range__button.is-active`, non sovrascritto da `calm.css`), 30 barre × 5 segmenti = **150** `span.usage-bar__segment`; 5 colori Tailwind (`#a78bfa #7df0c4 #60a5fa #f5c77e #fb8fa3`, [preview/usage.ts](../../apps/desktop/src/preview/usage.ts) 71–115) ripetuti su **165** nodi (barre + pallini legenda + pallini tabella + barre quota); donut 166px con `filter: drop-shadow`; 41 ombre (30 `usage-bar` con anello inset, 10 pallini con glow `0 0 8px`, 1 range attivo); 9 etichette uppercase (8 `th` + "TOKEN" al centro del donut); tabella e celle a 10px. La ripartizione per modello è mostrata **tre volte** (barre, donut, tabella) e i totali sono ripetuti nei 4 KPI.
 - **Conversazione** — layout a 3 pannelli sempre aperti: cronologia 228px (duplica la voce sidebar "Conversazioni"), thread 578px, inspector 306px; il testo dei messaggi è **11,5px** (`.chat-message__text`, `.chat-user-bubble p`), composer 11,5px, hint e disclaimer 10px; inspector con 5 `h3` uppercase 10px/`letter-spacing:1px` (`conversation.css` 803–810), `run_demo_*` in mono viola, `Loop annidati`/`Verifier`/`replan`, 3 `.conv-chip`; 5 ombre tra cui avatar con ombra viola `rgba(76,29,149,.26) 0 8px 18px` e 2 glow; icone in box colorati (`.tool-card__icon` 26px, viola/blu/verde), `.conv-project` e `.conv-loop__badge` in pillola viola; 26 SVG.
 - **Drawer/palette** — drawer: 4 badge "demo", box `.preview-note` con icona Sparkles (10px, fondo viola), righe Modello/Budget read-only, 3 card autonomia con descrizioni 10px, hint "Cap 5 lato motore · ogni chiamata consuma budget"; `select` nativi a 10,5px in Arial (non ereditano Inter). Palette: 7 voci su 11 marcate "Pianificato", icona + hints "Apri" ripetuti, gruppo uppercase ripetuto per ogni voce (OPERA ×5, ESTENDI ×3, SISTEMA ×2), footer 10px "In questa anteprima…".
 - **CSS legacy ancora applicato** — `usage-kpi`, `usage-donut`, `usage-table`, `conv-inspector`, `conv-loop`, `tool-card` sono classi vive; `calm.css` le copre solo in parte (kpi card, card grafici, toolbar, bolla, sfondi pannello: 599–767), non tipografia, tabelle, inspector, loop, tool card. `settings.css` contiene ancora gradienti e glow di `.usage-kpi`/`.usage-kpi::after` (210–250) e `.usage-donut svg` (`drop-shadow`, 448–463), oggi solo neutralizzati in parte a valle.
@@ -104,7 +104,7 @@ Scale di font distinte: 11 in home, 12 in Usage, 10 in Conversazione (incluso `1
 ### P2-1 · Pulizia: via i morti e i doppi fogli
 **Problema.** 4 componenti non importati (362 righe TSX); 107/466 classi CSS morte (23%), di cui 103/226 in `app.css` (46%); 30 gradienti, 30 ombre, 5 keyframe in `app.css`; `calm.css` (876 righe) che sovrascrive `app.css`+`settings.css`+`conversation.css` (4.839 righe) creando un secondo sistema in parallelo.
 **Modifica.** Eliminare `MetricsRow.tsx`, `TeamOrbit.tsx`, `WorkflowCard.tsx`, `ProviderPool.tsx` e i blocchi CSS elencati al §2 (incluse le media query che li citano); l'elenco completo è in [ui-deadcode-audit.md](./ui-deadcode-audit.md). Assorbire le regole vive di `calm.css` nei fogli proprietari (o in un unico `app.css`) e cancellare le dichiarazioni legacy sovrascritte (gradienti KPI, toolbar, bolla, glow); tenere solo `@keyframes spin`, `overlay-in`, `drawer-in`, `toast-in`.
-**Effetto.** −362 righe TSX, −146 regole CSS interamente morte (~1.232 righe; 14,2KB dei 82,4KB del CSS build), −1 foglio e −1 ordine di sovrascrittura; meno probabilità che lo stile vecchio riemerga da una regola non coperta.
+**Effetto.** −362 righe TSX, −146 regole CSS interamente morte (~1.232 righe; nel build 140 regole = 14,2KB dei 82,4KB), −1 foglio e −1 ordine di sovrascrittura; meno probabilità che lo stile vecchio riemerga da una regola non coperta.
 
 ### P2-2 · Colori, raggi, ombre: una scala sola
 **Problema.** 19 colori di sfondo in Usage, 23 in Conversazione; 41 ombre in Usage, 5 in Conversazione; 12 raggi diversi in Conversazione; viola `rgb(139,92,246)` in `.usage-range__button.is-active`, `.usage-kpi__icon`, `.preview-note`, `.autoprompt-option.is-on`, `.tool-card__icon`, `.chat-inline-code`, `.conv-project`, `.conv-loop__badge`.
@@ -121,7 +121,8 @@ Main (max 1136):
   Ecco dove eravamo rimasti.
 
   Da approvare (solo se c'è)
-  D  DeepSeek chiede di eseguire  pnpm test --filter auth && pnpm lint
+  D  Developer · Team Core chiede di eseguire un comando shell
+     pnpm test --filter auth && pnpm lint
      Rischio medio · scade 09:42                          Rifiuta   Approva
 
   In corso

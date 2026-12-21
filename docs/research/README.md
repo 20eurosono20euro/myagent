@@ -22,6 +22,8 @@ analisi legale vincolante è stata prodotta.
 | [`ui-slop-audit.md`](ui-slop-audit.md) | Audit visivo anti-AI-slop: numeri misurati su 4 schermate, proposte P0–P2, home e conversazione target. | 152 |
 | [`ui-interaction-audit.md`](ui-interaction-audit.md) | Audit interazioni e onestà: 62 controlli, falsi affordance, focus, stato perso, rumore demo, 5 azioni da sistemare. | 126 |
 | [`ui-deadcode-audit.md`](ui-deadcode-audit.md) | Audit codice morto e CSS: 4 componenti orfani, 563 righe TS/TSX, 146 regole CSS morte, piano di pulizia e bundle. | 126 |
+| [`ui-a11y-audit.md`](ui-a11y-audit.md) | Audit accessibilità: contrasto calcolato, focus, tastiera, target, overflow, problemi P0. | 93 |
+| [`security-audit.md`](security-audit.md) | Audit sicurezza backend: 16 findings con prove (root progetto arbitraria, git config, redazione, cancel, checkpoint). | 497 |
 
 ## 1. Sintesi per decisioni
 
