@@ -1,0 +1,134 @@
+mYagent — COSA C'È DA FARE (sintesi per la prossima sessione)
+=============================================================
+Data: 21 dicembre 2026 · Branch main · albero pulito
+Base: commit f80ec23 (dopo gap analysis 50ae0a3) + il commit che aggiunge questo file.
+Analisi completa: 9 report in docs/planning/ (indice: docs/planning/README.md; piano: docs/planning/09-priorities.md).
+Dettaglio operativo e comandi: RIPRESA-PROGETTO.txt (sezione 0 aggiornata).
+
+
+DOVE SIAMO (in breve)
+---------------------
+- Backend myagentd: solido e testato (321 pytest), usabile solo via API/CLI.
+  Ha auth/pairing, provider/pool, tool/policy/approvazioni, runtime, streaming,
+  Auto Prompting v2, Plan Review, checkpoint/rewind, subagenti, ask, sandbox R2,
+  http.fetch, workflow CRUD/validazione, agenti/team CRUD/validazione, hardening.
+- UI desktop: 4 viste in anteprima (Home chat-first, Conversazioni, Provider e
+  chiavi, Impostazioni > Utilizzo), 17 test Vitest, CSS 36 KB, dati di esempio.
+  NON chiama il backend: nessun client API e nessuna auth desktop.
+- Android: onboarding 3 passi + layer Ktor per health/pairing (84 test JVM, mock).
+  Niente pairing reale, chat, SSE, notifiche, Keystore, release firmata.
+- Non esistono: guscio Tauri, packaging RPM, backup/ripristino, motore workflow,
+  runtime team, verifier indipendente, scheduler, MCP/skill/plugin, memoria/RAG,
+  ricerca web, export/import, token API, push.
+- Sicurezza: chiusi F-01/02/03/07/08/11; aperti/parziali F-04/05/06/09/10/12/13/15/16
+  e F-14 (budget/token al provider). Audit non centralizzato. Utilizzabile in
+  loopback come beta, NON pronto per tailnet/Tauri/Android reali.
+- Contratto: 88 operazioni implementate su 158 (70 mancanti); drift su status,
+  header, idempotenza e schema Run. Dettaglio: docs/planning/02-api-contract.md.
+
+
+COSA FARE, IN ORDINE (dal basso verso l'alto — chiude il percorso
+"installo → configuro una chiave → chat → approvo un'azione")
+-----------------------------------------------------------------
+OGGI/DOMANI
+  A1  Gate conformità API + allineamento contratto (M)
+      Test automatico OpenAPI↔route; Idempotency-Key su POST /runs e decisioni;
+      pause/resume/cancel 202; Location/ETag; schema Run (plan_version,
+      checked_at, previous_status, step_id/project_id); usage series; blocchi
+      tool_call/tool_result nei messaggi; tag admin su /models/refresh.
+      Parti da: docs/planning/02-api-contract.md §4, docs/research/api-conformance.md,
+      docs/api/openapi.yaml, services/myagentd/myagentd/api/ + tests/.
+  A2  POC Tauri + packaging + decisione sidecar/systemd (S/M)
+      Serve installare come root webkit2gtk4.1-devel, libsoup3-devel, gtk3-devel,
+      libappindicator-gtk3-devel, librsvg2-devel, libxdo-devel, rpm-build.
+      Nuovo apps/desktop/src-tauri/; esito in docs/adr/; RPM in container.
+      Parti da: docs/planning/06-platform-release.md.
+  A3  Decisione bootstrap/pairing/step-up desktop (S)
+      Admin solo 127.0.0.1:8766, desktop senza terminale, token step-up su file
+      0600 in $XDG_RUNTIME_DIR/myagentd/; test operatore→404 su route admin.
+      Parti da: docs/api/contract.md §3, docs/03-security.md.
+  A4  Onestà UI (S)
+      Stato esempio unico, marcatura chiara di thread/modelli/valori di esempio,
+      default vuoto + "Mostra esempi" (opzionale), copy Avvia/Invia, pulizia
+      residui. Parti da: docs/planning/04-ui.md, docs/research/ui-round2-final.md.
+
+QUESTA SETTIMANA
+  B1  Client TS generato + ApiClient/auth (M)
+      apps/desktop/src/api/: tipi da OpenAPI, bootstrap→pairing→claim→refresh,
+      token solo in memoria, due base URL (8765 operatore / 8766 admin), stato
+      connesso/non collegato, errori Problem con trace_id, CI di drift.
+  B2  Conversazione pilota reale (L)
+      Creo conversazione, invio, delta SSE, stop, ricarico e cronologia persiste;
+      provider fake nei test; E2E con daemon vero; fixture rimosse solo dopo E2E.
+      Aree: ConversationView.tsx, App.tsx, SSE/ticket, api/routers/chat.py.
+  B3  Provider e chiavi reali (L)
+      CRUD admin + step-up, chiavi mascherate, If-Match, nessun segreto al client,
+      E2E. Aree: ProviderView.tsx, providers/admin_service.py, routers/providers.py.
+
+PROSSIME 2-4 SETTIMANE
+  C1  Run agentici, approvazioni, Plan Review, waiting_input, costo nel thread (L)
+  C2  Utilizzo reale con serie 7/30/90 giorni (M)
+  C3  Verifier indipendente (provider/modello diverso; evidenze reali invariate) (M)
+  C4  Tauri shell + RPM Fedora + start/stop daemon + tray + keyring + docs utente (L)
+  C5  QA/sicurezza: redazione audit centralizzata, F-14 budget/token, F-12 limiti,
+      F-04 istruzioni, F-13 ticket/SSE, TOCTOU rewind; CI Android/Tauri/screenshot/
+      secret scan/SBOM; contract test; backup (B-11); docs allineati (M)
+  Dettaglio, DoD, effort e rischi: docs/planning/09-priorities.md §3.
+
+DOPO L'MVP DESKTOP (NON ORA)
+  - Motore workflow F1 + runtime team F1: design pronti (docs/research/
+    workflow-engine-design.md, team-design.md); oggi POST /runs accetta solo
+    kind=agent → chiudere la promessa del contratto (400 stabile o rimozione).
+  - Android pairing reale/chat/notifiche: riprendere a API congelate.
+  - MCP, skill/plugin, memoria/RAG, ricerca web, schedulazioni, export/import,
+    token API, push, multi-OS, DeskDive (Fase 11 post-1.0).
+  - Cosa NON fare: UI finte o dati inventati per feature mancanti, admin in
+    tailnet, token in localStorage, saltare contratti/test, dichiarare fatto
+    senza E2E contro myagentd reale.
+
+DUE SCENARI (docs/planning/09-priorities.md §6)
+  - 1 settimana: A1–A4 + B1/B2 → chat vera con daemon avviato a mano.
+  - 4 settimane: MVP desktop Fedora (RPM, pairing senza terminale, Provider,
+    chat streaming, run con approvazioni/costo, Utilizzo, verifier, CI).
+  Restano comunque: workflow/team, Android reale, estensioni, multi-OS, firme/SBOM.
+
+
+COME RIPRENDERE (checklist)
+---------------------------
+1. git status pulito; git log --oneline -5
+2. Leggi questo file, RIPRESA-PROGETTO.txt (§0), docs/planning/README.md e
+   docs/planning/09-priorities.md.
+3. Verifica baseline:
+     cd services/myagentd && ./scripts/check.sh        # 321 test attesi
+     cd ../.. && pnpm verify                            # typecheck + 17 test + audit:css + build
+   (se manca .venv: python3 -m venv .venv && .venv/bin/python -m pip install -e ".[dev]")
+4. Primo task: A1 Gate conformità API (docs/planning/02-api-contract.md).
+   In parallelo se possibile: A2 POC Tauri (serve root per -devel).
+5. Poi B1 → B2 → B3 → C1..C5. Aggiorna contract/OpenAPI/README/roadmap/planning
+   a ogni fetta; test verdi; commit conventional.
+6. Ambiente: Node 22.23.2, pnpm 11.28.5, Python 3.14.10, Chromium
+   /usr/bin/chromium-browser; Rust/Cargo presenti ma webkit2gtk4.1-devel manca;
+   JDK 17 + Android SDK erano in /tmp (possono sparire al riavvio). Preview UI:
+   pnpm --filter @myagent/desktop preview --host 127.0.0.1 --port 4173
+   (era stata fermata). Backend serve: .venv/bin/myagentd serve (admin 8766,
+   operatore 8765); bootstrap token: .venv/bin/myagentd bootstrap-token.
+
+RIFERIMENTI RAPIDI
+------------------
+- Stato e ripresa completa: RIPRESA-PROGETTO.txt
+- Gap analysis: docs/planning/01-backend-runtime.md, 02-api-contract.md,
+  03-security.md, 04-ui.md, 05-android.md, 06-platform-release.md,
+  07-extensibility.md, 08-qa-docs.md, 09-priorities.md
+- Design motore workflow: docs/research/workflow-engine-design.md
+- Design runtime team: docs/research/team-design.md
+- Design UI corrente: docs/04-design-system.md
+- Contratto: docs/api/contract.md + docs/api/openapi.yaml
+- Requisiti/roadmap: docs/01-requirements.md, docs/05-roadmap.md, docs/06-initial-tasks.md
+- Sicurezza: docs/03-security.md, docs/research/security-audit.md
+- Audit UI: docs/research/ui-round2-*.md (corrente), ui-* (storici)
+- Non toccare apicluster (repo separata ignorata): mai leggere .env, apikeys.txt,
+  apicluster/data, .venv.
+
+Numeri di riferimento al 21/12/2026: backend 321 pytest; UI 17 Vitest + audit:css
+pulito (CSS 36,24 kB); Android 84 test JVM (mock); OpenAPI 88/158 operazioni;
+9 report di gap analysis; 0 link markdown rotti.

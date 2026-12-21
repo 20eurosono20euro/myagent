@@ -7,6 +7,7 @@ Ultimo commit di codice/docs: 50ae0a3 ("docs: add code-grounded gap analysis and
 Questo file: RIPRESA-PROGETTO.txt (aggiornato con la gap analysis del 21/12/2026 e committato subito dopo)
 Verifica finale eseguita il 21/12/2026: backend 321 pytest verdi, UI 17 test Vitest verdi + audit:css pulito, pnpm verify ok, OpenAPI valido con Redocly, 0 link markdown rotti.
 Gap analysis: 9 report in docs/planning/ (indice in docs/planning/README.md; piano in docs/planning/09-priorities.md).
+Sintesi breve in COSA-CE-DA-FARE.txt (stesso contenuto di §0 in formato compatto).
 
 
 0. SINTESI GAP ANALYSIS (21/12/2026) — COSA C'È DA FARE
