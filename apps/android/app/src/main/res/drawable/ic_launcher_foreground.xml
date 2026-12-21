@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Segno provvisorio: M con nodi, icone adattiva. Sostituibile con il brand definitivo. -->
+    <path
+        android:pathData="M32,74 L32,36 L54,57 L76,36 L76,74"
+        android:strokeColor="#F2EADF"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M29.5,36 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0 M51.5,57 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0 M73.5,36 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0"
+        android:fillColor="#C9B7D5" />
+</vector>

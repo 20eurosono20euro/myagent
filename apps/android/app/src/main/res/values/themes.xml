@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tema solo per la finestra/avvio: la UI vera è Compose (MyAgentTheme). -->
+    <style name="Theme.MyAgent" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/myagent_background</item>
+        <item name="android:colorBackground">@color/myagent_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
