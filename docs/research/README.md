@@ -18,6 +18,7 @@ analisi legale vincolante è stata prodotta.
 | [`ui-ia-audit.md`](ui-ia-audit.md) | Audit IA della UI: Home come inbox, sidebar, conversazioni vs attività, cose da nascondere, 3 decisioni aperte. | 113 |
 | [`ui-copy-audit.md`](ui-copy-audit.md) | Audit della copy italiana: glossario, guida di voce, 46 stringhe prima→dopo, stringhe da eliminare. | 159 |
 | [`team-design.md`](team-design.md) | Progetto del team multi-agente M-01: modello dati, orchestrazione, mailbox, budget, sicurezza, piano a fette. | 120 |
+| [`workflow-engine-design.md`](workflow-engine-design.md) | Progetto del motore workflow v1: run/nodi persistenti, semantica nodi, variabili, approvazioni, budget, eventi, piano a fette. | 115 |
 | [`api-conformance.md`](api-conformance.md) | Confronto OpenAPI vs implementazione: 78 operazioni presenti, 80 mancanti, drift di status/header/idempotenza/schema, blocchi UI, prossimi passi. | 477 |
 | [`ui-slop-audit.md`](ui-slop-audit.md) | Audit visivo anti-AI-slop: numeri misurati su 4 schermate, proposte P0–P2, home e conversazione target. | 152 |
 | [`ui-interaction-audit.md`](ui-interaction-audit.md) | Audit interazioni e onestà: 62 controlli, falsi affordance, focus, stato perso, rumore demo, 5 azioni da sistemare. | 126 |
