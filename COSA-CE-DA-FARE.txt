@@ -1,7 +1,7 @@
 mYagent — COSA C'È DA FARE (sintesi per la prossima sessione)
 =============================================================
 Data: 21 dicembre 2026 · Branch main · albero pulito
-Base: commit f80ec23 (dopo gap analysis 50ae0a3) + il commit che aggiunge questo file.
+Base: commit fc94db3 (modalità di permesso + auto-review) + il commit che aggiunge questo file.
 Analisi completa: 9 report in docs/planning/ (indice: docs/planning/README.md; piano: docs/planning/09-priorities.md).
 Dettaglio operativo e comandi: RIPRESA-PROGETTO.txt (sezione 0 aggiornata).
 
@@ -12,6 +12,10 @@ DOVE SIAMO (in breve)
   Ha auth/pairing, provider/pool, tool/policy/approvazioni, runtime, streaming,
   Auto Prompting v2, Plan Review, checkpoint/rewind, subagenti, ask, sandbox R2,
   http.fetch, workflow CRUD/validazione, agenti/team CRUD/validazione, hardening.
+- Modalità di permesso (da DeepSeek Harness): read-only, workspace-write (default),
+  danger-full-access, auto-review; auto-review con revisore LLM fail-closed, deny →
+  approvazione utente, usage/costo nel budget (37 test dedicati). UI: selettore solo
+  in anteprima (Opzioni avanzate), non collegato al backend.
 - UI desktop: 4 viste in anteprima (Home chat-first, Conversazioni, Provider e
   chiavi, Impostazioni > Utilizzo), 17 test Vitest, CSS 36 KB, dati di esempio.
   NON chiama il backend: nessun client API e nessuna auth desktop.
@@ -85,6 +89,9 @@ DOPO L'MVP DESKTOP (NON ORA)
   - Cosa NON fare: UI finte o dati inventati per feature mancanti, admin in
     tailnet, token in localStorage, saltare contratti/test, dichiarare fatto
     senza E2E contro myagentd reale.
+  - Permessi F2: `PATCH /runs/{id}/permission` + `/permission` + catalogo
+    `GET /permission-modes`, default per progetto/conversazione, override
+    provider/modello del revisore, grant persistenti, review anche per R0.
 
 DUE SCENARI (docs/planning/09-priorities.md §6)
   - 1 settimana: A1–A4 + B1/B2 → chat vera con daemon avviato a mano.
@@ -126,6 +133,7 @@ RIFERIMENTI RAPIDI
 - Requisiti/roadmap: docs/01-requirements.md, docs/05-roadmap.md, docs/06-initial-tasks.md
 - Sicurezza: docs/03-security.md, docs/research/security-audit.md
 - Audit UI: docs/research/ui-round2-*.md (corrente), ui-* (storici)
+- Gap analysis: docs/planning/README.md e 01..09 (09-priorities.md)
 - Non toccare apicluster (repo separata ignorata): mai leggere .env, apikeys.txt,
   apicluster/data, .venv.
 

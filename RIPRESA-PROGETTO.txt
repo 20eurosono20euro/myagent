@@ -3,10 +3,11 @@ mYagent — RIPRESA DEL PROGETTO
 Data: 21 dicembre 2026
 Cartella: /home/neokov/MyAgent
 Branch: main — albero pulito
-Ultimo commit di codice/docs: 50ae0a3 ("docs: add code-grounded gap analysis and fix stale status docs")
-Questo file: RIPRESA-PROGETTO.txt (aggiornato con la gap analysis del 21/12/2026 e committato subito dopo)
+Ultimo commit di codice/docs: fc94db3 ("feat(harness): add DSH-style permission modes with auto-review")
+Questo file: RIPRESA-PROGETTO.txt (aggiornato con la gap analysis e le modalità di permesso del 21/12/2026, committato subito dopo)
 Verifica finale eseguita il 21/12/2026: backend 358 pytest verdi, UI 17 test Vitest verdi + audit:css pulito, pnpm verify ok, OpenAPI valido con Redocly, 0 link markdown rotti.
 Gap analysis: 9 report in docs/planning/ (indice in docs/planning/README.md; piano in docs/planning/09-priorities.md).
+Ricerca modalità di permesso: 4 report in docs/research (dsh-permission-modes.md, permission-modes-alternatives.md, permission-modes-ux.md, myagent-permission-modes-design.md).
 Sintesi breve in COSA-CE-DA-FARE.txt (stesso contenuto di §0 in formato compatto).
 
 
@@ -111,6 +112,19 @@ Backend myagentd (services/myagentd, 358 pytest con ruff/format/mypy puliti):
   scritte dal motore, cancel/pausa durante chiamata LLM, checkpoint esclusi sensibili,
   rewind bloccato con altri run attivi, body limit 1 MiB (413 payload_too_large), scope,
   limite connessioni SSE e ticket rate-limit.
+- Modalità di permesso stile DeepSeek Harness (commit `fc94db3`): `read-only`,
+  `workspace-write` (default), `danger-full-access`, `auto-review` (+ alias `auto`,
+  `custom` derivato per legacy); campo top-level `permission_mode` in `POST /runs`
+  (default `MYAGENTD_PERMISSION_MODE`); sandbox read-only bwrap (root e /tmp ro),
+  approval `never` per danger-full-access, auto-review con revisore LLM (stesso
+  provider/modello del run) su R1–R3, JSON severo low/medium/high, deny → Approval
+  utente `source=auto_review`, fallimento → `auto_review_failed` senza esecuzione;
+  usage/costo del revisore nel budget, eventi/audit `auto_review.*`, contatore
+  `auto_reviews`; migrazione DB `runs.permission_mode`, `approvals.source/review`;
+  37 test dedicati. Limiti F1: revisore stesso modello e non configurabile, R0
+  esente dalla review (scelta di costo, deviazione da DSH), nessun grant
+  persistente, niente `PATCH /runs/{id}/permission`, `/permission` o catalogo,
+  subagenti legacy (R0), UI: solo selettore d'anteprima in Opzioni avanzate.
 - CI: job backend (Python 3.12 e 3.13), frontend (typecheck/test/audit:css/build), docs
   (file chiave + OpenAPI + Redocly). Non coperti: Tauri, Android, screenshot, firme,
   SBOM/license policy, secret scan.
@@ -187,6 +201,11 @@ Documentazione e ricerca:
   finché non c'è il backend (e niente "Mostra esempi"/modalità esempio).
 - Schedulazioni, MCP, skill/plugin, memoria/RAG, ricerca web, export/import, token API,
   push notifications, guida Tailscale, computer use (DeskDive, Fase 11) non implementati.
+- Permessi: il selettore in UI è solo anteprima; mancano cambio a runtime
+  (`PATCH /runs/{id}/permission`), `/permission`, catalogo `GET /permission-modes`,
+  default per progetto/conversazione, override provider/modello del revisore,
+  review anche per R0, grant persistenti/regole per tool/path, auto-review con
+  approval `never`. I subagenti restano legacy (R0, senza revisione).
 
 
 4. PROSSIMI LAVORI IN ORDINE DI PRIORITÀ
@@ -372,6 +391,7 @@ build) e docs. Non esegue Tauri/Android/screenshot/firme/SBOM/secret scan.
 - docs/research/team-design.md — progetto runtime team.
 - docs/research/security-audit.md — 16 finding e limiti (F-01..F-16).
 - docs/research/api-conformance.md — analisi storica (78/80); conteggio aggiornato in docs/planning/02-api-contract.md (88 implementate, 70 mancanti).
+- docs/research/dsh-permission-modes.md, permission-modes-alternatives.md, permission-modes-ux.md, myagent-permission-modes-design.md — modalità di permesso e auto-review.
 - docs/planning/README.md + 01..09 — gap analysis 21/12/2026: backend, API, sicurezza, UI, Android, piattaforma/release, estensibilità, QA/doc, priorità. Ripartire da 09-priorities.md.
 - docs/research/ui-*.md — audit UI: storici (visual, copy, a11y, interazioni, deadcode, IA,
   finale, a11y-postfix) + ondata 3 (ui-round2-critique, ui-round2-ux, ui-round2-final).
@@ -386,7 +406,8 @@ Codice chiave backend: myagentd/runtime/engine.py (loop agenti, tool, Auto Promp
 subagenti, ask, verifier), myagentd/runtime/service.py (API run/progetti/approvazioni),
 myagentd/runtime/autoprompt.py, myagentd/runtime/subagents.py, myagentd/workflows/,
 myagentd/team/, myagentd/tools/registry.py, myagentd/tools/http_fetch.py,
-myagentd/policy/engine.py, myagentd/sandbox/bwrap.py, myagentd/checkpoints/, myagentd/pool/,
+myagentd/policy/engine.py, myagentd/policy/modes.py, myagentd/sandbox/bwrap.py,
+myagentd/runtime/autoreview.py, myagentd/checkpoints/, myagentd/pool/,
 myagentd/auth/, myagentd/api/routers/.
 UI: apps/desktop/src/App.tsx (shell/rotte), components/StartView.tsx (Home), Sidebar.tsx,
 ConversationView.tsx, ProviderView.tsx, SettingsView.tsx, UsageSection.tsx,
@@ -398,6 +419,8 @@ Android: apps/android/app/src/main/kotlin/com/myagent/android/{onboarding,ui,api
 
 7. ULTIMI COMMIT (dal più recente)
 ----------------------------------
+fc94db3 feat(harness): add DSH-style permission modes with auto-review
+ce04695 docs(research): DSH permission modes, alternatives, UX and mYagent design
 50ae0a3 docs: add code-grounded gap analysis and fix stale status docs
 c4d9742 docs: refresh handoff and historical audit links after round 2
 1740c69 feat(ui): round 2 tool-not-showcase reset (chat-first home, Inter, plain settings)
@@ -416,8 +439,8 @@ c4d9742 docs: refresh handoff and historical audit links after round 2
 4abca86 ci: run backend checks on Python 3.12 and 3.13; document workflow YAML v1
 9fa2d68 feat(backend): add validated workflow definitions and CRUD
 
-(NB: il commit che aggiorna questo file è immediatamente successivo a 50ae0a3;
-git log -3 lo mostra.)
+(NB: i commit successivi a fc94db3 aggiornano questo file e la documentazione;
+git log -3 li mostra.)
 
 
 8. CHECKLIST DI RIPRESA (prossima sessione)
