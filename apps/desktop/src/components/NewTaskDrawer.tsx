@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
-import { Cpu, ShieldCheck, Sparkles, X } from "lucide-react";
-import { brand } from "../config/brand";
+import { X } from "lucide-react";
 
 export type AutonomyLevel = "manual" | "assisted" | "autonomous";
 
@@ -38,17 +37,17 @@ const autonomyOptions: Array<{
   {
     id: "manual",
     label: "Manuale",
-    description: "Chiede conferma per ogni azione che modifica lo stato.",
+    description: "Chiede conferma prima di ogni modifica.",
   },
   {
     id: "assisted",
     label: "Assistita",
-    description: "Esegue le azioni consentite e chiede conferma per quelle sensibili.",
+    description: "Fa le azioni consentite; chiede conferma per quelle rischiose.",
   },
   {
     id: "autonomous",
     label: "Autonoma",
-    description: "Procede entro budget e policy, senza conferme superflue.",
+    description: "Procede entro i limiti, senza chiedere ogni volta.",
   },
 ];
 
@@ -84,6 +83,9 @@ export function NewTaskDrawer({
   }, [open]);
 
   if (!open) return null;
+
+  const selectedAutonomy =
+    autonomyOptions.find((option) => option.id === autonomy) ?? autonomyOptions[1];
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -153,7 +155,7 @@ export function NewTaskDrawer({
             type="button"
             className="icon-button"
             onClick={onClose}
-            aria-label="Chiudi il composer"
+            aria-label="Chiudi Nuova attività"
           >
             <X size={18} strokeWidth={1.8} aria-hidden="true" />
           </button>
@@ -169,8 +171,8 @@ export function NewTaskDrawer({
               id="new-task-goal"
               value={goal}
               onChange={(event) => onGoalChange(event.target.value)}
-              placeholder="Descrivi cosa deve ottenere il team. Puoi essere breve: in modalità Auto Prompting il primo passo è chiarire il piano."
-              rows={5}
+              placeholder="Cosa vuoi ottenere? Una frase basta."
+              rows={4}
               maxLength={4000}
               aria-describedby="new-task-counter new-task-preview-note"
             />
@@ -182,9 +184,10 @@ export function NewTaskDrawer({
           <fieldset className="field field--fieldset">
             <legend className="field__label">Livello di autonomia</legend>
             <div
-              className="autonomy-options"
+              className="autonomy-segments"
               role="radiogroup"
               aria-label="Livello di autonomia"
+              aria-describedby="autonomy-description"
             >
               {autonomyOptions.map((option, index) => {
                 const selected = autonomy === option.id;
@@ -196,116 +199,86 @@ export function NewTaskDrawer({
                     role="radio"
                     aria-checked={selected}
                     tabIndex={selected ? 0 : -1}
-                    className={`autonomy-option${selected ? " is-selected" : ""}`}
+                    className={`autonomy-segment${selected ? " is-selected" : ""}`}
                     onClick={() => onAutonomyChange(option.id)}
                     onKeyDown={(event) => handleAutonomyKeyDown(event, index)}
                   >
-                    <span className="autonomy-option__top">
-                      <strong>{option.label}</strong>
-                      <span className="radio-mark" aria-hidden="true" />
-                    </span>
-                    <span className="autonomy-option__copy">{option.description}</span>
+                    {option.label}
                   </button>
                 );
               })}
             </div>
-          </fieldset>
-
-          <fieldset className="field field--fieldset">
-            <legend className="field__label">Auto Prompting</legend>
-            <div className={`autoprompt-option${autoPrompt ? " is-on" : ""}`}>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={autoPrompt}
-                aria-label="Auto Prompting"
-                className="switch"
-                onClick={() => onAutoPromptChange(!autoPrompt)}
-              >
-                <span className="switch__thumb" />
-              </button>
-              <div className="autoprompt-option__copy">
-                <strong>Loop annidati</strong>
-                <span>
-                  Piano strutturato → prompt per task → tool loop → verifier →
-                  replan.
-                </span>
-              </div>
-              <span className="soft-badge">demo</span>
-            </div>
-            <div className="loop-rounds">
-              <label htmlFor="new-task-loop-rounds">Round massimi</label>
-              <select
-                id="new-task-loop-rounds"
-                value={loopRounds}
-                disabled={!autoPrompt}
-                onChange={(event) => onLoopRoundsChange(Number(event.target.value))}
-              >
-                <option value={1}>1 · esecuzione + verifica</option>
-                <option value={2}>2 · un replan</option>
-                <option value={3}>3 · due replan</option>
-              </select>
-            </div>
-            <span className="field__hint">
-              Cap 5 lato motore · ogni chiamata consuma budget
-            </span>
-            <div
-              className={`autoprompt-option${planReview ? " is-on" : ""}${
-                !autoPrompt ? " is-disabled" : ""
-              }`}
-            >
-              <button
-                type="button"
-                role="switch"
-                aria-checked={planReview}
-                aria-label="Plan Review"
-                className="switch"
-                disabled={!autoPrompt}
-                onClick={() => onPlanReviewChange(!planReview)}
-              >
-                <span className="switch__thumb" />
-              </button>
-              <div className="autoprompt-option__copy">
-                <strong>Pianifica prima</strong>
-                <span>
-                  Il run si ferma dopo il piano: revisione e approvazione prima del
-                  primo task.
-                </span>
-              </div>
-              <span className="soft-badge">demo</span>
-            </div>
-          </fieldset>
-
-          <div className="drawer__context">
-            <div className="context-row">
-              <span className="context-row__icon">
-                <Cpu size={14} strokeWidth={1.8} aria-hidden="true" />
-              </span>
-              <div>
-                <span>Modello</span>
-                <strong>Auto · bilanciato</strong>
-              </div>
-              <span className="soft-badge">demo</span>
-            </div>
-            <div className="context-row">
-              <span className="context-row__icon">
-                <ShieldCheck size={14} strokeWidth={1.8} aria-hidden="true" />
-              </span>
-              <div>
-                <span>Budget attività</span>
-                <strong>2,00 $ · 20 iterazioni</strong>
-              </div>
-              <span className="soft-badge">demo</span>
-            </div>
-          </div>
-
-          <div className="preview-note" role="note" id="new-task-preview-note">
-            <Sparkles size={15} strokeWidth={1.8} aria-hidden="true" />
-            <p>
-              Questa è l’anteprima del composer. L’invio a <strong>{brand.name}</strong> non è
-              collegato al runtime in questa fase: nessuna attività verrà avviata.
+            <p className="autonomy-description" id="autonomy-description">
+              {selectedAutonomy?.description}
             </p>
-          </div>
+          </fieldset>
+
+          <details className="drawer__advanced">
+            <summary className="drawer__advanced-summary">Opzioni avanzate</summary>
+            <div className="drawer__advanced-body">
+              <div className="option-row">
+                <div className="option-row__copy">
+                  <span className="option-row__label" id="new-task-auto-plan-label">
+                    Pianificazione automatica
+                  </span>
+                  <span className="option-row__description">
+                    Piano, un prompt per ogni compito e un controllo; se serve si
+                    riparte dal piano.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autoPrompt}
+                  aria-labelledby="new-task-auto-plan-label"
+                  className="switch"
+                  onClick={() => onAutoPromptChange(!autoPrompt)}
+                >
+                  <span className="switch__thumb" />
+                </button>
+              </div>
+
+              <div className="option-row option-row--select">
+                <label htmlFor="new-task-loop-rounds">Passaggi massimi</label>
+                <select
+                  id="new-task-loop-rounds"
+                  value={loopRounds}
+                  disabled={!autoPrompt}
+                  onChange={(event) => onLoopRoundsChange(Number(event.target.value))}
+                >
+                  <option value={1}>1 · esegui e verifica</option>
+                  <option value={2}>2 · rivedi il piano una volta</option>
+                  <option value={3}>3 · rivedi il piano due volte</option>
+                </select>
+              </div>
+
+              <div className={`option-row${!autoPrompt ? " is-disabled" : ""}`}>
+                <div className="option-row__copy">
+                  <span className="option-row__label" id="new-task-plan-review-label">
+                    Revisione del piano
+                  </span>
+                  <span className="option-row__description">
+                    Si ferma dopo il piano e aspetta il tuo ok prima di iniziare.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={planReview}
+                  aria-labelledby="new-task-plan-review-label"
+                  className="switch"
+                  disabled={!autoPrompt}
+                  onClick={() => onPlanReviewChange(!planReview)}
+                >
+                  <span className="switch__thumb" />
+                </button>
+              </div>
+            </div>
+          </details>
+
+          <p className="drawer__note" role="note" id="new-task-preview-note">
+            Anteprima: l’invio non è collegato al runtime.
+          </p>
 
           {feedback ? (
             <p className="form-feedback" role="status">
@@ -321,7 +294,7 @@ export function NewTaskDrawer({
               type="submit"
               className="button button--primary"
               disabled={!goal.trim()}
-              title={goal.trim() ? undefined : "Scrivi un obiettivo per abilitare il pulsante"}
+              title={goal.trim() ? undefined : "Scrivi prima un obiettivo"}
               aria-describedby="new-task-preview-note"
             >
               Avvia attività

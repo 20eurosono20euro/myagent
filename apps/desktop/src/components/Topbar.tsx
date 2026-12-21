@@ -1,19 +1,14 @@
-import { Plus, Search } from "lucide-react";
+import { Search } from "lucide-react";
 
 interface TopbarProps {
   onOpenPalette: () => void;
-  onNewTask: () => void;
   currentPage: string;
 }
 
-export function Topbar({ onOpenPalette, onNewTask, currentPage }: TopbarProps) {
+export function Topbar({ onOpenPalette, currentPage }: TopbarProps) {
   return (
     <header className="topbar">
       <nav className="topbar__crumb" aria-label="Percorso">
-        <span className="topbar__crumb-muted">Workspace</span>
-        <span className="topbar__crumb-sep" aria-hidden="true">
-          /
-        </span>
         <span className="topbar__crumb-current">{currentPage}</span>
       </nav>
 
@@ -27,16 +22,6 @@ export function Topbar({ onOpenPalette, onNewTask, currentPage }: TopbarProps) {
           <Search size={15} strokeWidth={1.8} aria-hidden="true" />
           <span className="command-trigger__label">Cerca</span>
           <kbd className="command-trigger__kbd">Ctrl K</kbd>
-        </button>
-
-        <button
-          type="button"
-          className="icon-button"
-          onClick={onNewTask}
-          aria-label="Apri il composer per una nuova attività"
-          title="Nuova attività"
-        >
-          <Plus size={18} strokeWidth={1.8} aria-hidden="true" />
         </button>
       </div>
     </header>

@@ -18,8 +18,8 @@
   /* Inchiostro */
   --text: #f2eadf;
   --text-2: #cec2b0;
-  --muted: #9a8e7d;
-  --faint: #8c8170;
+  --muted: #a99d8c;
+  --faint: #9a8e7d;
 
   /* Accento: lilla spento, usato con parsimonia. */
   --violet-200: #e0d3e8;
@@ -42,6 +42,7 @@
   --border: rgba(243, 235, 222, 0.1);
   --border-strong: rgba(243, 235, 222, 0.19);
   --border-subtle: rgba(243, 235, 222, 0.06);
+  --control-border: #7c705e;
 
   /* Raggi e ombre: pochi, discreti. */
   --radius-sm: 6px;

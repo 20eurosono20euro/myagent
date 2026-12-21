@@ -6,10 +6,8 @@ import { ArrowDown, ArrowUp, CornerDownLeft, Search } from "lucide-react";
 export interface PaletteCommand {
   id: string;
   label: string;
-  group: string;
   hint: string;
   icon: LucideIcon;
-  available: boolean;
 }
 
 interface CommandPaletteProps {
@@ -28,9 +26,7 @@ export function CommandPalette({ open, commands, onClose, onSelect }: CommandPal
     const needle = query.trim().toLocaleLowerCase("it");
     if (!needle) return commands;
     return commands.filter((command) =>
-      `${command.label} ${command.group} ${command.hint}`
-        .toLocaleLowerCase("it")
-        .includes(needle),
+      `${command.label} ${command.hint}`.toLocaleLowerCase("it").includes(needle),
     );
   }, [commands, query]);
 
@@ -51,15 +47,11 @@ export function CommandPalette({ open, commands, onClose, onSelect }: CommandPal
   }, [filtered.length]);
 
   const activeCommand = filtered[activeIndex];
-  const activeOptionId = activeCommand
-    ? `palette-option-${activeCommand.id}`
-    : undefined;
+  const activeOptionId = activeCommand ? `palette-option-${activeCommand.id}` : undefined;
 
   useEffect(() => {
     if (!activeOptionId) return;
-    document
-      .getElementById(activeOptionId)
-      ?.scrollIntoView({ block: "nearest" });
+    document.getElementById(activeOptionId)?.scrollIntoView({ block: "nearest" });
   }, [activeOptionId]);
 
   if (!open) return null;
@@ -105,7 +97,7 @@ export function CommandPalette({ open, commands, onClose, onSelect }: CommandPal
         onKeyDown={handleKeyDown}
       >
         <div className="palette__search">
-          <Search size={17} strokeWidth={1.8} aria-hidden="true" />
+          <Search size={16} strokeWidth={1.8} aria-hidden="true" />
           <input
             ref={inputRef}
             value={query}
@@ -113,7 +105,7 @@ export function CommandPalette({ open, commands, onClose, onSelect }: CommandPal
               setQuery(event.target.value);
               setActiveIndex(0);
             }}
-            placeholder="Cerca schermate e comandi…"
+            placeholder="Cerca una schermata o un comando…"
             aria-label="Cerca schermate e comandi"
             role="combobox"
             aria-expanded="true"
@@ -133,7 +125,7 @@ export function CommandPalette({ open, commands, onClose, onSelect }: CommandPal
           aria-label="Comandi disponibili"
         >
           {filtered.length === 0 ? (
-            <p className="palette__empty">Nessun comando corrisponde alla ricerca.</p>
+            <p className="palette__empty">Nessun risultato.</p>
           ) : (
             filtered.map((command, index) => {
               const Icon = command.icon;
@@ -154,13 +146,8 @@ export function CommandPalette({ open, commands, onClose, onSelect }: CommandPal
                   <span className="palette__icon">
                     <Icon size={16} strokeWidth={1.8} aria-hidden="true" />
                   </span>
-                  <span className="palette__copy">
-                    <span className="palette__label">{command.label}</span>
-                    <span className="palette__group">{command.group}</span>
-                  </span>
-                  <span className={`palette__hint${command.available ? "" : " is-planned"}`}>
-                    {command.hint}
-                  </span>
+                  <span className="palette__label">{command.label}</span>
+                  <span className="palette__hint">{command.hint}</span>
                 </button>
               );
             })
@@ -177,8 +164,9 @@ export function CommandPalette({ open, commands, onClose, onSelect }: CommandPal
             <CornerDownLeft size={12} strokeWidth={1.8} aria-hidden="true" />
             apri
           </span>
-          <span className="palette__footer-note">
-            In questa anteprima sono attive Panoramica, Conversazioni, Provider &amp; chiavi e Impostazioni &gt; Usage
+          <span>
+            <kbd>Esc</kbd>
+            chiudi
           </span>
         </div>
       </div>

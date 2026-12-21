@@ -2,7 +2,7 @@
  * Demo fixture for the Conversation preview.
  *
  * Synthetic data only: no model, provider, shell or myagentd call is made.
- * The UI labels the screen as a demo and explains that sending is not wired.
+ * The UI explains that sending is not wired.
  */
 
 export type ConversationTone = "active" | "waiting" | "queued" | "done";
@@ -11,16 +11,6 @@ export type ToolCallStatus = "done" | "running" | "queued";
 export type PlanStepState = "done" | "active" | "queued";
 export type LoopPhase = "planning" | "executing" | "verifying" | "paused" | "done";
 export type LoopVerification = "unverified" | "verified" | "failed";
-
-export interface ConversationSummary {
-  id: string;
-  title: string;
-  project: string;
-  summary: string;
-  time: string;
-  statusLabel: string;
-  tone: ConversationTone;
-}
 
 export interface PlanStep {
   id: string;
@@ -49,7 +39,11 @@ export interface ConversationMessage {
   toolCalls?: ToolCallPreview[];
 }
 
-export interface ConversationPreview extends ConversationSummary {
+export interface ConversationPreview {
+  id: string;
+  title: string;
+  statusLabel: string;
+  tone: ConversationTone;
   modelId: string;
   agent: string;
   messages: ConversationMessage[];
@@ -62,7 +56,6 @@ export interface ConversationPreview extends ConversationSummary {
     innerIteration: number;
     maxInnerIterations: number;
     replans: number;
-    verifier: "model_self_review";
     verificationStatus: LoopVerification;
   };
   budget: {
@@ -81,52 +74,16 @@ export interface ConversationPreview extends ConversationSummary {
 export interface ConversationModel {
   id: string;
   name: string;
-  provider: string;
-  meta: string;
 }
 
 export const conversationModels: [
   ConversationModel,
   ...ConversationModel[],
 ] = [
-  {
-    id: "claude-sonnet-5-5",
-    name: "Claude Sonnet 5.5",
-    provider: "Anthropic",
-    meta: "pool 2/2",
-  },
-  {
-    id: "gpt-6-2-sol",
-    name: "GPT-6.2 Sol",
-    provider: "OpenAI",
-    meta: "pool 4/5 · 1 cooldown",
-  },
-  {
-    id: "deepseek-v4-1-flash",
-    name: "DeepSeek V4.1 Flash",
-    provider: "DeepSeek",
-    meta: "pool 3/3",
-  },
-  {
-    id: "qwen3-32b",
-    name: "Qwen3 32B",
-    provider: "Ollama locale",
-    meta: "nessuna chiave",
-  },
-];
-
-export const slashCommands: Array<{
-  id: string;
-  command: string;
-  description: string;
-}> = [
-  { id: "plan", command: "/plan", description: "Mostra o modifica il piano del run" },
-  { id: "run", command: "/run", description: "Avvia un’attività o un workflow" },
-  { id: "status", command: "/status", description: "Stato dell’agente e del servizio" },
-  { id: "cost", command: "/cost", description: "Token e costo stimato della sessione" },
-  { id: "compact", command: "/compact", description: "Compatta il contesto con riepilogo" },
-  { id: "tools", command: "/tools", description: "Elenca i tool disponibili" },
-  { id: "help", command: "/help", description: "Mostra tutti i comandi" },
+  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
+  { id: "gpt-6-2-sol", name: "GPT-6.2 Sol" },
+  { id: "deepseek-v4-1-flash", name: "DeepSeek V4.1 Flash" },
+  { id: "qwen3-32b", name: "Qwen3 32B" },
 ];
 
 const sharedPlan: PlanStep[] = [
@@ -138,7 +95,7 @@ const sharedPlan: PlanStep[] = [
   },
   {
     id: "usage",
-    label: "Collega la sezione Usage",
+    label: "Collega la sezione Utilizzo",
     meta: "in corso · 12s",
     state: "active",
   },
@@ -156,10 +113,7 @@ export const conversations: [
 ] = [
   {
     id: "usage-client",
-    title: "Collega Usage al backend",
-    project: "myagent-core",
-    summary: "Client tipizzato, sezione Usage e test di contratto",
-    time: "ora",
+    title: "Collega Utilizzo al backend",
     statusLabel: "In esecuzione",
     tone: "active",
     modelId: "claude-sonnet-5-5",
@@ -172,7 +126,6 @@ export const conversations: [
       innerIteration: 3,
       maxInnerIterations: 8,
       replans: 0,
-      verifier: "model_self_review",
       verificationStatus: "unverified",
     },
     messages: [
@@ -180,20 +133,20 @@ export const conversations: [
         id: "msg-user-1",
         role: "user",
         time: "14:32",
-        text: "Collega la schermata Usage all’endpoint `/usage/summary` e aggiungi i test di contratto. Se il pool Anthropic è al limite, passa a OpenAI.",
+        text: "Collega la schermata Utilizzo all’endpoint `/usage/summary` e aggiungi i test di contratto. Se le chiavi Anthropic sono al limite, passa a OpenAI.",
       },
       {
         id: "msg-assistant-1",
         role: "assistant",
         time: "14:32",
-        text: "Ho letto il contratto e il client generato. Procedo in tre passi: tipizzo il client, collego la sezione Usage, poi eseguo i test di contratto.",
+        text: "Ho letto il contratto e il client generato. Procedo in tre passi: tipizzo il client, collego la sezione Utilizzo, poi eseguo i test di contratto.",
         toolCalls: [
           {
             id: "call-plan-1",
             kind: "plan",
-            title: "Auto Prompting · piano",
+            title: "Piano di lavoro",
             status: "running",
-            meta: "3 task · round 1/2",
+            meta: "3 compiti · passaggio 1 di 2",
             open: true,
             steps: sharedPlan,
           },
@@ -204,7 +157,7 @@ export const conversations: [
             status: "done",
             meta: "docs/api/contract.md · 48 KB",
             output:
-              "Trovato /usage/summary con finestre e group_by. Il modello espone cost_hint; i prezzi restano lato backend.",
+              "Trovato /usage/summary con finestre e raggruppamenti. Il modello espone un costo stimato; i prezzi non sono nel client.",
           },
           {
             id: "call-shell-1",
@@ -226,14 +179,11 @@ export const conversations: [
       costLimitUsd: 2,
     },
     context: { usedPercent: 34, cachePercent: 61 },
-    permissions: ["R0 lettura", "R1 patch", "R2 shell · chiedi"],
+    permissions: ["Lettura", "Modifica file", "Comandi · con conferma"],
   },
   {
     id: "license-audit",
     title: "Audit licenze dipendenze",
-    project: "myagent-core",
-    summary: "Report licenze e compatibilità con Apache-2.0",
-    time: "ieri",
     statusLabel: "Completata",
     tone: "done",
     modelId: "gpt-6-2-sol",
@@ -246,7 +196,6 @@ export const conversations: [
       innerIteration: 4,
       maxInnerIterations: 8,
       replans: 0,
-      verifier: "model_self_review",
       verificationStatus: "verified",
     },
     messages: [
@@ -265,9 +214,9 @@ export const conversations: [
           {
             id: "call-plan-2",
             kind: "plan",
-            title: "Auto Prompting · piano",
+            title: "Piano di lavoro",
             status: "done",
-            meta: "2 task · verificato dal modello",
+            meta: "2 compiti · verificato dal modello",
             steps: [
               {
                 id: "licenses",
@@ -316,14 +265,11 @@ export const conversations: [
       costLimitUsd: 1,
     },
     context: { usedPercent: 18, cachePercent: 24 },
-    permissions: ["R0 lettura"],
+    permissions: ["Lettura"],
   },
   {
     id: "provider-pool",
-    title: "Refactor provider pool",
-    project: "myagent-core",
-    summary: "In attesa di approvazione per il comando di test",
-    time: "2 dic",
+    title: "Riorganizza le chiavi dei provider",
     statusLabel: "In pausa",
     tone: "waiting",
     modelId: "deepseek-v4-1-flash",
@@ -336,7 +282,6 @@ export const conversations: [
       innerIteration: 2,
       maxInnerIterations: 8,
       replans: 0,
-      verifier: "model_self_review",
       verificationStatus: "unverified",
     },
     messages: [
@@ -344,7 +289,7 @@ export const conversations: [
         id: "msg-user-3",
         role: "user",
         time: "17:05",
-        text: "Estrai il pool delle credenziali in un modulo separato e mantieni la compatibilità con i test esistenti.",
+        text: "Estrai la gestione delle chiavi in un modulo separato e mantieni la compatibilità con i test esistenti.",
       },
       {
         id: "msg-assistant-3",
@@ -367,7 +312,7 @@ export const conversations: [
     plan: [
       {
         id: "extract",
-        label: "Estrai il modulo pool",
+        label: "Estrai il modulo delle chiavi",
         meta: "completato",
         state: "done",
       },
@@ -385,7 +330,7 @@ export const conversations: [
       costLimitUsd: 1.5,
     },
     context: { usedPercent: 26, cachePercent: 39 },
-    permissions: ["R0 lettura", "R1 patch", "R2 shell · chiedi"],
+    permissions: ["Lettura", "Modifica file", "Comandi · con conferma"],
   },
 ];
 

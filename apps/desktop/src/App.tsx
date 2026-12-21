@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Plus } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { ActiveRuns } from "./components/ActiveRuns";
 import type { ApprovalDecision } from "./components/ApprovalsCard";
 import { ApprovalsCard } from "./components/ApprovalsCard";
@@ -42,24 +42,21 @@ export function App() {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [approvalDecision, setApprovalDecision] = useState<ApprovalDecision>("pending");
   const nextToastId = useRef(0);
+  const mainRef = useRef<HTMLElement>(null);
 
   const commands = useMemo<PaletteCommand[]>(
     () => [
       {
         id: "new-task",
         label: "Nuova attività",
-        group: "Azioni",
-        hint: "Apri composer",
+        hint: "Componi",
         icon: Plus,
-        available: true,
       },
       ...navItems.map((item) => ({
         id: item.id,
         label: item.label,
-        group: item.group,
-        hint: item.available ? "Apri" : "Pianificato",
+        hint: "Apri",
         icon: item.icon,
-        available: item.available,
       })),
     ],
     [],
@@ -81,7 +78,7 @@ export function App() {
           ? "mYagent · Conversazione"
           : activeView === "providers"
             ? "mYagent · Provider & chiavi"
-            : "mYagent · Panoramica";
+            : "mYagent";
   }, [activeView]);
 
   useEffect(() => {
@@ -119,28 +116,13 @@ export function App() {
       window.location.hash = nextHash;
     }
     setActiveView(view);
+    window.requestAnimationFrame(() => mainRef.current?.focus());
   }
 
   function handleNavigate(item: NavItem) {
-    if (item.id === "dashboard") {
-      navigate("dashboard");
-      return;
+    if (item.id === "dashboard" || item.id === "conversations" || item.id === "providers" || item.id === "settings") {
+      navigate(item.id);
     }
-    if (item.id === "settings") {
-      navigate("settings");
-      return;
-    }
-    if (item.id === "conversations") {
-      navigate("conversations");
-      return;
-    }
-    if (item.id === "providers") {
-      navigate("providers");
-      return;
-    }
-    showToast(
-      `“${item.label}” è pianificata per una fase successiva. In questa anteprima sono disponibili Panoramica, Conversazioni, Provider & chiavi e Impostazioni > Usage.`,
-    );
   }
 
   function handlePaletteSelect(id: string) {
@@ -154,30 +136,18 @@ export function App() {
     if (item) handleNavigate(item);
   }
 
-  function handleSettingsPlanned(label: string) {
-    showToast(
-      `“${label}” è pianificata per una fase successiva. In questa anteprima è attiva solo la sezione Usage.`,
-    );
-  }
-
   function handleApprovalDecision(decision: Exclude<ApprovalDecision, "pending">) {
     setApprovalDecision(decision);
-    showToast(
-      "Anteprima locale: la decisione è stata registrata solo nell’interfaccia. Nessun comando è stato eseguito.",
-    );
+    showToast("Decisione registrata solo nell’anteprima. Nessun comando eseguito.");
   }
 
   function handleNewTaskSubmit(draft: NewTaskDraft) {
-    const loopLabel = draft.autoPrompt
-      ? `Auto Prompting attivo, ${draft.loopRounds} round massimi`
-      : "Auto Prompting disattivato";
-    const planLabel = draft.planReview ? " · Plan Review attivo" : "";
-    const feedback = `Anteprima: nessuna attività è stata inviata. ${loopLabel}${planLabel}. Il runtime sarà collegato in Fase 4.`;
-    setDrawerFeedback(feedback);
+    const planLabel = draft.autoPrompt ? " Pianificazione automatica attiva." : "";
+    setDrawerFeedback(`Anteprima: nessuna attività inviata.${planLabel}`);
     showToast(
       `Anteprima: “${draft.goal.slice(0, 48)}${
         draft.goal.length > 48 ? "…" : ""
-      }” non è stata inviata. Il runtime sarà collegato in Fase 4.`,
+      }” non è stata inviata.`,
     );
   }
 
@@ -202,24 +172,20 @@ export function App() {
         <Sidebar activeId={activeView} onNavigate={handleNavigate} runtime={runtime} />
 
         <div className="app-main">
-          <Topbar
-            currentPage={
-              activeView === "settings"
-                ? "Impostazioni"
-                : activeView === "conversations"
-                  ? "Conversazione"
-                  : activeView === "providers"
-                    ? "Provider & chiavi"
-                    : "Panoramica"
-            }
-            onOpenPalette={() => setPaletteOpen(true)}
-            onNewTask={() => {
-              setDrawerFeedback(null);
-              setDrawerOpen(true);
-            }}
-          />
+          {activeView !== "dashboard" ? (
+            <Topbar
+              currentPage={
+                activeView === "settings"
+                  ? "Impostazioni"
+                  : activeView === "conversations"
+                    ? "Conversazione"
+                    : "Provider & chiavi"
+              }
+              onOpenPalette={() => setPaletteOpen(true)}
+            />
+          ) : null}
 
-          <main className="workspace" id="main-content">
+          <main className="workspace" id="main-content" ref={mainRef} tabIndex={-1}>
             {activeView === "dashboard" ? (
               <>
                 <header className="home-head">
@@ -228,39 +194,47 @@ export function App() {
                     <h1>Bentornato.</h1>
                     <p>Ecco dove eravamo rimasti.</p>
                   </div>
-                  <button
-                    type="button"
-                    className="button button--primary"
-                    onClick={() => {
-                      setDrawerFeedback(null);
-                      setDrawerOpen(true);
-                    }}
-                  >
-                    <Plus size={16} strokeWidth={2.1} aria-hidden="true" />
-                    Nuova attività
-                  </button>
+                  <div className="home-head__actions">
+                    <button
+                      type="button"
+                      className="icon-button"
+                      onClick={() => setPaletteOpen(true)}
+                      aria-label="Cerca o esegui un comando"
+                      title="Cerca (Ctrl K)"
+                    >
+                      <Search size={17} strokeWidth={1.8} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="button button--primary"
+                      onClick={() => {
+                        setDrawerFeedback(null);
+                        setDrawerOpen(true);
+                      }}
+                    >
+                      <Plus size={16} strokeWidth={2.1} aria-hidden="true" />
+                      Nuova attività
+                    </button>
+                  </div>
                 </header>
 
                 <div className="home-grid">
-                  <ActiveRuns runs={runs} />
                   <ApprovalsCard
                     approval={approval}
                     decision={approvalDecision}
                     onDecision={handleApprovalDecision}
                   />
+                  <ActiveRuns runs={runs} onOpenRun={() => navigate("conversations")} />
                 </div>
 
                 <p className="home-demo">
-                  Dati demo · questa è un’anteprima locale, nessun server è collegato.
+                  Dati di esempio · anteprima locale, nessun server collegato.
                 </p>
               </>
             ) : activeView === "providers" ? (
               <ProviderView onNotice={showToast} />
             ) : activeView === "settings" ? (
-              <SettingsView
-                onPlanned={handleSettingsPlanned}
-                onOpenProviders={() => navigate("providers")}
-              />
+              <SettingsView />
             ) : (
               <ConversationView onNotice={showToast} />
             )}

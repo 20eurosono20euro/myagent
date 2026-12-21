@@ -105,7 +105,7 @@ try {
   }
   if (isConversation) {
     const conversationHeading = await page
-      .getByRole("heading", { name: "Collega Usage al backend" })
+      .getByRole("heading", { name: "Collega Utilizzo al backend" })
       .count();
     if (conversationHeading === 0) {
       errors.push("La schermata Conversazione non è visibile.");

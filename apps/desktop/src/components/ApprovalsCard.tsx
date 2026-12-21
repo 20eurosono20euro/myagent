@@ -1,4 +1,3 @@
-import { Check, Clock3, ShieldCheck, Terminal, X } from "lucide-react";
 import type { ApprovalPreview } from "../preview/dashboard";
 
 export type ApprovalDecision = "pending" | "approved" | "rejected";
@@ -14,82 +13,46 @@ export function ApprovalsCard({ approval, decision, onDecision }: ApprovalsCardP
     <section className="panel approvals-panel" aria-labelledby="approvals-title">
       <header className="panel__head">
         <h2 id="approvals-title">Da approvare</h2>
-        {decision === "pending" ? (
-          <span className="panel__meta">1 richiesta</span>
-        ) : (
-          <span className="panel__meta">gestita</span>
-        )}
+        <span className="panel__meta approvals-panel__meta">Dati di esempio</span>
       </header>
 
       {decision === "pending" ? (
         <div className="approval">
-          <div className="approval__owner">
-            <span className="avatar avatar--sm" aria-hidden="true">
-              D
-            </span>
-            <div>
-              <strong>{approval.agent}</strong>
-              <span>chiede il permesso</span>
+          <p className="approval__request">
+            <strong className="approval__agent">{approval.agent}</strong>{" "}
+            <span className="approval__action">{approval.action}</span>
+          </p>
+
+          <code className="approval__command">{approval.command}</code>
+
+          <div className="approval__footer">
+            <span className="approval__risk">{approval.risk}</span>
+            <div className="approval__actions">
+              <button
+                type="button"
+                className="button button--ghost button--sm"
+                onClick={() => onDecision("rejected")}
+              >
+                Rifiuta
+              </button>
+              <button
+                type="button"
+                className="button button--primary button--sm"
+                onClick={() => onDecision("approved")}
+              >
+                Approva
+              </button>
             </div>
-          </div>
-
-          <span className="approval__action">{approval.action}</span>
-          <code className="approval__command">
-            <Terminal size={13} strokeWidth={1.8} aria-hidden="true" />
-            <span>{approval.command}</span>
-          </code>
-
-          <div className="approval__meta">
-            <span className="risk-chip">{approval.risk}</span>
-            <span className="approval__expiry">
-              <Clock3 size={12} strokeWidth={1.8} aria-hidden="true" />
-              scade alle {approval.expires}
-            </span>
-          </div>
-
-          <div className="approval__actions">
-            <button
-              type="button"
-              className="button button--ghost button--sm"
-              onClick={() => onDecision("rejected")}
-            >
-              <X size={14} strokeWidth={2} aria-hidden="true" />
-              Rifiuta
-            </button>
-            <button
-              type="button"
-              className="button button--primary button--sm"
-              onClick={() => onDecision("approved")}
-            >
-              <Check size={14} strokeWidth={2.2} aria-hidden="true" />
-              Approva
-            </button>
           </div>
         </div>
       ) : (
-        <div className={`approval-result approval-result--${decision}`}>
-          <span className="approval-result__icon" aria-hidden="true">
-            {decision === "approved" ? (
-              <Check size={17} strokeWidth={2.2} />
-            ) : (
-              <X size={17} strokeWidth={2.2} />
-            )}
-          </span>
-          <div>
-            <strong>
-              {decision === "approved"
-                ? "Approvazione registrata (solo UI)"
-                : "Richiesta rifiutata (solo UI)"}
-            </strong>
-            <span>Anteprima locale: nessun comando è stato eseguito.</span>
-          </div>
-        </div>
+        <p
+          className={`approval-result approval-result--${decision}`}
+          role="status"
+        >
+          Decisione demo registrata · nessun comando eseguito.
+        </p>
       )}
-
-      <footer className="approval-policy">
-        <ShieldCheck size={13} strokeWidth={1.8} aria-hidden="true" />
-        <span>Le azioni sensibili richiedono sempre una conferma esplicita.</span>
-      </footer>
     </section>
   );
 }

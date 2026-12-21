@@ -1,17 +1,14 @@
 import { brand } from "../config/brand";
 import { navItems, type NavItem } from "../config/navigation";
-import type { RuntimePreview } from "../preview/dashboard";
 import { BrandMark } from "./BrandMark";
 
 interface SidebarProps {
   activeId: string;
-  runtime: RuntimePreview;
+  runtime: { status: string };
   onNavigate: (item: NavItem) => void;
 }
 
 export function Sidebar({ activeId, runtime, onNavigate }: SidebarProps) {
-  const availableItems = navItems.filter((item) => item.available);
-
   return (
     <aside className="sidebar" aria-label="Navigazione principale">
       <div className="sidebar__brand">
@@ -20,7 +17,7 @@ export function Sidebar({ activeId, runtime, onNavigate }: SidebarProps) {
       </div>
 
       <nav className="sidebar__nav" aria-label="Sezioni">
-        {availableItems.map((item) => {
+        {navItems.map((item) => {
           const Icon = item.icon;
           const active = item.id === activeId;
           return (
@@ -46,7 +43,7 @@ export function Sidebar({ activeId, runtime, onNavigate }: SidebarProps) {
         role="status"
         aria-label="Stato del runtime (dati di anteprima)"
       >
-        <span className="status-dot status-dot--mint" aria-hidden="true" />
+        <span className="status-dot runtime-line__dot" aria-hidden="true" />
         <span>{runtime.status}</span>
         <span className="runtime-line__version">v{brand.versionLabel}</span>
       </div>
