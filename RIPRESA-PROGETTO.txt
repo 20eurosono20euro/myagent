@@ -3,9 +3,59 @@ mYagent — RIPRESA DEL PROGETTO
 Data: 21 dicembre 2026
 Cartella: /home/neokov/MyAgent
 Branch: main — albero pulito
-Ultimo commit di codice/docs: 1740c69 ("feat(ui): round 2 tool-not-showcase reset (chat-first home, Inter, plain settings)")
-Questo file: RIPRESA-PROGETTO.txt (aggiornato e committato subito dopo l'ondata UI round 2)
+Ultimo commit di codice/docs: 50ae0a3 ("docs: add code-grounded gap analysis and fix stale status docs")
+Questo file: RIPRESA-PROGETTO.txt (aggiornato con la gap analysis del 21/12/2026 e committato subito dopo)
 Verifica finale eseguita il 21/12/2026: backend 321 pytest verdi, UI 17 test Vitest verdi + audit:css pulito, pnpm verify ok, OpenAPI valido con Redocly, 0 link markdown rotti.
+Gap analysis: 9 report in docs/planning/ (indice in docs/planning/README.md; piano in docs/planning/09-priorities.md).
+
+
+0. SINTESI GAP ANALYSIS (21/12/2026) — COSA C'È DA FARE
+------------------------------------------------------
+Nove analisi indipendenti sul codice (docs/planning/01..09 + README) dicono che il
+collo di bottiglia non è il backend ma il percorso "installo → configuro una chiave →
+chat → approvo un'azione", interrotto in tre punti: contratto/API, client/auth desktop,
+guscio/packaging. Dettaglio in docs/planning/09-priorities.md.
+
+Fatto: backend nucleo (321 test), UI anteprima 4 viste (17 test, fixture), Android
+onboarding + layer Ktor (84 test, mock), CRUD/validazione workflow e agenti/team,
+hardening sicurezza (F-01/02/03/07/08/11 chiusi).
+
+Manca / da fare, in ordine:
+  OGGI/DOMANI
+  A1  Gate conformità API + allineamento contratto: 88/158 ops implementate, 70
+      mancanti; status/header/idempotenza (ticket 201, pause/resume/cancel 202,
+      Location/ETag, Idempotency-Key), schema Run (plan_version, checked_at,
+      previous_status, step_id/project_id), usage series, blocchi tool nei messaggi.
+      Vedi docs/planning/02-api-contract.md.
+  A2  POC Tauri + packaging + decisione sidecar/systemd: manca webkit2gtk4.1-devel
+      (root), niente src-tauri, niente rpmbuild; POC finestra+tray+RPM in container.
+  A3  Decisione flusso bootstrap/pairing/step-up desktop (senza terminale, admin solo
+      127.0.0.1:8766, token step-up su file 0600).
+  A4  Onestà UI: thread/modelli di esempio marker, un solo stato esempio, default
+      vuoto + "Mostra esempi" (opzionale), copy "Avvia/Invia", etc.
+  QUESTA SETTIMANA
+  B1  Client TS generato da OpenAPI + ApiClient/auth (bootstrap/pairing/claim/refresh,
+      token in memoria, switch 8765/8766, stato connesso/non collegato, Problem).
+  B2  Schermata pilota Conversazione: chat reale + SSE + stop + persistenza (E2E con
+      daemon e provider fake; rimuovere fixture solo dopo E2E).
+  B3  Provider e chiavi reali da UI (admin listener + step-up, mascheratura, If-Match).
+  PROSSIME 2-4 SETTIMANE
+  C1  Run agentici, approvazioni, plan review, waiting_input, costo nel thread.
+  C2  Utilizzo reale con serie temporale 7/30/90 giorni.
+  C3  Verifier indipendente (provider/modello diverso; evidenze reali invariate).
+  C4  Tauri shell + RPM Fedora + start/stop daemon + tray + keyring + docs utente.
+  C5  QA/sicurezza: audit centralizzato, F-14 budget/token, limiti F-12, F-04
+      istruzioni, F-13 SSE/ticket, redazione note/approvazioni, TOCTOU rewind;
+      CI Android/Tauri/screenshot/secret scan/SBOM; contract test; docs allineati.
+  DOPO L'MVP DESKTOP (non ora): workflow F1, runtime team F1, Android pairing/chat
+      reale, MCP/skill/plugin/memoria/RAG/ricerca web/scheduler/export/import/token
+      API/push, multi-OS, DeskDive (Fase 11). Design pronti in docs/research/.
+  Verdetto sicurezza: utilizzabile in loopback come beta con rischi dichiarati; NON
+      pronto per esposizione reale tailnet/Tauri/Android (F-14 aperto, audit non
+      centralizzato, budget non applicato a metà stream, ecc.).
+  Nota: 1 settimana → A1–A4 + B1/B2 (chat vera con daemon avviato a mano); 4 settimane
+      → MVP desktop Fedora (RPM, pairing senza terminale, Provider, chat, run con
+      approvazioni/costo, Utilizzo, verifier, CI). Vedi 09-priorities.md §6.
 
 
 1. IN 60 SECONDI
@@ -25,8 +75,9 @@ Primo passo per riprendere:
   git status && git log --oneline -10
   less RIPRESA-PROGETTO.txt
   cd services/myagentd && ./scripts/check.sh      # 321 test attesi (se manca .venv, vedi §6)
-  cd ../.. && pnpm verify                         # typecheck + 22 test + audit:css + build
-Poi leggere §4 e scegliere il primo blocco: consigliato il motore workflow F1 (§4.1).
+  cd ../.. && pnpm verify                         # typecheck + 17 test + audit:css + build
+Poi leggere §0, docs/planning/09-priorities.md e §4: il prossimo blocco consigliato
+è chiudere l'MVP desktop (§4.0). Workflow/team F1 sono rimandati dopo l'MVP.
 
 
 2. COSA C'È E FUNZIONA (VERIFICATO)
@@ -139,7 +190,31 @@ Documentazione e ricerca:
 
 4. PROSSIMI LAVORI IN ORDINE DI PRIORITÀ
 ----------------------------------------
-4.1 [P0] Motore workflow F1 (E-06 parte 2)
+NOTA DI PRIORITÀ (gap analysis 21/12): il primo blocco è l'MVP desktop (§4.0). I
+blocchi 4.1 (workflow F1) e 4.2 (team F1) restano validi come design ma sono
+RIMANDATI dopo l'MVP desktop: non sono nei criteri di uscita §5.1 e non hanno un
+consumatore nell'app. Prima si chiude la promessa del contratto: oggi POST /runs
+rifiuta kind=team|workflow con validation_error mentre OpenAPI li ammette → codice
+d'errore stabile o rimozione dal contratto/OpenAPI.
+
+4.0 [P0] Percorso MVP desktop (dal basso verso l'alto)
+  Sintesi di docs/planning/09-priorities.md (leggi quel file per DoD, effort e rischi):
+  1. A1 Gate conformità API + allineamento contratto (test automatico OpenAPI↔route,
+     idempotenza/status/header/schema Run/usage series/blocchi tool).
+  2. A2 POC Tauri + packaging + decisione sidecar vs systemd (serve webkit2gtk4.1-devel
+     come root; niente packaging doppio).
+  3. A3 Decisione bootstrap/pairing/step-up desktop (admin solo loopback, helper locale
+     per token step-up 0600; test operatore→404 su route admin).
+  4. B1 Client TS generato + ApiClient/auth (token in memoria, refresh, due base URL,
+     stato connesso/non collegato, errori Problem).
+  5. B2 Conversazione pilota: chat + SSE + stop + persistenza contro daemon reale.
+  6. B3 Provider e chiavi reali (admin listener + step-up).
+  7. C1 Run/approvazioni/plan review/waiting_input/costo nel thread; C2 Utilizzo reale;
+     C3 verifier indipendente; C4 Tauri+RPM+servizio; C5 QA/sicurezza/doc.
+  Vedi §4.3 per i dettagli sul collegamento UI; §4.5 per i residui sicurezza;
+  §4.6 per il debito UI; docs/planning/01..08 per i singoli domini.
+
+4.1 [P1 — dopo l'MVP desktop] Motore workflow F1 (E-06 parte 2)
   Progetto: docs/research/workflow-engine-design.md (115 righe).
   Stato: definizioni CRUD/validate in myagentd/workflows/, nodi v1 ammessi start/end/agent/
   tool/approval/condition (DAG, niente cicli), ADR-0020.
@@ -154,7 +229,7 @@ Documentazione e ricerca:
   + migrazione, api/routers/workflows.py, tests/test_workflows_run.py. Aggiornare
   contract/OpenAPI/README/roadmap.
 
-4.2 [P0] Runtime team M-01 F1
+4.2 [P1 — dopo l'MVP desktop] Runtime team M-01 F1
   Progetto: docs/research/team-design.md (120 righe); definizioni già fatte (ADR-0021).
   F1: run kind="team" (riga runs + team_run_state), orchestratore deterministico (ThreadPool
   limitato), task board/DAG, mailbox persistente tipizzata, coordinatore con tool team.*
@@ -164,7 +239,7 @@ Documentazione e ricerca:
   GET /runs/{id}/team/tasks|messages, reassign/cancel, filtro team_run_id su /approvals.
   Aggiornare contract/OpenAPI/README.
 
-4.3 [P0] Collegamento UI ↔ backend (e poi Tauri)
+4.3 [P0] Collegamento UI ↔ backend (e poi Tauri) — vedi §4.0
   - Generare/definire un client TypeScript da docs/api/openapi.yaml e un ApiClient con stato
     connesso/non connesso; gestire auth (bootstrap/pairing/refresh) e token in memoria.
   - Collegare in ordine: stato/health, Utilizzo (serve serie temporale in /usage/summary o
@@ -196,6 +271,14 @@ Documentazione e ricerca:
   - AGENTS.md/CLAUDE.md non scrivibili dall'agente, ma il contenuto resta prompt fidato:
     valutare provenienza/approvazione delle istruzioni.
   - Aggiungere test: idempotenza, scope su tutte le route, audit centralizzato, fuzzing input.
+  - Dalla gap analysis 21/12 (docs/planning/03-security.md): F-14 APERTO (nessun
+    max_tokens al provider; budget solo pre-chiamata; stream interrotti senza usage;
+    max_tokens_per_step/max_concurrency ignorati); F-12 parziale (fs.read intero file,
+    task senza cap, DNS senza timeout, paginazione SQL); F-04 parziale (AGENTS.md
+    istruzioni ancora fidate); F-13 parziale (ticket SSE in query, non legato al device,
+    MAX(seq) globale); F-15 parziale (cancel pairing/cross-device, hint step-up); N-01
+    audit non centralizzato. Priorità: redazione centralizzata → F-14 → F-12 → F-04 →
+    F-13/F-15.
 
 4.6 [P1] UI e UX — rifiniture rimaste (dopo ondata 3)
   - Chiudere l'onestà: stato esempio unico + opzione "Mostra esempi" (default vuoto) per
@@ -287,7 +370,8 @@ build) e docs. Non esegue Tauri/Android/screenshot/firme/SBOM/secret scan.
 - docs/research/workflow-engine-design.md — progetto motore workflow (prossimo blocco).
 - docs/research/team-design.md — progetto runtime team.
 - docs/research/security-audit.md — 16 finding e limiti (F-01..F-16).
-- docs/research/api-conformance.md — 78 operazioni implementate, 80 mancanti, drift.
+- docs/research/api-conformance.md — analisi storica (78/80); conteggio aggiornato in docs/planning/02-api-contract.md (88 implementate, 70 mancanti).
+- docs/planning/README.md + 01..09 — gap analysis 21/12/2026: backend, API, sicurezza, UI, Android, piattaforma/release, estensibilità, QA/doc, priorità. Ripartire da 09-priorities.md.
 - docs/research/ui-*.md — audit UI: storici (visual, copy, a11y, interazioni, deadcode, IA,
   finale, a11y-postfix) + ondata 3 (ui-round2-critique, ui-round2-ux, ui-round2-final).
 - docs/04-design-system.md — design system e schermate reali.
@@ -313,6 +397,8 @@ Android: apps/android/app/src/main/kotlin/com/myagent/android/{onboarding,ui,api
 
 7. ULTIMI COMMIT (dal più recente)
 ----------------------------------
+50ae0a3 docs: add code-grounded gap analysis and fix stale status docs
+c4d9742 docs: refresh handoff and historical audit links after round 2
 1740c69 feat(ui): round 2 tool-not-showcase reset (chat-first home, Inter, plain settings)
 2b484a9 docs: add RIPRESA-PROGETTO.txt with next-session handoff
 3aa04f0 docs: update status for agents/teams CRUD, Android Ktor layer and CSS cleanup
@@ -329,20 +415,21 @@ Android: apps/android/app/src/main/kotlin/com/myagent/android/{onboarding,ui,api
 4abca86 ci: run backend checks on Python 3.12 and 3.13; document workflow YAML v1
 9fa2d68 feat(backend): add validated workflow definitions and CRUD
 
-(NB: i commit successivi a 1740c69 aggiornano questo file e la documentazione;
-git log -3 li mostra.)
+(NB: il commit che aggiorna questo file è immediatamente successivo a 50ae0a3;
+git log -3 lo mostra.)
 
 
 8. CHECKLIST DI RIPRESA (prossima sessione)
 -------------------------------------------
 [ ] git status pulito; git log -3
-[ ] Leggere RIPRESA-PROGETTO.txt, docs/00, docs/05, docs/research/README.md
-[ ] Eseguire ./scripts/check.sh (321 test) e pnpm verify
-[ ] Scegliere il blocco: 4.1 motore workflow F1 (consigliato) oppure 4.2 runtime team F1
-[ ] Aprire il design doc corrispondente e implementare a fette con test e `check.sh` verdi
-[ ] Aggiornare contract/OpenAPI/README/roadmap/decision-brief per ogni fetta
-[ ] Commit conventional (es. feat(backend): workflow engine F1 start→agent→end)
-[ ] Non dichiarare fatto ciò che non è verificato; niente funzioni finte nella UI
+[ ] Leggere RIPRESA-PROGETTO.txt (soprattutto §0), docs/00, docs/planning/README.md e 09-priorities.md
+[ ] Eseguire ./scripts/check.sh (321 test) e pnpm verify (17 test + audit:css + build)
+[ ] Primo task: A1 Gate conformità API + allineamento contratto (docs/planning/02-api-contract.md)
+[ ] In parallelo: A2 POC Tauri + dipendenze -devel (root) e A3 decisione auth/bootstrap/step-up
+[ ] Poi: B1 client TS + auth → B2 Conversazione pilota (chat+SSE+stop) → B3 Provider reali
+[ ] Workflow/team F1, Android reale, MCP/memoria: NON prima dell'MVP desktop (vedi §0)
+[ ] Aggiornare contract/OpenAPI/README/roadmap/decision-brief/planning per ogni fetta
+[ ] Commit conventional; test e `check.sh` verdi; non dichiarare fatto ciò che non è verificato
 
 
 9. REGOLE DEL PROGETTO (importanti)
