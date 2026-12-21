@@ -25,6 +25,7 @@ vivono qui. Formato: contesto → decisione → conseguenze → alternative.
 | [0018](0018-workspace-checkpoints.md) | Checkpoint workspace in store ombra, rewind esplicito | Accettato |
 | [0019](0019-read-only-subagents.md) | Subagenti read-only sincroni (v1) | Accettato |
 | [0020](0020-workflow-yaml-v1.md) | Workflow YAML v1: definizioni validate prima del motore | Accettato |
+| [0021](0021-agents-teams-definitions.md) | Agenti e team: definizioni validate prima del runtime | Accettato |
 
 ## Stato delle decisioni
 

@@ -30,7 +30,10 @@ class MainActivity : ComponentActivity() {
             MyAgentTheme {
                 OnboardingRoute(
                     viewModel = viewModel(
-                        factory = OnboardingViewModel.factory(initialDeviceName),
+                        factory = OnboardingViewModel.factory(
+                            initialDeviceName = initialDeviceName,
+                            appVersion = BuildConfig.VERSION_NAME,
+                        ),
                     ),
                 )
             }

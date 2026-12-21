@@ -32,6 +32,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -42,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -55,13 +57,20 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.myagent.android.R
+import com.myagent.android.api.ApiError
+import com.myagent.android.api.NetworkFailure
+import com.myagent.android.api.ServerUrlError
 import com.myagent.android.onboarding.DeviceNameError
+import com.myagent.android.onboarding.HealthCheckState
 import com.myagent.android.onboarding.ONBOARDING_TOTAL_STEPS
 import com.myagent.android.onboarding.OnboardingStep
 import com.myagent.android.onboarding.OnboardingUiState
 import com.myagent.android.onboarding.OnboardingViewModel
+import com.myagent.android.onboarding.PairedVia
 import com.myagent.android.onboarding.PairingCodeError
-import com.myagent.android.onboarding.ServerUrlError
+import com.myagent.android.onboarding.PairingIdError
+import com.myagent.android.onboarding.PairingProgress
+import com.myagent.android.onboarding.PairingStage
 import com.myagent.android.ui.theme.MyAgentMonoStyle
 import com.myagent.android.ui.theme.MyAgentTheme
 import com.myagent.android.ui.theme.StatusColors
@@ -83,9 +92,13 @@ fun OnboardingRoute(viewModel: OnboardingViewModel) {
         onServerUrlChange = viewModel::onServerUrlChange,
         onDeviceNameChange = viewModel::onDeviceNameChange,
         onPairingCodeChange = viewModel::onPairingCodeChange,
+        onPairingIdChange = viewModel::onPairingIdChange,
         onContinue = viewModel::onContinue,
         onBack = viewModel::onBack,
         onRestart = viewModel::onRestart,
+        onVerifyConnection = viewModel::onVerifyConnection,
+        onCheckConfirmation = viewModel::onCheckConfirmation,
+        onCancelPairing = viewModel::onCancelPairing,
     )
 }
 
@@ -95,9 +108,13 @@ internal fun OnboardingContent(
     onServerUrlChange: (String) -> Unit,
     onDeviceNameChange: (String) -> Unit,
     onPairingCodeChange: (String) -> Unit,
+    onPairingIdChange: (String) -> Unit,
     onContinue: () -> Unit,
     onBack: () -> Unit,
     onRestart: () -> Unit,
+    onVerifyConnection: () -> Unit,
+    onCheckConfirmation: () -> Unit,
+    onCancelPairing: () -> Unit,
 ) {
     val showBack = state.step != OnboardingStep.SERVER
 
@@ -132,8 +149,14 @@ internal fun OnboardingContent(
                     state = state,
                     onDeviceNameChange = onDeviceNameChange,
                     onPairingCodeChange = onPairingCodeChange,
+                    onPairingIdChange = onPairingIdChange,
                 )
-                OnboardingStep.VERIFICATION -> VerificationStep(state = state)
+                OnboardingStep.VERIFICATION -> VerificationStep(
+                    state = state,
+                    onVerifyConnection = onVerifyConnection,
+                    onCheckConfirmation = onCheckConfirmation,
+                    onCancelPairing = onCancelPairing,
+                )
                 OnboardingStep.SUMMARY -> SummaryStep(state = state)
             }
             Spacer(Modifier.height(24.dp))
@@ -191,7 +214,7 @@ private fun PreviewBadge() {
         ) {
             Icon(
                 imageVector = Icons.Default.Info,
-                contentDescription = null, // decorativa: il testo accanto dice già "Anteprima offline"
+                contentDescription = null, // decorativa: il testo accanto dice già "Anteprima locale"
                 tint = StatusColors.Amber,
                 modifier = Modifier.size(16.dp),
             )
@@ -337,6 +360,7 @@ private fun PairingStep(
     state: OnboardingUiState,
     onDeviceNameChange: (String) -> Unit,
     onPairingCodeChange: (String) -> Unit,
+    onPairingIdChange: (String) -> Unit,
 ) {
     Column {
         StepHeading(
@@ -365,8 +389,20 @@ private fun PairingStep(
                 ?: stringResource(R.string.onboarding_pairing_code_helper),
             isError = state.pairingCodeError != null,
             keyboardType = KeyboardType.Ascii,
-            imeAction = ImeAction.Done,
+            imeAction = ImeAction.Next,
             capitalization = KeyboardCapitalization.Characters,
+        )
+        Spacer(Modifier.height(8.dp))
+        OnboardingTextField(
+            value = state.pairingIdInput,
+            onValueChange = onPairingIdChange,
+            label = stringResource(R.string.onboarding_pairing_id_label),
+            placeholder = stringResource(R.string.onboarding_pairing_id_placeholder),
+            helperText = state.pairingIdError?.let { stringResource(it.messageRes()) }
+                ?: stringResource(R.string.onboarding_pairing_id_helper),
+            isError = state.pairingIdError != null,
+            keyboardType = KeyboardType.Ascii,
+            imeAction = ImeAction.Done,
         )
         Spacer(Modifier.height(16.dp))
         InfoCard(
@@ -381,8 +417,15 @@ private fun PairingStep(
     }
 }
 
+private enum class CheckTone { OK, PENDING, ERROR }
+
 @Composable
-private fun VerificationStep(state: OnboardingUiState) {
+private fun VerificationStep(
+    state: OnboardingUiState,
+    onVerifyConnection: () -> Unit,
+    onCheckConfirmation: () -> Unit,
+    onCancelPairing: () -> Unit,
+) {
     Column {
         StepHeading(
             title = stringResource(R.string.onboarding_verification_title),
@@ -401,7 +444,7 @@ private fun VerificationStep(state: OnboardingUiState) {
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 ChecklistRow(
-                    completed = true,
+                    tone = CheckTone.OK,
                     title = stringResource(R.string.onboarding_check_server_title),
                     detail = stringResource(
                         R.string.onboarding_check_server_detail,
@@ -410,53 +453,274 @@ private fun VerificationStep(state: OnboardingUiState) {
                     statusText = stringResource(R.string.onboarding_check_status_local),
                 )
                 ChecklistRow(
-                    completed = true,
+                    tone = CheckTone.OK,
                     title = stringResource(R.string.onboarding_check_code_title),
-                    detail = stringResource(R.string.onboarding_check_code_detail),
+                    detail = codeRowDetail(state),
                     statusText = stringResource(R.string.onboarding_check_status_local),
                 )
                 ChecklistRow(
-                    completed = false,
+                    tone = healthTone(state.health),
                     title = stringResource(R.string.onboarding_check_health_title),
-                    detail = stringResource(R.string.onboarding_check_health_detail),
-                    statusText = stringResource(R.string.onboarding_check_status_not_run),
+                    detail = healthDetail(state.health),
+                    statusText = healthStatus(state.health),
                 )
                 ChecklistRow(
-                    completed = false,
+                    tone = pairingTone(state.pairing),
                     title = stringResource(R.string.onboarding_check_admin_title),
-                    detail = stringResource(R.string.onboarding_check_admin_detail),
-                    statusText = stringResource(R.string.onboarding_check_status_not_run),
+                    detail = pairingDetail(state),
+                    statusText = pairingStatus(state.pairing),
                 )
                 ChecklistRow(
-                    completed = false,
+                    tone = claimTone(state.pairing),
                     title = stringResource(R.string.onboarding_check_claim_title),
-                    detail = stringResource(R.string.onboarding_check_claim_detail),
-                    statusText = stringResource(R.string.onboarding_check_status_not_run),
+                    detail = claimDetail(state.pairing),
+                    statusText = claimStatus(state.pairing),
                 )
             }
         }
         Spacer(Modifier.height(16.dp))
+        ConnectionActions(
+            state = state,
+            onVerifyConnection = onVerifyConnection,
+            onCheckConfirmation = onCheckConfirmation,
+            onCancelPairing = onCancelPairing,
+        )
+        Spacer(Modifier.height(16.dp))
         InfoCard(
-            title = stringResource(R.string.onboarding_verification_banner_title),
-            body = stringResource(R.string.onboarding_verification_banner_body),
+            title = stringResource(
+                if (state.isPreviewOnly) {
+                    R.string.onboarding_verification_banner_title
+                } else {
+                    R.string.onboarding_verification_paired_banner_title
+                },
+            ),
+            body = stringResource(
+                if (state.isPreviewOnly) {
+                    R.string.onboarding_verification_banner_body
+                } else {
+                    R.string.onboarding_verification_paired_banner_body
+                },
+            ),
         )
     }
 }
 
 @Composable
+private fun ConnectionActions(
+    state: OnboardingUiState,
+    onVerifyConnection: () -> Unit,
+    onCheckConfirmation: () -> Unit,
+    onCancelPairing: () -> Unit,
+) {
+    val busy = state.isCheckingConnection
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+            onClick = onVerifyConnection,
+            enabled = !busy && state.normalizedServerUrl != null,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.action_verify_connection),
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+        if (state.pairing.stage == PairingStage.WAITING_CONFIRMATION) {
+            OutlinedButton(
+                onClick = onCheckConfirmation,
+                enabled = !busy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.action_check_confirmation),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+            OutlinedButton(
+                onClick = onCancelPairing,
+                enabled = !busy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.action_cancel_pairing),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+            state.pairing.error?.let { error ->
+                ConnectionErrorCard(error)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConnectionErrorCard(error: ApiError) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Icon(
+                imageVector = Icons.Default.Warning,
+                contentDescription = null, // lo stato è scritto nel testo
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = error.userMessage(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+    }
+}
+
+@Composable
+private fun codeRowDetail(state: OnboardingUiState): String = when (state.pairing.stage) {
+    PairingStage.SUBMITTING,
+    PairingStage.WAITING_CONFIRMATION,
+    PairingStage.PAIRED,
+    -> stringResource(R.string.onboarding_check_code_detail_sent)
+    PairingStage.FAILED -> stringResource(R.string.onboarding_check_code_detail_attempted)
+    else -> stringResource(R.string.onboarding_check_code_detail_not_sent)
+}
+
+@Composable
+private fun healthTone(health: HealthCheckState): CheckTone = when (health) {
+    HealthCheckState.NotChecked, HealthCheckState.Checking -> CheckTone.PENDING
+    is HealthCheckState.Available -> CheckTone.OK
+    is HealthCheckState.Failed -> CheckTone.ERROR
+}
+
+@Composable
+private fun healthDetail(health: HealthCheckState): String = when (health) {
+    HealthCheckState.NotChecked -> stringResource(R.string.onboarding_check_health_detail)
+    HealthCheckState.Checking -> stringResource(R.string.onboarding_check_health_detail_checking)
+    is HealthCheckState.Available -> stringResource(
+        R.string.onboarding_check_health_detail_ok,
+        health.version,
+        health.apiVersion,
+    )
+    is HealthCheckState.Failed -> health.error.userMessage()
+}
+
+@Composable
+private fun healthStatus(health: HealthCheckState): String = when (health) {
+    HealthCheckState.NotChecked -> stringResource(R.string.onboarding_check_status_not_run)
+    HealthCheckState.Checking -> stringResource(R.string.onboarding_check_status_checking)
+    is HealthCheckState.Available -> stringResource(R.string.onboarding_check_status_ok)
+    is HealthCheckState.Failed -> stringResource(R.string.onboarding_check_status_failed)
+}
+
+@Composable
+private fun pairingTone(progress: PairingProgress): CheckTone = when (progress.stage) {
+    PairingStage.PAIRED -> CheckTone.OK
+    PairingStage.FAILED -> CheckTone.ERROR
+    else -> CheckTone.PENDING
+}
+
+@Composable
+private fun pairingDetail(state: OnboardingUiState): String {
+    val progress = state.pairing
+    return when (progress.stage) {
+        PairingStage.IDLE -> if (state.pairingIdInput.isBlank()) {
+            stringResource(R.string.onboarding_check_admin_detail_no_id)
+        } else {
+            stringResource(R.string.onboarding_check_admin_detail)
+        }
+        PairingStage.SUBMITTING -> stringResource(R.string.onboarding_check_admin_detail_submitting)
+        PairingStage.WAITING_CONFIRMATION -> progress.expiresAt?.let { expiresAt ->
+            stringResource(R.string.onboarding_check_admin_detail_waiting_expires, expiresAt)
+        } ?: stringResource(R.string.onboarding_check_admin_detail_waiting)
+        PairingStage.PAIRED -> stringResource(
+            R.string.onboarding_check_admin_detail_paired,
+            progress.deviceId ?: stringResource(R.string.onboarding_check_status_confirmed),
+        )
+        PairingStage.FAILED -> progress.error?.userMessage()
+            ?: stringResource(R.string.onboarding_check_status_failed)
+        PairingStage.CANCELLED -> stringResource(R.string.onboarding_check_admin_detail_cancelled)
+    }
+}
+
+@Composable
+private fun pairingStatus(progress: PairingProgress): String = when (progress.stage) {
+    PairingStage.IDLE -> stringResource(R.string.onboarding_check_status_not_run)
+    PairingStage.SUBMITTING -> stringResource(R.string.onboarding_check_status_checking)
+    PairingStage.WAITING_CONFIRMATION -> stringResource(R.string.onboarding_check_status_pending)
+    PairingStage.PAIRED -> stringResource(R.string.onboarding_check_status_confirmed)
+    PairingStage.FAILED -> stringResource(R.string.onboarding_check_status_failed)
+    PairingStage.CANCELLED -> stringResource(R.string.onboarding_check_status_cancelled)
+}
+
+@Composable
+private fun claimTone(progress: PairingProgress): CheckTone = when (progress.stage) {
+    PairingStage.PAIRED -> CheckTone.OK
+    PairingStage.FAILED -> CheckTone.ERROR
+    else -> CheckTone.PENDING
+}
+
+@Composable
+private fun claimDetail(progress: PairingProgress): String = when {
+    progress.stage == PairingStage.PAIRED && progress.pairedVia == PairedVia.COMPLETE ->
+        stringResource(R.string.onboarding_check_claim_detail_not_needed)
+    progress.stage == PairingStage.PAIRED ->
+        stringResource(R.string.onboarding_check_claim_detail_ok)
+    progress.stage == PairingStage.WAITING_CONFIRMATION && progress.isRequestInFlight ->
+        stringResource(R.string.onboarding_check_claim_detail_claiming)
+    progress.stage == PairingStage.WAITING_CONFIRMATION ->
+        stringResource(R.string.onboarding_check_claim_detail_waiting)
+    else -> stringResource(R.string.onboarding_check_claim_detail)
+}
+
+@Composable
+private fun claimStatus(progress: PairingProgress): String = when {
+    progress.stage == PairingStage.PAIRED && progress.pairedVia == PairedVia.COMPLETE ->
+        stringResource(R.string.onboarding_check_status_not_needed)
+    progress.stage == PairingStage.PAIRED ->
+        stringResource(R.string.onboarding_check_status_claimed)
+    progress.stage == PairingStage.WAITING_CONFIRMATION && progress.isRequestInFlight ->
+        stringResource(R.string.onboarding_check_status_checking)
+    progress.stage == PairingStage.WAITING_CONFIRMATION && progress.error != null ->
+        stringResource(R.string.onboarding_check_status_claim_failed)
+    progress.stage == PairingStage.WAITING_CONFIRMATION ->
+        stringResource(R.string.onboarding_check_status_claim_waiting)
+    else -> stringResource(R.string.onboarding_check_status_not_run)
+}
+
+@Composable
 private fun ChecklistRow(
-    completed: Boolean,
+    tone: CheckTone,
     title: String,
     detail: String,
     statusText: String,
 ) {
-    val tint = if (completed) StatusColors.Mint else StatusColors.Amber
+    val tint = when (tone) {
+        CheckTone.OK -> StatusColors.Mint
+        CheckTone.PENDING -> StatusColors.Amber
+        CheckTone.ERROR -> MaterialTheme.colorScheme.error
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Top,
     ) {
         Icon(
-            imageVector = if (completed) Icons.Default.Check else Icons.Default.Warning,
+            imageVector = if (tone == CheckTone.OK) Icons.Default.Check else Icons.Default.Warning,
             contentDescription = null, // lo stato è scritto per esteso in statusText
             tint = tint,
             modifier = Modifier.size(20.dp),
@@ -479,6 +743,7 @@ private fun ChecklistRow(
                 text = statusText,
                 style = MaterialTheme.typography.labelMedium,
                 color = tint,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
     }
@@ -486,6 +751,27 @@ private fun ChecklistRow(
 
 @Composable
 private fun SummaryStep(state: OnboardingUiState) {
+    if (state.isPreviewOnly) {
+        PreviewSummaryStep(state)
+    } else {
+        PairedSummaryStep(state)
+    }
+}
+
+@Composable
+private fun PreviewSummaryStep(state: OnboardingUiState) {
+    val headlineRes = when (state.pairing.stage) {
+        PairingStage.WAITING_CONFIRMATION -> R.string.onboarding_summary_headline_waiting
+        PairingStage.FAILED -> R.string.onboarding_summary_headline_failed
+        PairingStage.CANCELLED -> R.string.onboarding_summary_headline_cancelled
+        else -> R.string.onboarding_summary_headline
+    }
+    val statusRes = when (state.pairing.stage) {
+        PairingStage.WAITING_CONFIRMATION -> R.string.onboarding_summary_status_waiting
+        PairingStage.FAILED -> R.string.onboarding_summary_status_failed
+        PairingStage.CANCELLED -> R.string.onboarding_summary_status_cancelled
+        else -> R.string.onboarding_summary_status_value
+    }
     Column {
         StepHeading(
             title = stringResource(R.string.onboarding_summary_title),
@@ -511,7 +797,7 @@ private fun SummaryStep(state: OnboardingUiState) {
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        text = stringResource(R.string.onboarding_summary_headline),
+                        text = stringResource(headlineRes),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier
@@ -540,15 +826,92 @@ private fun SummaryStep(state: OnboardingUiState) {
                 Spacer(Modifier.height(12.dp))
                 SummaryRow(
                     label = stringResource(R.string.onboarding_summary_status_label),
-                    value = stringResource(R.string.onboarding_summary_status_value),
+                    value = stringResource(statusRes),
                     valueColor = StatusColors.Amber,
                 )
+                state.pairing.error?.let { error ->
+                    Spacer(Modifier.height(12.dp))
+                    SummaryRow(
+                        label = stringResource(R.string.onboarding_summary_error_label),
+                        value = error.userMessage(),
+                        valueColor = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
         }
         Spacer(Modifier.height(16.dp))
         InfoCard(
             title = stringResource(R.string.onboarding_summary_missing_title),
             body = stringResource(R.string.onboarding_summary_missing_body),
+        )
+    }
+}
+
+@Composable
+private fun PairedSummaryStep(state: OnboardingUiState) {
+    Column {
+        StepHeading(
+            title = stringResource(R.string.onboarding_summary_paired_title),
+            body = stringResource(R.string.onboarding_summary_paired_body),
+        )
+        Spacer(Modifier.height(16.dp))
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+            ) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = null, // il testo accanto è già l'esito
+                        tint = StatusColors.Mint,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = stringResource(R.string.onboarding_summary_paired_headline),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { heading() },
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                SummaryRow(
+                    label = stringResource(R.string.onboarding_summary_server_label),
+                    value = state.normalizedServerUrl ?: state.serverUrlInput.trim(),
+                    monospace = true,
+                )
+                Spacer(Modifier.height(12.dp))
+                SummaryRow(
+                    label = stringResource(R.string.onboarding_summary_device_label),
+                    value = state.deviceNameInput.trim().ifEmpty {
+                        stringResource(R.string.device_name_fallback)
+                    },
+                )
+                Spacer(Modifier.height(12.dp))
+                SummaryRow(
+                    label = stringResource(R.string.onboarding_summary_code_label),
+                    value = stringResource(R.string.onboarding_summary_paired_code_value),
+                )
+                Spacer(Modifier.height(12.dp))
+                SummaryRow(
+                    label = stringResource(R.string.onboarding_summary_status_label),
+                    value = stringResource(R.string.onboarding_summary_paired_status_value),
+                    valueColor = StatusColors.Mint,
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        InfoCard(
+            title = stringResource(R.string.onboarding_summary_paired_missing_title),
+            body = stringResource(R.string.onboarding_summary_paired_missing_body),
         )
     }
 }
@@ -739,6 +1102,60 @@ private fun DeviceNameError.messageRes(): Int = when (this) {
     DeviceNameError.TOO_LONG -> R.string.onboarding_device_name_error_too_long
 }
 
+private fun PairingIdError.messageRes(): Int = when (this) {
+    PairingIdError.TOO_LONG -> R.string.onboarding_pairing_id_error_length
+    PairingIdError.INVALID_CHARACTERS -> R.string.onboarding_pairing_id_error_characters
+}
+
+@Composable
+private fun ApiError.userMessage(): String = when (this) {
+    is ApiError.Network -> when (failure) {
+        NetworkFailure.OFFLINE -> stringResource(R.string.onboarding_error_offline)
+        NetworkFailure.TIMEOUT -> stringResource(R.string.onboarding_error_timeout)
+        NetworkFailure.TLS -> stringResource(R.string.onboarding_error_tls)
+        NetworkFailure.CLEARTEXT_BLOCKED -> stringResource(R.string.onboarding_error_cleartext)
+        NetworkFailure.UNKNOWN -> stringResource(R.string.onboarding_error_network)
+    }
+    is ApiError.InvalidResponse -> if (status != null) {
+        stringResource(R.string.onboarding_error_invalid_response_status, status)
+    } else {
+        stringResource(R.string.onboarding_error_invalid_response)
+    }
+    is ApiError.InvalidConfiguration -> stringResource(R.string.onboarding_error_config)
+    is ApiError.Problem -> problemMessage()
+}
+
+@Composable
+private fun ApiError.Problem.problemMessage(): String {
+    val retryAfter = retryAfterSeconds
+    val known: String? = when (code) {
+        "pairing_expired" -> stringResource(R.string.onboarding_error_pairing_expired)
+        "pairing_rate_limited", "rate_limited" -> if (retryAfter != null) {
+            val seconds = retryAfter.coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+            pluralStringResource(R.plurals.onboarding_error_rate_limited_retry, seconds, seconds)
+        } else {
+            stringResource(R.string.onboarding_error_rate_limited)
+        }
+        "idempotency_conflict" -> stringResource(R.string.onboarding_error_idempotency)
+        "unauthenticated" -> stringResource(R.string.onboarding_error_unauthenticated)
+        "forbidden" -> stringResource(R.string.onboarding_error_forbidden)
+        "validation_error" -> stringResource(R.string.onboarding_error_validation)
+        "pairing_not_confirmed", "pairing_pending" ->
+            stringResource(R.string.onboarding_check_admin_detail_waiting)
+        else -> null
+    }
+    val head = known
+        ?: detail?.takeIf { it.isNotBlank() }
+        ?: title?.takeIf { it.isNotBlank() }
+        ?: stringResource(R.string.onboarding_error_server, status)
+    val serverDetail = detail
+    return if (known != null && !serverDetail.isNullOrBlank() && serverDetail != known) {
+        "$head\n$serverDetail"
+    } else {
+        head
+    }
+}
+
 @Preview(name = "1 · Server", showBackground = true, backgroundColor = 0xFF15120F, widthDp = 390, heightDp = 844)
 @Composable
 private fun PreviewServer() {
@@ -748,9 +1165,13 @@ private fun PreviewServer() {
             onServerUrlChange = {},
             onDeviceNameChange = {},
             onPairingCodeChange = {},
+            onPairingIdChange = {},
             onContinue = {},
             onBack = {},
             onRestart = {},
+            onVerifyConnection = {},
+            onCheckConfirmation = {},
+            onCancelPairing = {},
         )
     }
 }
@@ -768,9 +1189,13 @@ private fun PreviewPairing() {
             onServerUrlChange = {},
             onDeviceNameChange = {},
             onPairingCodeChange = {},
+            onPairingIdChange = {},
             onContinue = {},
             onBack = {},
             onRestart = {},
+            onVerifyConnection = {},
+            onCheckConfirmation = {},
+            onCancelPairing = {},
         )
     }
 }
@@ -785,13 +1210,50 @@ private fun PreviewVerification() {
                 normalizedServerUrl = "http://127.0.0.1:8765",
                 deviceNameInput = "Android · Pixel 8",
                 pairingCodeInput = "K7M2-Q9XD",
+                pairingIdInput = "pair_01HZX",
             ),
             onServerUrlChange = {},
             onDeviceNameChange = {},
             onPairingCodeChange = {},
+            onPairingIdChange = {},
             onContinue = {},
             onBack = {},
             onRestart = {},
+            onVerifyConnection = {},
+            onCheckConfirmation = {},
+            onCancelPairing = {},
+        )
+    }
+}
+
+@Preview(name = "3 · Verifica in attesa admin", showBackground = true, backgroundColor = 0xFF15120F, widthDp = 390, heightDp = 844)
+@Composable
+private fun PreviewVerificationWaiting() {
+    MyAgentTheme {
+        OnboardingContent(
+            state = OnboardingUiState(
+                step = OnboardingStep.VERIFICATION,
+                normalizedServerUrl = "http://127.0.0.1:8765",
+                deviceNameInput = "Android · Pixel 8",
+                pairingCodeInput = "K7M2-Q9XD",
+                pairingIdInput = "pair_01HZX",
+                health = HealthCheckState.Available(version = "0.1.0-preview", apiVersion = "1", uptimeSeconds = 42),
+                pairing = PairingProgress(
+                    stage = PairingStage.WAITING_CONFIRMATION,
+                    pairingId = "pair_01HZX",
+                    expiresAt = "2026-12-21T12:00:00Z",
+                ),
+            ),
+            onServerUrlChange = {},
+            onDeviceNameChange = {},
+            onPairingCodeChange = {},
+            onPairingIdChange = {},
+            onContinue = {},
+            onBack = {},
+            onRestart = {},
+            onVerifyConnection = {},
+            onCheckConfirmation = {},
+            onCancelPairing = {},
         )
     }
 }
@@ -810,9 +1272,46 @@ private fun PreviewSummary() {
             onServerUrlChange = {},
             onDeviceNameChange = {},
             onPairingCodeChange = {},
+            onPairingIdChange = {},
             onContinue = {},
             onBack = {},
             onRestart = {},
+            onVerifyConnection = {},
+            onCheckConfirmation = {},
+            onCancelPairing = {},
+        )
+    }
+}
+
+@Preview(name = "Riepilogo collegato", showBackground = true, backgroundColor = 0xFF15120F, widthDp = 390, heightDp = 844)
+@Composable
+private fun PreviewPairedSummary() {
+    MyAgentTheme {
+        OnboardingContent(
+            state = OnboardingUiState(
+                step = OnboardingStep.SUMMARY,
+                normalizedServerUrl = "http://127.0.0.1:8765",
+                deviceNameInput = "Android · Pixel 8",
+                pairingCodeInput = "K7M2-Q9XD",
+                pairingIdInput = "pair_01HZX",
+                health = HealthCheckState.Available(version = "0.1.0-preview", apiVersion = "1", uptimeSeconds = 42),
+                pairing = PairingProgress(
+                    stage = PairingStage.PAIRED,
+                    pairingId = "pair_01HZX",
+                    deviceId = "dev_01",
+                    pairedVia = PairedVia.CLAIM,
+                ),
+            ),
+            onServerUrlChange = {},
+            onDeviceNameChange = {},
+            onPairingCodeChange = {},
+            onPairingIdChange = {},
+            onContinue = {},
+            onBack = {},
+            onRestart = {},
+            onVerifyConnection = {},
+            onCheckConfirmation = {},
+            onCancelPairing = {},
         )
     }
 }

@@ -1,5 +1,6 @@
 package com.myagent.android.onboarding
 
+import com.myagent.android.api.ServerUrlError
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

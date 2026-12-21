@@ -1,5 +1,8 @@
 package com.myagent.android.onboarding
 
+import com.myagent.android.api.ServerUrlError
+import com.myagent.android.api.ServerUrlValidation
+import com.myagent.android.api.ServerUrlValidator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -213,5 +216,53 @@ class OnboardingValidationTest {
             DeviceNameValidator.validate(tooLong),
         )
         assertTrue(DeviceNameValidator.validate("a".repeat(MAX_DEVICE_NAME_LENGTH)) is DeviceNameValidation.Valid)
+    }
+
+    // --- ID sessione di pairing (dal QR) ---
+
+    @Test
+    fun `pairing id is optional in this build`() {
+        assertEquals(PairingIdValidation.Valid(""), PairingIdValidator.validate(""))
+        assertEquals(PairingIdValidation.Valid(""), PairingIdValidator.validate("   "))
+    }
+
+    @Test
+    fun `pairing id is trimmed and keeps allowed opaque characters`() {
+        assertEquals(
+            PairingIdValidation.Valid("pair_01HZX-abc.def:1"),
+            PairingIdValidator.validate("  pair_01HZX-abc.def:1  "),
+        )
+        assertEquals(
+            PairingIdValidation.Valid("pair_01HZX"),
+            PairingIdValidator.validate("pair_01HZX"),
+        )
+    }
+
+    @Test
+    fun `pairing id with spaces slashes or other characters is rejected`() {
+        assertEquals(
+            PairingIdValidation.Invalid(PairingIdError.INVALID_CHARACTERS),
+            PairingIdValidator.validate("pair 01"),
+        )
+        assertEquals(
+            PairingIdValidation.Invalid(PairingIdError.INVALID_CHARACTERS),
+            PairingIdValidator.validate("pair_01/../claim"),
+        )
+        assertEquals(
+            PairingIdValidation.Invalid(PairingIdError.INVALID_CHARACTERS),
+            PairingIdValidator.validate("pair_01?x=1"),
+        )
+    }
+
+    @Test
+    fun `too long pairing id is rejected`() {
+        val tooLong = "p".repeat(PairingIdValidator.MAX_LENGTH + 1)
+        assertEquals(
+            PairingIdValidation.Invalid(PairingIdError.TOO_LONG),
+            PairingIdValidator.validate(tooLong),
+        )
+        assertTrue(
+            PairingIdValidator.validate("p".repeat(PairingIdValidator.MAX_LENGTH)) is PairingIdValidation.Valid,
+        )
     }
 }

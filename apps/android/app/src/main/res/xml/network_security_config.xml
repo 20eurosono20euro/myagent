@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  HTTPS ovunque (anchor di sistema, nessun TrustManager custom).
+  Cleartext solo per loopback, dove lo sviluppo locale usa
+  http://127.0.0.1:8765 (vedi ServerUrlValidator/ApiConfig): nessun
+  cleartext globale, nessun cleartext verso host della rete/tailnet.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">::1</domain>
+    </domain-config>
+</network-security-config>

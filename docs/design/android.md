@@ -1,15 +1,21 @@
 # Design Android — mYagent (Kotlin + Jetpack Compose, Material 3)
 
 > **Stato:** specifica di design proposta. **Implementazione parziale
-> (2026-12-21):** in [`apps/android`](../../apps/android) esiste uno scheletro
-> Compose dell'onboarding (3 passi + riepilogo "Anteprima locale", tema,
-> validazione locale, ViewModel/StateFlow, test JVM). Non è collegato al
-> backend: nessuna rete, nessun pairing reale, nessun QR/fotocamera, nessun
-> Keystore, nessuna notifica. Le altre schermate descritte qui non esistono
-> ancora. Dettagli e limiti in
+> (2026-12-21):** in [`apps/android`](../../apps/android) esiste l'onboarding
+> Compose in 3 passi + riepilogo con tema, validazione locale,
+> ViewModel/StateFlow e layer di rete Ktor/OkHttp per il pairing. Sono
+> collegati, solo su richiesta esplicita ("Verifica connessione" al passo 3):
+> `GET /health`, `POST /auth/pairing/complete`,
+> `POST /auth/pairings/{pairing_id}/claim` e `.../cancel`; il riepilogo resta
+> "Anteprima locale" finché non arriva un token reale. Non ci sono ancora QR o
+> fotocamera (codice e `pairing_id` si incollano a mano), polling automatico
+> della conferma admin, Keystore/persistenza dei token (solo in memoria),
+> refresh automatico, logout, endpoint autenticati, notifiche né le altre
+> schermate descritte qui. Il manifest dichiara solo `INTERNET`; cleartext solo
+> per loopback. Dettagli e limiti in
 > [`apps/android/README.md`](../../apps/android/README.md). Lo scheletro usa i
 > token caldi di [`docs/04-design-system.md`](../04-design-system.md) §3.1 (la
-> §2.1 è allineata). Data: 2026-12-20.
+> §2.1 è allineata). Data: 2026-12-21.
 > Riferimenti: [requisiti](../01-requirements.md) (`AND-*`, `AUTH-05`, `REM-06/07`),
 > [architettura](../02-architecture.md), [sicurezza](../03-security.md),
 > [design system](../04-design-system.md), [contratto API](../api/contract.md),

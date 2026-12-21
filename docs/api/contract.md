@@ -86,7 +86,7 @@ della porta admin.
   `credential_disabled`, `credential_quota_exhausted`, `provider_error`,
   `stream_already_started`, `budget_exhausted`, `policy_denied`,
   `plugin_permission_denied`, `extension_signature_invalid`,
-  `event_cursor_expired`, `payload_too_large`, `internal_error`.
+  `event_cursor_expired`, `payload_too_large`, `agent_in_use`, `internal_error`.
 - `502`/`503`/`504` solo per problemi upstream/servizio, mai per errori di
   validazione.
 
@@ -684,6 +684,41 @@ nodes:
   `POST /validate` valida la bozza `yaml` del body se presente, altrimenti la
   definizione salvata. Nessun contenuto YAML in log o audit (solo nome,
   versione, campi aggiornati).
+
+### 8.2 Agenti e team: definizioni e validazione (M-01 parte 1)
+
+Stato: **implementati CRUD e validazione** di profili agente e team sul listener
+admin; il runtime team (run `kind="team"`, task board, mailbox, coordinatore,
+spawn) **non è ancora disponibile**. Vedi
+[`docs/research/team-design.md`](../research/team-design.md).
+
+- **Agenti** (`GET/POST /agents`, `GET/PATCH/DELETE /agents/{id}`): campi
+  `name`, `role`, `description?`, `instructions`, `model?`, `provider_id?`,
+  `tools`, `permissions` (`allowed_tools`, `denied_tools`, `max_risk_class`,
+  `egress_allowlist`, `can_delegate`), `budget`, `enabled`. `provider_id` deve
+  esistere. Nome unico per workspace (`409 conflict`). `DELETE` è hard delete:
+  `409 agent_in_use` con `teams: [{id, name}]` se l'agente è membro o
+  coordinatore di un team. I segreti (Bearer/Basic, `sk-…`, chiavi private,
+  `api_key=…`, credenziali in URL) sono rifiutati con `400 validation_error`.
+- **Team** (`GET/POST /teams`, `GET/PATCH/DELETE /teams/{id}`): `name`,
+  `description?`, `strategy` (`supervisor|pipeline|fan_out_fan_in|
+  independent_review|consensus`, default `supervisor`), `coordinator_agent_id?`
+  (deve essere membro; se omesso è derivato solo se esiste un unico membro con
+  ruolo `coordinator`), `members[{agent_id, role?}]` (≥1, agente esistente e
+  abilitato), `limits` (`max_agents`, `max_concurrency`, `max_depth` **solo 1**
+  in v1, `timeout_seconds`, `max_tasks`, `max_messages`,
+  `max_coordinator_turns`, `spawn_approval_threshold`), `budget`, `enabled`.
+  Campi sconosciuti rifiutati (`extra="forbid"`). `DELETE` rimuove il team e i
+  suoi membri; nessun run team esiste ancora, quindi non c'è il 409 per run
+  attivi.
+- **Versionamento**: ETag forte `"<version>"`, `If-Match` obbligatorio su
+  PATCH/DELETE (`412 precondition_failed`), `Location` su POST, `PATCH`
+  incrementa `version`; scalari e `tools`/`members` sono sostituiti,
+  `permissions`/`budget`/`limits` sono uniti per chiave (una sottochiave `null`
+  la rimuove). Lista paginata con `limit`/`after`.
+- **Audit**: `agent.created/updated/deleted`, `team.created/updated/deleted`
+  con solo nome/versione/campi aggiornati; nessuna istruzione, descrizione,
+  permesso o segreto. `Idempotency-Key` sulle POST non è ancora implementato.
 
 ## 9. Estensioni: tool, skill, plugin, MCP
 

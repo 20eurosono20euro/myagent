@@ -10065,7 +10065,8 @@ components:
       description: |
         Profilo agente versionato (nome, ruolo, istruzioni, modello, tool,
         permessi, budget, versione). I run esistenti restano sulla versione
-        usata; un agente non puo' modificare i propri permessi.
+        usata; un agente non puo' modificare i propri permessi. In v1 la
+        risorsa e' persistita/validata ma il runtime team non la esegue ancora.
       required: [id, name, role, instructions, tools, permissions, budget, version, created_at, updated_at, etag]
       properties:
         id:
@@ -10188,21 +10189,42 @@ components:
           description: Ruolo nel team (es. coordinator, researcher, reviewer); da confermare l'elenco.
     TeamLimits:
       type: object
-      description: Limiti operativi del team (numero agenti, concorrenza, profondita' di delega, timeout).
+      additionalProperties: false
+      description: Limiti operativi del team (numero agenti, concorrenza, profondita' di delega, timeout, board e mailbox).
       properties:
         max_agents:
           type: integer
           minimum: 1
+          maximum: 100
         max_concurrency:
           type: integer
           minimum: 1
+          maximum: 16
         max_depth:
           type: integer
           minimum: 0
-          description: Profondita' massima di delega.
+          maximum: 1
+          description: Profondita' massima di delega; in v1 e' ammesso solo 1.
         timeout_seconds:
           type: integer
           minimum: 1
+          maximum: 86400
+        max_tasks:
+          type: integer
+          minimum: 1
+          maximum: 50
+        max_messages:
+          type: integer
+          minimum: 1
+          maximum: 500
+        max_coordinator_turns:
+          type: integer
+          minimum: 1
+          maximum: 50
+        spawn_approval_threshold:
+          type: integer
+          minimum: 0
+          maximum: 1000
     Team:
       type: object
       description: >-
