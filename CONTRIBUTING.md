@@ -1,8 +1,9 @@
 # Contribuire a mYagent
 
-mYagent è un progetto open source in fase pre-release: l'unico codice presente
-è l'anteprima UI desktop in `apps/desktop/`; backend, guscio Tauri, Android e
-plugin/MCP sono pianificati. I riferimenti principali sono
+mYagent è un progetto open source in fase pre-release: esistono il backend
+`services/myagentd` (nucleo runtime testato), l'anteprima UI desktop in
+`apps/desktop/` e lo scheletro Android in `apps/android/`; guscio Tauri,
+packaging e plugin/MCP sono da fare. I riferimenti principali sono
 [docs/02-architecture.md](docs/02-architecture.md),
 [docs/03-security.md](docs/03-security.md), [docs/05-roadmap.md](docs/05-roadmap.md)
 e le decisioni in [docs/adr/](docs/adr/).
@@ -101,13 +102,14 @@ Non aprire issue pubbliche per vulnerabilità o segreti esposti: segui
 
   Il progetto usa pnpm (il campo `packageManager` in `package.json` indica la
   versione richiesta). `pnpm dev` serve solo per lo sviluppo locale.
-- Il backend non è ancora implementato e non esistono ancora comandi backend in
-  questo repository. Quando lo scheletro di `services/myagentd` sarà aggiunto,
-  i relativi comandi saranno documentati qui e nel tooling del modulo; non
-  documentare comandi non ancora disponibili.
-- La CI, quando sarà configurata, eseguirà typecheck, test, build, lint, secret
-  scan, license scan e, quando esisterà, la build del backend. Un fallimento va
-  risolto prima del merge.
+- Il backend è in `services/myagentd/`: `./scripts/check.sh` esegue ruff,
+  format, mypy e pytest (321 test attesi). Il tooling e i comandi sono descritti
+  in [services/myagentd/README.md](services/myagentd/README.md); non documentare
+  comandi non ancora disponibili.
+- La CI (`.github/workflows/ci.yml`) esegue backend (Python 3.12/3.13),
+  frontend (typecheck, test, `audit:css`, build) e controlli docs/OpenAPI.
+  Android, Tauri, screenshot, secret scan e SBOM non sono ancora in CI. Un
+  fallimento va risolto prima del merge.
 - Se la modifica cambia interfacce o comportamento, aggiorna test,
   documentazione e contratto API nella stessa pull request. Per la UI, aggiorna
   lo screenshot di riferimento in `docs/screenshots/` quando il cambiamento è
@@ -125,14 +127,13 @@ Non aprire issue pubbliche per vulnerabilità o segreti esposti: segui
   Library in ambiente jsdom. Segui token e pattern di
   [docs/04-design-system.md](docs/04-design-system.md); niente stringhe critiche
   hardcoded e niente contenuto non fidato renderizzato come HTML attivo.
-- **Python (previsto):** il backend userà Python 3.12+, FastAPI, Pydantic 2,
-  SQLAlchemy 2 e Alembic (ADR-0002). Quando sarà introdotto: type hint,
-  validazione ai confini, repository tipizzati per l'accesso ai dati, test con
-  dipendenze esterne sostituite da fake; il tooling di lint/typecheck previsto
-  (ruff/mypy) sarà annunciato con lo scheletro del modulo.
-- **Android (previsto):** Kotlin e Jetpack Compose (ADR-0004), sole connessioni
-  HTTPS, credenziale di sessione nel Keystore e nessuna provider key sul
-  dispositivo. I comandi saranno documentati quando il modulo sarà presente.
+- **Python:** Python 3.12+, FastAPI, Pydantic 2, SQLAlchemy 2 e Alembic
+  (ADR-0002), type hint, validazione ai confini, test con fake deterministici;
+  ruff, format, mypy e pytest via `services/myagentd/scripts/check.sh`.
+- **Android:** Kotlin + Jetpack Compose (ADR-0004) in `apps/android/`;
+  onboarding e layer Ktor per health/pairing con test JVM; Keystore, chat,
+  SSE, approvazioni e notifiche non ancora implementati. HTTPS obbligatorio
+  tranne loopback; nessuna provider key sul dispositivo.
 - Aggiungi test automatici per il comportamento nuovo o corretto; se non è
   possibile, spiega il motivo nella pull request.
 - Gli errori devono essere azionabili e avere un `trace_id` dove previsto; non

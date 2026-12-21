@@ -1,7 +1,10 @@
 # Contratto API — bozza di Fase 2
 
 > **Stato:** specifica da congelare; la fonte di verità machine-readable è
-> [`openapi.yaml`](openapi.yaml) (contract-first). Non esiste ancora un server.
+> [`openapi.yaml`](openapi.yaml) (contract-first). L'implementazione in
+> `services/myagentd` copre un sottoinsieme del contratto: stato aggiornato in
+> [`docs/planning/02-api-contract.md`](../planning/02-api-contract.md) (88/158
+> operazioni al 21/12/2026).
 > Questo documento spiega convenzioni, risorse ed eventi; i client
 > TypeScript/Kotlin sono generati dal contratto, non viceversa.
 > Riferimenti: [architettura](../02-architecture.md), [sicurezza](../03-security.md),

@@ -1,7 +1,10 @@
 # Documentazione mYagent
 
-**Data di riferimento:** 20 dicembre 2026 · **Stato:** Fasi 1–3 (documenti e
-anteprima UI). Il runtime non è implementato.
+**Data di riferimento:** 21 dicembre 2026 · **Stato:** Fase 4 in corso. Backend
+`myagentd` con nucleo runtime testato, UI desktop in anteprima (4 viste, dati di
+esempio, non collegata), Android onboarding + layer Ktor (mock); Tauri e
+packaging non ancora. Vedi [stato](../README.md), [gap analysis](planning/) e
+[ripresa del progetto](../RIPRESA-PROGETTO.txt).
 
 ## Percorso di lettura consigliato
 
@@ -32,12 +35,13 @@ anteprima UI). Il runtime non è implementato.
 | `features-evaluation.md` | completo | Valutazione funzionalità |
 | `api/contract.md` | bozza da congelare | Contratto REST/SSE |
 | `api/openapi.yaml` | bozza | Schema OpenAPI 3.1 |
-| `adr/0001…0020` | accettati | Decisioni di Fase 1–2, harness-first, loop annidati, plan review, checkpoint, subagenti, workflow v1 e direzione Fase 11 |
+| `adr/0001…0021` | accettati | Decisioni di Fase 1–2, harness-first, loop annidati, plan review, checkpoint, subagenti, workflow v1, agenti/team, direzione Fase 11 |
 | `research/*` | completo | Ricerca con fonti al 2026-12-20 |
 | `design/android.md` | specifica | UX mobile e schermate |
 | `screenshots/*` | evidenza | Screenshot reali dell'anteprima |
-| `../apps/desktop/` | implementato (demo) | Home, Conversazioni, Provider e chiavi e Impostazioni > Utilizzo (React) |
-| `../services/myagentd/` | in corso | Backend locale e harness core, testato |
+| `../apps/desktop/` | anteprima (fixture) | Home, Conversazioni, Provider e chiavi e Impostazioni > Utilizzo (React, dati di esempio) |
+| `../services/myagentd/` | in corso | Backend locale e harness core, 321 test |
+| `planning/` | nuovo | Gap analysis 21/12/2026: 9 report su cosa resta e priorità (leggi `09-priorities.md`) |
 | `../docs/03-security.md` | — | Modello tecnico (non è la security policy) |
 
 ## Convenzioni
