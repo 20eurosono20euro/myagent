@@ -3,9 +3,9 @@ mYagent — RIPRESA DEL PROGETTO
 Data: 21 dicembre 2026
 Cartella: /home/neokov/MyAgent
 Branch: main — albero pulito
-Ultimo commit di codice/docs: 3aa04f0 ("docs: update status for agents/teams CRUD, Android Ktor layer and CSS cleanup")
-Questo file: RIPRESA-PROGETTO.txt (committato subito dopo l'ultimo commit)
-Verifica finale eseguita il 21/12/2026: backend 321 pytest verdi, UI 22 test Vitest verdi, pnpm verify ok, OpenAPI valido con Redocly, 0 link markdown rotti.
+Ultimo commit di codice/docs: 1740c69 ("feat(ui): round 2 tool-not-showcase reset (chat-first home, Inter, plain settings)")
+Questo file: RIPRESA-PROGETTO.txt (aggiornato e committato subito dopo l'ondata UI round 2)
+Verifica finale eseguita il 21/12/2026: backend 321 pytest verdi, UI 17 test Vitest verdi + audit:css pulito, pnpm verify ok, OpenAPI valido con Redocly, 0 link markdown rotti.
 
 
 1. IN 60 SECONDI
@@ -63,24 +63,34 @@ Backend myagentd (services/myagentd, 321 pytest con ruff/format/mypy puliti):
   (file chiave + OpenAPI + Redocly). Non coperti: Tauri, Android, screenshot, firme,
   SBOM/license policy, secret scan.
 
-UI desktop (apps/desktop, 22 test Vitest, build CSS 60,61 kB, JS 275,52 kB):
-- 4 schermate in anteprima con dati di esempio dichiarati: Home (inbox: Da approvare +
-  In corso), Conversazioni (thread unico, Dettagli su richiesta, Pausa/Riprendi), Provider e
-  chiavi (read-only: 3 provider, 5 chiavi), Impostazioni > Utilizzo (riepilogo, un grafico
-  monocolore, una tabella).
-- De-slop completato: niente gradienti/ombre/uppercase nei contenuti, testi ≥12px (solo
-  versione 11px e metadati), palette 5 comandi reali, nessuna voce "Pianificato", niente
-  azioni Provider finte, niente menu slash, drawer con "Opzioni avanzate" chiuse, CSS morto
-  rimosso (191 regole, sorgente 5.632→4.268 righe, build 78,8→60,6 kB), 4 componenti orfani
-  eliminati. Guardia `pnpm audit:css` (script scripts/audit-css.mjs) in verify e CI.
-- A11y: sidebar come link veri, skip link senza cambio vista, focus su main, focus restore
-  palette/drawer/backdrop, Dettagli mobile come dialog con inert/trap, hint per pulsanti
-  disabilitati, stato vuoto ActiveRuns, contrasti/token aggiornati.
+UI desktop (apps/desktop, 17 test Vitest, CSS build 36,24 kB / JS 252,02 kB):
+- Ondata 3 "strumento, non vetrina" (round 2 anti-AI-slop): Home = "Nuova
+  conversazione" con composer inline (opzioni avanzate chiuse), sidebar 208px con
+  "Conversazioni di esempio" (3 thread), Cerca/Ctrl K, Provider e chiavi, Impostazioni e
+  stato "Non collegato"; niente topbar, drawer, toast, card, run/approvazioni/budget/loop
+  inventati. 4 viste: Home, Conversazioni (chat a colonna singola: messaggi, tool call
+  `<details>`, composer; niente Dettagli/Budget/Pausa), Provider e chiavi (lista
+  read-only, 3 provider, 5 chiavi), Impostazioni > Utilizzo (documento: sintesi, filtri
+  7/30/90 giorni, tabella modelli). Rotte `#/`, `#/conversations/<id>`, `#/providers`,
+  `#/settings/usage`.
+- Tipografia: solo Inter (Newsreader rimosso da main/tokens/package.json/lock);
+  JetBrains Mono per il codice. Palette neutra scura calda (#131211/#1a1815/#f1ece4,
+  muted #a29a8d); lilla solo per focus/stati; primario crema (Avvia #e9dfcd, Invia
+  #f1ece4). Niente gradienti/ombre/uppercase; testi ≥12px; 0 overflow 320–1600.
+- Pulizia: CSS sorgente 2.241 righe / 7 file, 287 regole, 140 classi, 0 regole/classi/
+  keyframe morti (guardia `pnpm audit:css` in verify e CI); eliminati ApprovalsCard,
+  ActiveRuns, NewTaskDrawer, Topbar, Toast, BrandMark, preview/dashboard.ts; fixture
+  ridotte (conversations {id,title,messages}, providers 3/5, usage modelli+totali con
+  nomi generici). Gli audit ui-round2-critique.md / ui-round2-ux.md / ui-round2-final.md
+  descrivono il percorso; restano da chiudere: stato esempio unico + modalità esempio
+  opzionale, persistenza bozza/opzioni tra viste, select thread ridondante su desktop,
+  target piccoli in barra mobile, marker "esempio" nella vista chat (oggi c'è la nota
+  "Conversazione di esempio · nessun server collegato."), copia Provider/Utilizzo.
 - Screenshot reali in docs/screenshots/ (01 home 1600×900, 02 utilizzo 1600×1200,
-  03 conversazione 1600×1000, 04 provider 1600×1118). Da giudicare con occhi umani: l'AI
+  03 conversazione 1600×1000, 04 provider 1600×1000). Da giudicare con occhi umani: l'AI
   non può vedere le immagini.
-- Documenti: docs/04-design-system.md (fonte UI), apps/desktop/README.md, audit in
-  docs/research/ui-*.md.
+- Documenti: docs/04-design-system.md (fonte UI, riscritto), apps/desktop/README.md,
+  audit in docs/research/ui-*.md (i primi 6 audit sono storici della UI precedente).
 
 Android (apps/android, 84 test JVM verdi, lint 1 warning, APK debug 16 MB):
 - Progetto Gradle Kotlin/Compose: AGP 9.5.3, Gradle 9.9.4, Kotlin/Compose plugin 2.5.0,
@@ -117,11 +127,12 @@ Documentazione e ricerca:
   agenti, team; api-conformance.md); status/header divergenti dal contratto (200 vs 201/202,
   ETag/Location mancanti, Run.plan_version 0 vs min 1, usage series mancante, blocchi
   tool_call/tool_result non persistiti, /commands e /files mancanti).
-- Debt CSS residuo: app.css contiene ancora regole legacy sovrascritte da calm.css
-  (16 occorrenze gradient, 13 box-shadow) da consolidare; nessuna visual regression in CI.
-- Stati loading/errore/offline nel frontend quasi assenti; Usage ha endDate fissa al
-  20/12/2026; il select Modello è stato rimosso (era inerte); non c'è una schermata
-  "Attività" (storico) oltre Home.
+- UI: nessuna visual regression in CI, nessun test axe/Pa11y/screen reader; i dati sono
+  ancora finti ma dichiarati (3 conversazioni di esempio, 3 provider/5 chiavi, 5 modelli
+  con nomi generici, valori Usage); endDate Usage fissa al 20/12/2026; bozza/opzioni Start
+  e bozza chat non sopravvivono al cambio vista; select thread duplica la sidebar su
+  desktop; target piccoli nella barra mobile; niente UI per run/approvazioni/attività
+  finché non c'è il backend (e niente "Mostra esempi"/modalità esempio).
 - Schedulazioni, MCP, skill/plugin, memoria/RAG, ricerca web, export/import, token API,
   push notifications, guida Tailscale, computer use (DeskDive, Fase 11) non implementati.
 
@@ -186,18 +197,24 @@ Documentazione e ricerca:
     valutare provenienza/approvazione delle istruzioni.
   - Aggiungere test: idempotenza, scope su tutte le route, audit centralizzato, fuzzing input.
 
-4.6 [P1] UI e UX — rifiniture rimaste
-  - Consolidare app.css/calm.css (rimuovere override legacy e residui viola); la guardia
-    audit-css copre solo classi/regole non usate.
-  - Target sotto 24/44px (switch, input palette, summary), pulsanti disabilitati nativi con
-    hint sr-only (va bene, ma non tabbabili), Dettagli mobile: solo conv-thread è inert,
-    toolbar/sidebar restano raggiungibili da screen reader; stati loading/errore/offline;
-    schermata Attività/storico; Modello nel composer quando ci sarà il backend.
-  - Test: nessun axe-core/Pa11y/screen reader reale, zoom 200%, forced-colors, visual
-    regression; screenshots da far rivedere a una persona.
-  - IA consigliata: Home = inbox unico (attese/in corso/da riprendere), sidebar 4 voci,
-    Modelli e chiavi dentro Impostazioni (oggi Provider e chiavi è top-level), palette solo
-    azioni reali.
+4.6 [P1] UI e UX — rifiniture rimaste (dopo ondata 3)
+  - Chiudere l'onestà: stato esempio unico + opzione "Mostra esempi" (default vuoto) per
+    Home/Conversazioni/Provider/Utilizzo; note "esempio" solo dove servono; oggi ci sono
+    marker per area (sidebar "Conversazioni di esempio"/"Non collegato", note Start,
+    chat, Usage, Provider). I 5 modelli hanno nomi generici; i thread sono marcati.
+  - Flussi: CTA "Nuova conversazione" dovrebbe focalizzare la textarea; bozza e opzioni
+    Start/chat dovrebbero sopravvivere al cambio vista (almeno in sessionStorage); select
+    thread ridondante su desktop; "Avvia" vs "Invia"; palette "Conversazioni" duplica la
+    sidebar; id thread sconosciuto non normalizza l'hash; Cerca/stato nascosti in barra
+    mobile; target ≥40px (icone 30×30, range 24h, Invia 36h).
+  - Stati: loading/errore/offline/permesso negato e stati vuoti reali (almeno progettati
+    ora, implementati col backend); approval/run vivranno nel thread + segnale in lista/
+    sidebar, senza inbox finta.
+  - Test: nessuna visual regression in CI, nessun axe/Pa11y/screen reader, zoom 200%,
+    forced-colors; screenshot da far rivedere a una persona.
+  - Copy: passata finale (Provider da admin, cause in italiano, costo/uso, "Altre sezioni
+    in arrivo", "Nuova conversazione" come titolo/azione). IA: valutare se spostare
+    "Modelli e chiavi" dentro Impostazioni e unificare Home/Conversazioni.
 
 4.7 [P1] Android — prossimi passi
   - Verifica end-to-end con myagentd + conferma admin; polling conferma, gestione scadenza;
@@ -245,11 +262,11 @@ Comandi utili:
   cd services/myagentd && ./scripts/check.sh            # ruff + format + mypy + 321 pytest
   # UI
   pnpm install --frozen-lockfile
-  pnpm verify                                           # typecheck + 22 test + audit:css + build
+  pnpm verify                                           # typecheck + 17 test + audit:css + build
   CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot            # home 1600×900
   CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot:usage      # 1600×1200
   CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot:conversation # 1600×1000
-  CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot:providers  # 1600×1118
+  CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot:providers  # 1600×1000
   # Android (se toolchain in /tmp presente)
   cd apps/android && JAVA_HOME=/tmp/tools/jdk-17.0.21.1+2 ANDROID_HOME=/tmp/android-sdk \
     ./gradlew testDebugUnitTest assembleDebug lintDebug
@@ -271,8 +288,8 @@ build) e docs. Non esegue Tauri/Android/screenshot/firme/SBOM/secret scan.
 - docs/research/team-design.md — progetto runtime team.
 - docs/research/security-audit.md — 16 finding e limiti (F-01..F-16).
 - docs/research/api-conformance.md — 78 operazioni implementate, 80 mancanti, drift.
-- docs/research/ui-*.md — audit UI (visual, copy, a11y, interazioni, deadcode, IA, finale,
-  a11y-postfix).
+- docs/research/ui-*.md — audit UI: storici (visual, copy, a11y, interazioni, deadcode, IA,
+  finale, a11y-postfix) + ondata 3 (ui-round2-critique, ui-round2-ux, ui-round2-final).
 - docs/04-design-system.md — design system e schermate reali.
 - docs/03-security.md — modello di sicurezza + stato implementato.
 - docs/api/contract.md + docs/api/openapi.yaml — contratto.
@@ -286,13 +303,18 @@ myagentd/runtime/autoprompt.py, myagentd/runtime/subagents.py, myagentd/workflow
 myagentd/team/, myagentd/tools/registry.py, myagentd/tools/http_fetch.py,
 myagentd/policy/engine.py, myagentd/sandbox/bwrap.py, myagentd/checkpoints/, myagentd/pool/,
 myagentd/auth/, myagentd/api/routers/.
-UI: apps/desktop/src/App.tsx, components/, preview/, styles/, scripts/audit-css.mjs,
-scripts/screenshot.mjs, src/test/App.test.tsx.
+UI: apps/desktop/src/App.tsx (shell/rotte), components/StartView.tsx (Home), Sidebar.tsx,
+ConversationView.tsx, ProviderView.tsx, SettingsView.tsx, UsageSection.tsx,
+CommandPalette.tsx, config/navigation.ts, preview/, styles/ (tokens/app/calm/a11y/
+conversation/providers/settings), scripts/audit-css.mjs, scripts/screenshot.mjs,
+src/test/App.test.tsx.
 Android: apps/android/app/src/main/kotlin/com/myagent/android/{onboarding,ui,api,data}/.
 
 
 7. ULTIMI COMMIT (dal più recente)
 ----------------------------------
+1740c69 feat(ui): round 2 tool-not-showcase reset (chat-first home, Inter, plain settings)
+2b484a9 docs: add RIPRESA-PROGETTO.txt with next-session handoff
 3aa04f0 docs: update status for agents/teams CRUD, Android Ktor layer and CSS cleanup
 34606ae chore(ui): remove dead CSS, add CSS guard and final a11y fixes
 491b65e feat(android): add Ktor API layer and pairing flow; document agents/teams CRUD
@@ -307,8 +329,8 @@ Android: apps/android/app/src/main/kotlin/com/myagent/android/{onboarding,ui,api
 4abca86 ci: run backend checks on Python 3.12 and 3.13; document workflow YAML v1
 9fa2d68 feat(backend): add validated workflow definitions and CRUD
 
-(NB: l'hash del commit che aggiunge questo file sarà immediatamente successivo a 3aa04f0;
-git log -1 lo mostra.)
+(NB: i commit successivi a 1740c69 aggiornano questo file e la documentazione;
+git log -3 li mostra.)
 
 
 8. CHECKLIST DI RIPRESA (prossima sessione)
