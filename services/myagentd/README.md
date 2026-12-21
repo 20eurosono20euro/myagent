@@ -350,6 +350,135 @@ solo NON rinnova la freschezza. Sul listener operatore la rotta non esiste (404)
   disponibile); e2e con bwrap reale (comando fuori root fallisce dentro la
   sandbox, file dentro root scritto, nessuna approvazione in autonoma).
 
+## Modalità di permesso (read-only, workspace-write, danger-full-access, auto-review) e Auto review
+
+Le modalità di permesso legano **sandbox** e **approval policy** in un'unica
+scelta per run (come i preset di DeepSeek Harness); `autonomy` resta il
+percorso legacy e non viene modificata dal modello. Quattro modalità
+selezionabili più `custom` derivato:
+
+| id | etichetta | sandbox `shell.exec` | approval | R0 | R1 | R2 | R3 | R4 / R5 / R6 |
+|---|---|---|---|---|---|---|---|---|
+| `read-only` | Sola lettura | `bwrap` con root progetto e `/tmp` in **sola lettura** | `ask` | allow | deny | ask solo se sandbox disponibile, altrimenti deny | ask | deny / deny / deny |
+| `workspace-write` (default) | Scrittura nel progetto | `bwrap` root progetto rw, rete off, se disponibile (altrimenti fallback attuale senza sandbox) | `ask` | allow | allow | ask | allow solo host in `http_allowlist`, altrimenti ask | ask / ask / ask |
+| `danger-full-access` | Accesso completo | nessuna sandbox (host: env minimale, cwd root, timeout) | `never` | allow | allow | allow | allow senza allowlist (`http.fetch` mantiene l'anti-SSRF) | deny / deny / deny |
+| `auto-review` | Revisione automatica | nessuna sandbox (full access) | `ask` | allow (nessuna review) | allow* | allow* | allow* | ask / ask / deny |
+| `custom` (derivato) | Personalizzata | come oggi | `ask` | — | — | — | — | — |
+
+\* In `auto-review` R1–R3 hanno decisione deterministica `allow`, ma prima
+dell'esecuzione il revisore automatico valuta la tool call. `workspace-write`
+ha esattamente la matrice `assisted` storica; `custom` è il percorso legacy
+guidato da `autonomy` (`manual`/`autonomous`; `assisted` legacy equivale a
+`workspace-write`). Invarianti in tutte le modalità: `fs.*` confinati alla
+root, denylist file sensibili (`.env`, chiavi, `.git`, `.ssh`, …),
+`http.fetch` GET/HEAD senza header/redirect e anti-SSRF, approvazione one-shot
+legata all'hash SHA-256 degli argomenti (redatti).
+
+- **Policy** (`policy/modes.py`, `PolicyEngine.decide(..., permission_mode=)`):
+  con `permission_mode=None` o `custom` vale la tabella legacy su `autonomy`;
+  con un id di modalità (alias `auto` → `auto-review`) vale la matrice della
+  modalità. `read-only`: R2 `ask` solo se `sandbox_available` (fail-safe:
+  senza sandbox R2 è `deny`). `danger-full-access`: R0–R3 `allow`, R4–R6
+  `deny`; l'approval policy `never` trasforma un eventuale `ask` del decisore
+  in deny deterministico (`policy_denied`, nessun `Approval`, audit
+  `policy.denied` con `reason=approval_never`). `auto-review`: R4/R5 restano
+  domande umane, R6 è `deny`.
+- **Sandbox read-only** (`sandbox/bwrap.py`, `tools/registry.py`):
+  `BubblewrapSandbox.build_command(argv, root, *, read_only=False)` con
+  `read_only=True` usa `--ro-bind <root> <root>` (invece di `--bind`) e
+  `--remount-ro /tmp` dopo `--tmpfs /tmp`; `ToolContext.sandbox_read_only`
+  passa il flag a `shell.exec` (fail-safe se la sandbox non supporta
+  `read_only`). In `danger-full-access` e `auto-review` il `ToolContext` ha
+  `sandbox=None`: `shell.exec` gira sull'host con `_minimal_env`, cwd=root e
+  timeout.
+- **Auto review** (`runtime/autoreview.py` + `RunEngine._review_tool_call`):
+  ogni tool call con effetti R1–R3 in `auto-review` passa dal revisore, che è
+  il provider/credenziale/modello correnti del run (nessun override in questa
+  fetta), con prompt di sistema fisso (`AUTO_REVIEW_SYSTEM_PROMPT`) e output
+  JSON rigoroso: `{"risk":"low"|"medium"|"high","decision":"allow"|"deny","reason":"..."?}`.
+  Ammessi solo `low+allow`, `medium+allow`, `medium/high+deny` (`reason`
+  opzionale ≤ 500 caratteri); `low+deny`, `high+allow`, `reason` con `allow`,
+  chiavi extra/duplicate, prosa o JSON malformato → output invalido. `high`
+  (esfiltrazione di segreti/credenziali/dati privati) è sempre deny. Input
+  minimo anti-injection: `input.task` e risposte esplicite a `ask` come
+  `user-instruction`, istruzioni progetto (`AGENTS.md`/`CLAUDE.md`/
+  `project.instructions`) come `constraint`, ultime ~10 tool call (nome +
+  anteprima argomenti redatti, senza output) come `fact`, poi la chiamata
+  pendente con argomenti canonici redatti/troncati (~8k). Esclusi: testo
+  dell'assistente, output di tool, contenuti di file/web. L'output grezzo del
+  revisore non viene persistito (solo l'oggetto parsato redatto nello step
+  `review`); il motivo è visibile a utente/audit/approvazione ma **mai** nel
+  tool result del modello principale.
+- **Esiti della review**: `allow` → esegue subito (nessun evento utente, audit
+  `auto_review.decided` con `outcome=allowed`). `deny` → `Approval` normale con
+  `source="auto_review"`, `review={risk,decision,reason}` (reason redatto,
+  max 500), `action`/`effect` includono il motivo; run `waiting_approval`;
+  l'approvazione utente esegue l'azione senza una seconda review; rifiuto o
+  scadenza come oggi (`paused`/`approval_rejected`/`approval_expired`).
+  Errore/timeout del provider o output invalido → **fail-closed**: nessuna
+  esecuzione, nessun `Approval`, tool result al modello
+  `{"ok":false,"error":"auto_review_failed","output":""}` e il ciclo prosegue;
+  eventi/audit `auto_review.failed` con `error_code` `invalid_output` o
+  `provider_error`. Budget esaurito durante la review →
+  `_RunFailure("budget_exhausted")` (controllo budget prima e dopo la review,
+  usage/costo del revisore contati in `run.usage`, `max_tokens`/`max_cost_usd`
+  rispettati) senza eseguire il tool. Cancel/pausa durante la review: dopo la
+  risposta nessuna esecuzione e run nello stato deciso dall'API. La review non
+  incrementa `iteration`; step `kind="review"`, contatore
+  `counters.auto_reviews`.
+- **Selezione/API** (`POST /api/v1/runs`): `permission_mode` è un campo
+  top-level (`RunCreateRequest.permission_mode`, max 32); `input.permission_mode`
+  è vietato con 400 `validation_error`. Alias `auto` → `auto-review`;
+  `custom` e valori ignoti in richiesta → 400. Precedenza:
+  1. nessun campo → modo da `MYAGENTD_PERMISSION_MODE` (default
+     `workspace-write`) e `autonomy=assisted` (salvato in `runs.permission_mode`);
+  2. solo `permission_mode` → policy guidata dal modo, `autonomy` derivata per
+     compatibilità (`workspace-write`/`read-only`/`auto-review` → `assisted`,
+     `danger-full-access` → `autonomous`);
+  3. solo `autonomy` → percorso legacy invariato, `runs.permission_mode=NULL`
+     (la view mostra `custom` per `manual`/`autonomous`, `workspace-write` per
+     `assisted`);
+  4. entrambi → 400 `validation_error`, salvo la coppia equivalente
+     `permission_mode=workspace-write` + `autonomy=assisted`.
+  `retry_run` copia `permission_mode` e `autonomy`; audit `run.created` e
+  `run.started` includono `permission_mode` efficace. `GET /runs[/{id}]`
+  espone `permission_mode` efficace e `counters.auto_reviews`; la view delle
+  approvazioni espone `source` (`policy`/`auto_review`) e `review`
+  (`{risk,decision,reason}` o `null`). Eventi: `auto_review.decided`
+  (`tool_call_id`, `tool`, `risk`, `decision`, `outcome`, `reviewer_model`,
+  `provider_id`, `args_hash`, `reason` redatto), `auto_review.failed`
+  (`error_code`), `approval.requested` esteso con `source` e `review`; audit
+  omonimi. `_build_system_prompt` aggiunge `Modalità di permesso:
+  <etichetta> (<id>)` (e, per `auto-review`, la frase sulla revisione
+  automatica) mantenendo `Autonomia`.
+- **DB**: `runs.permission_mode` (Text nullable), `approvals.source` (Text
+  non null, default `policy`), `approvals.review` (JSON nullable); migrazione
+  additiva `d9e3f4a5b6c7_permission_modes.py`.
+- **Env**: `MYAGENTD_PERMISSION_MODE` = `read-only|workspace-write|
+  danger-full-access|auto-review` (alias `auto`; default `workspace-write`;
+  valore ignoto/`custom` → errore di validazione all'avvio).
+- **Subagenti**: non ereditano la modalità: restano `autonomy=manual`, soli
+  tool R0, `permission_mode=NULL` (view `custom`), nessun revisore.
+- **Limiti noti**: il revisore è lo stesso provider/modello del run (nessun
+  modello separato né override `MYAGENTD_AUTO_REVIEW_*` in questa fetta) e
+  resta un classificatore probabilistico; R0 è esente dalla review (risparmio
+  token) e R4/R5 non sono mai auto-approvati dal revisore; nessun grant
+  persistente né policy del revisore configurabile; in `read-only` anche
+  `/tmp` è in sola lettura (niente file temporanei); in `workspace-write`, se
+  bubblewrap non è disponibile, un comando R2 approvato esegue senza sandbox
+  (fallback legacy, non fail-closed); niente `GET /permission-modes`,
+  `PATCH`/comando `/permission` o default per progetto/conversazione.
+- **Test**: `tests/test_permission_modes.py` (matrice R0–R6 × 4 modalità +
+  legacy/custom, helper/alias, bwrap read-only reale e finto, read-only
+  deny/sandbox/approvazione, workspace-write sandbox, danger-full-access senza
+  sandbox/approvazioni e `never` deterministico, default da env, precedenza e
+  conflitti 400, `input.permission_mode` 400, retry, subagenti legacy);
+  `tests/test_auto_review.py` (parser severo, allow low/medium senza
+  approvazione, deny → `waiting_approval` con source/reason e approve/rifiuto,
+  output invalidi e errore provider fail-closed, R0 esente, R4/R5 umani e R6
+  negato, usage/budget del revisore, cancel/pausa durante la review, input
+  minimo redatto, motivo mai nel tool result).
+
 ## Verifier con evidenze reali (Auto Prompting)
 
 Al verifier di Auto Prompting (`model_self_review`, chiamata LLM senza tool) il

@@ -66,6 +66,12 @@ Non un altro chatbot. Un ambiente che combina, sotto policy e budget:
 - **Streaming e verifica**: testo in delta reali via SSE per chat e agent
   semplici; il verifier `model_self_review` riceve evidenze reali (`file`,
   `command`) e non può dichiarare `verified` senza di esse.
+- **Modalità di permesso** (da DeepSeek Harness): `read-only`, `workspace-write`
+  (default), `danger-full-access`, `auto-review`; ognuna lega sandbox, approvazioni
+  e review. In `auto-review` un revisore LLM controlla le azioni con effetti prima
+  di eseguirle; se nega decide l'utente, se fallisce l'azione non parte. Vedi
+  [`docs/research/dsh-permission-modes.md`](docs/research/dsh-permission-modes.md) e
+  [`docs/api/contract.md`](docs/api/contract.md) §7.5.
 - **Sandbox R2**: in autonomia, shell solo con allowlist e bubblewrap; sistema in
   sola lettura, root progetto in scrittura, niente rete. Solo Linux in questa fetta.
 - **Rete controllata**: `http.fetch` in classe R3, allowlist di domini, SSRF via
@@ -191,7 +197,7 @@ repository; l'analisi e le raccomandazioni di riuso sono in
 | Logo provvisorio, design token, componenti React | Implementati |
 | Home, Conversazioni, Provider e chiavi, Impostazioni > Utilizzo compilate con screenshot reali | Implementate (anteprima con dati di esempio) |
 | Test frontend, typecheck, build | Eseguiti (17 test Vitest, guardia `audit:css`, audit Playwright 320–1600 senza overflow; CSS 36 KB) |
-| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, pool multi-chiave, tool/policy/approvazioni, sandbox R2, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, verifier con evidenze reali, `http.fetch`, workflow CRUD/validazione, agenti/team CRUD/validazione, hardening sicurezza; 321 test |
+| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, pool multi-chiave, tool/policy/approvazioni, sandbox R2, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, verifier con evidenze reali, `http.fetch`, workflow CRUD/validazione, agenti/team CRUD/validazione, modalità di permesso e auto-review, hardening sicurezza; 358 test |
 | App Android | Onboarding Kotlin/Compose + layer Ktor per health/pairing (`client_nonce`, `Idempotency-Key`, `pending_confirmation`), 84 test JVM, APK debug, permesso INTERNET; **flusso testato solo con mock/fake**, niente backend vivo né dispositivo |
 | Tauri, packaging, release installabile | **Non implementati** |
 | CI/CD multi-piattaforma, firme, SBOM | CI con job backend (3.12/3.13), frontend e docs; firme/SBOM da completare |

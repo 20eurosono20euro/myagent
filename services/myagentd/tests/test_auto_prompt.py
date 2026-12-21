@@ -353,6 +353,7 @@ def test_auto_prompt_plan_task_tool_final_verify_verified(tmp_path: Path) -> Non
             "replans": 0,
             "tasks_completed": 1,
             "subagent_calls": 0,
+            "auto_reviews": 0,
         }
         assert [step["type"] for step in run["steps"]] == ["plan", "llm", "tool", "llm", "verify"]
         assert all(step["status"] == "completed" for step in run["steps"])

@@ -34,6 +34,12 @@ from myagentd.db.engine import Database
 from myagentd.db.models import Approval, Project, Run, RunStep
 from myagentd.db.repositories import AuditRepository
 from myagentd.policy.engine import normalize_autonomy
+from myagentd.policy.modes import (
+    PermissionMode,
+    autonomy_for_mode,
+    effective_permission_mode,
+    normalize_permission_mode,
+)
 from myagentd.runtime.autoprompt import validate_manual_plan
 from myagentd.runtime.engine import RunEngine
 
@@ -381,6 +387,7 @@ class RuntimeService:
             "status": run.status,
             "mode": run.mode,
             "autonomy": run.autonomy,
+            "permission_mode": effective_permission_mode(run),
             "project_id": run.project_id,
             "conversation_id": run.conversation_id,
             "agent_id": run.agent_id,
@@ -414,6 +421,7 @@ class RuntimeService:
                     session.scalar(select(func.count()).select_from(Run).where(Run.parent_run_id == run.id))
                     or 0
                 ),
+                "auto_reviews": int(checkpoint.get("auto_reviews") or 0),
             },
             "steps": [self._step_view(step) for step in steps],
             "result": self._result_from_checkpoint(run),
@@ -464,6 +472,10 @@ class RuntimeService:
         if not isinstance(input_raw, Mapping):
             raise validation_error("`input` deve essere un oggetto con almeno `task`.")
         input_data = dict(input_raw)
+        if "permission_mode" in input_data:
+            raise validation_error(
+                "`input.permission_mode` non consentito: usare il campo top-level `permission_mode`."
+            )
         task = input_data.get("task")
         if not isinstance(task, str) or not task.strip():
             raise validation_error("`input.task` obbligatorio (obiettivo del run).")
@@ -490,10 +502,43 @@ class RuntimeService:
             raise validation_error(
                 "la root del progetto non esiste più sul filesystem o non è consentita."
             ) from exc
-        try:
-            autonomy = normalize_autonomy(data.get("autonomy"), default="assisted")
-        except ValueError as exc:
-            raise validation_error(str(exc)) from exc
+        raw_permission_mode = data.get("permission_mode")
+        raw_autonomy = data.get("autonomy")
+        permission_mode: str | None
+        autonomy: str
+        if raw_permission_mode is None and raw_autonomy is None:
+            # Nessun campo: default da Settings.permission_mode + autonomy assisted.
+            try:
+                permission_mode = normalize_permission_mode(None, default=self.settings.permission_mode)
+            except ValueError as exc:
+                raise validation_error(str(exc)) from exc
+            autonomy = "assisted"
+        elif raw_permission_mode is not None and raw_autonomy is None:
+            # Solo permission_mode: policy guidata dal modo, autonomy derivata per compat.
+            try:
+                permission_mode = normalize_permission_mode(raw_permission_mode)
+            except ValueError as exc:
+                raise validation_error(str(exc)) from exc
+            autonomy = autonomy_for_mode(permission_mode)
+        elif raw_permission_mode is None:
+            # Solo autonomy: percorso legacy invariato (run.permission_mode=None).
+            try:
+                autonomy = normalize_autonomy(raw_autonomy, default="assisted")
+            except ValueError as exc:
+                raise validation_error(str(exc)) from exc
+            permission_mode = None
+        else:
+            try:
+                permission_mode = normalize_permission_mode(raw_permission_mode)
+                autonomy = normalize_autonomy(raw_autonomy, default="assisted")
+            except ValueError as exc:
+                raise validation_error(str(exc)) from exc
+            if not (permission_mode == PermissionMode.WORKSPACE_WRITE and autonomy == "assisted"):
+                raise validation_error(
+                    "`permission_mode` e `autonomy` sono alternativi: fornire solo uno dei due "
+                    "(unica coppia equivalente ammessa: permission_mode=workspace-write e "
+                    "autonomy=assisted)."
+                )
         budget = self._normalize_budget(data.get("budget"))
         idempotency = data.get("idempotency")
         if idempotency is not None and (not isinstance(idempotency, str) or len(idempotency) > 200):
@@ -513,6 +558,7 @@ class RuntimeService:
             status="queued",
             mode="agent",
             autonomy=autonomy,
+            permission_mode=permission_mode,
             input=input_data,
             plan=None,
             checkpoint=None,
@@ -533,7 +579,13 @@ class RuntimeService:
             action="run.created",
             target_type="run",
             target_id=run.id,
-            details={"kind": kind, "autonomy": autonomy, "project_id": project.id, "trace_id": run.trace_id},
+            details={
+                "kind": kind,
+                "autonomy": autonomy,
+                "permission_mode": effective_permission_mode(run),
+                "project_id": project.id,
+                "trace_id": run.trace_id,
+            },
         )
         self.engine.emit(
             session,
@@ -1035,6 +1087,7 @@ class RuntimeService:
             status="queued",
             mode=original.mode,
             autonomy=original.autonomy,
+            permission_mode=original.permission_mode,
             parent_run_id=original.parent_run_id,
             retry_of_run_id=original.id,
             input=dict(original.input or {}),
@@ -1143,6 +1196,8 @@ class RuntimeService:
             "hash": approval.args_hash,
             "risk_class": approval.risk_class,
             "effect": approval.effect,
+            "source": approval.source or "policy",
+            "review": dict(approval.review) if isinstance(approval.review, dict) else None,
             "reason": None,
             "expires_at": iso_z(approval.expires_at),
             "created_at": iso_z(approval.created_at),

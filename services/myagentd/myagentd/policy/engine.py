@@ -16,6 +16,10 @@ Regole (docs/03-security.md §6.1–6.3, chieste dal prompt):
 La modalità di autonomia è un input alla policy, non un prompt e non può essere
 cambiata dal modello. Un'approvazione è legata all'hash SHA-256 degli argomenti
 canonicalizzati: cambiare gli argomenti invalida l'approvazione.
+
+Con `permission_mode` valorizzato (modalità di permesso del run, vedi
+`myagentd.policy.modes`) la tabella è quella della modalità; con `None` o
+`custom` resta la tabella legacy su `autonomy`.
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ from enum import StrEnum
 from typing import Any
 
 from myagentd.core.netguard import host_in_allowlist
+from myagentd.policy.modes import PermissionMode
 from myagentd.tools.registry import RiskClass, ToolSpec
 
 
@@ -81,6 +86,107 @@ def _url_host(url: object) -> str | None:
 
 class PolicyEngine:
     def decide(
+        self,
+        risk: RiskClass,
+        autonomy: str,
+        *,
+        tool_name: str | None = None,
+        arguments: Mapping[str, Any] | None = None,
+        sandbox_available: bool = False,
+        allowlist: Iterable[str] = (),
+        network_allowlist: Iterable[str] = (),
+        permission_mode: str | None = None,
+    ) -> Decision:
+        mode_id = str(permission_mode).strip().lower() if permission_mode else None
+        if mode_id == "auto":
+            mode_id = PermissionMode.AUTO_REVIEW
+        if mode_id in (
+            PermissionMode.READ_ONLY,
+            PermissionMode.WORKSPACE_WRITE,
+            PermissionMode.DANGER_FULL_ACCESS,
+            PermissionMode.AUTO_REVIEW,
+        ):
+            return self._decide_mode(
+                mode_id,
+                risk,
+                tool_name=tool_name,
+                arguments=arguments,
+                sandbox_available=sandbox_available,
+                network_allowlist=network_allowlist,
+            )
+        return self._decide_legacy(
+            risk,
+            autonomy,
+            tool_name=tool_name,
+            arguments=arguments,
+            sandbox_available=sandbox_available,
+            allowlist=allowlist,
+            network_allowlist=network_allowlist,
+        )
+
+    def _decide_mode(
+        self,
+        permission_mode: str,
+        risk: RiskClass,
+        *,
+        tool_name: str | None,
+        arguments: Mapping[str, Any] | None,
+        sandbox_available: bool,
+        network_allowlist: Iterable[str],
+    ) -> Decision:
+        if permission_mode == PermissionMode.READ_ONLY:
+            if risk is RiskClass.R0_READ:
+                return Decision.ALLOW
+            if risk is RiskClass.R1_LOCAL_WRITE:
+                return Decision.DENY
+            if risk is RiskClass.R2_EXECUTE:
+                # Ask solo se la sandbox read-only è disponibile: senza sandbox
+                # l'esecuzione non può essere confinata → deny.
+                return Decision.ASK if sandbox_available else Decision.DENY
+            if risk is RiskClass.R3_NETWORK:
+                return Decision.ASK
+            return Decision.DENY
+        if permission_mode == PermissionMode.WORKSPACE_WRITE:
+            if risk is RiskClass.R0_READ:
+                return Decision.ALLOW
+            if risk is RiskClass.R1_LOCAL_WRITE:
+                return Decision.ALLOW
+            if risk is RiskClass.R2_EXECUTE:
+                return Decision.ASK
+            if risk is RiskClass.R3_NETWORK:
+                if tool_name == "http.fetch":
+                    host = _url_host(arguments.get("url") if isinstance(arguments, Mapping) else None)
+                    if host and host_in_allowlist(host, network_allowlist):
+                        return Decision.ALLOW
+                return Decision.ASK
+            return Decision.ASK
+        if permission_mode == PermissionMode.DANGER_FULL_ACCESS:
+            # R3 senza allowlist (http.fetch mantiene il proprio anti-SSRF);
+            # R4–R6 restano negati (mai auto-approvazione di sensibile/distruttivo).
+            if risk in (
+                RiskClass.R0_READ,
+                RiskClass.R1_LOCAL_WRITE,
+                RiskClass.R2_EXECUTE,
+                RiskClass.R3_NETWORK,
+            ):
+                return Decision.ALLOW
+            return Decision.DENY
+        if permission_mode == PermissionMode.AUTO_REVIEW:
+            # R1–R3: allow deterministico, ma il runtime interroga il revisore
+            # prima di eseguire. R4/R5 restano domande umane; R6 negato.
+            if risk in (
+                RiskClass.R0_READ,
+                RiskClass.R1_LOCAL_WRITE,
+                RiskClass.R2_EXECUTE,
+                RiskClass.R3_NETWORK,
+            ):
+                return Decision.ALLOW
+            if risk in (RiskClass.R4_SENSITIVE, RiskClass.R5_DESTRUCTIVE):
+                return Decision.ASK
+            return Decision.DENY
+        return Decision.DENY
+
+    def _decide_legacy(
         self,
         risk: RiskClass,
         autonomy: str,

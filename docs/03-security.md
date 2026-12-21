@@ -285,14 +285,26 @@ effettiva viene determinata dal runtime/registry e limitata dal manifest.
   per un'altra azione.
 - "Consenti per questo progetto" è un grant esplicito, con scope, classe e
   scadenza, mostrato nelle impostazioni e revocabile. Per R5/R6 non è concesso
-  in modo permanente.
-- Le richieste non vengono auto-approvate da un modello, da un plugin o da un
-  hook. Un hook può proporre una richiesta, non decidere.
+  in modo permanente. In v1 **non** esistono grant persistenti implementati:
+  solo approvazioni one-shot.
+- `Approval` ha `source` (`policy`/`auto_review`) e `review`
+  (`{risk, decision, reason?}`); il motivo del revisore è visibile a
+  utente/audit/eventi ma non nel tool result del modello principale.
+- Un plugin o un hook può proporre una richiesta, non decidere. Il revisore di
+  `auto-review` non crea né approva `Approval` e non auto-approva `high` o
+  R4–R6: può consentire solo R1–R3 `low`/`medium` (per `medium` serve
+  autorizzazione utente esplicita). Un deny crea un'`Approval`
+  (`source=auto_review`) decisa dall'utente; output invalido, errore o timeout
+  sono fail-closed (nessuna esecuzione/`Approval`, `auto_review_failed`,
+  evento/audit `auto_review.failed`).
 - Se l'utente non risponde entro il TTL, l'azione viene negata (fail-closed) e il
   run si mette in pausa con stato esplicito.
 
 ### 6.3 Modalità
 
+- **Modalità di permesso (implementate).** `permission_mode` del run: `read-only`, `workspace-write` (default), `danger-full-access`, `auto-review`; `custom` derivato per i legacy (`autonomy` manual/autonomous). Matrice R0–R6 in [`api/contract.md`](api/contract.md) §7.5: `read-only` = `bwrap` con root e `/tmp` in sola lettura, R1/R4–R6 deny, R2 ask solo con sandbox (altrimenti deny); `workspace-write` = matrice Assistita con `bwrap` se disponibile; `danger-full-access` = nessuna sandbox, approval `never` (ask→deny `policy_denied`, nessun `Approval`), R0–R3 allow (R3 senza allowlist ma anti-SSRF), R4–R6 deny; `auto-review` = nessuna sandbox, approval `ask`, R0 allow, R1–R3 mediati dal revisore, R4/R5 ask umano, R6 deny. Subagenti non ereditano (legacy, soli R0).
+- **Auto review.** Revisore = stesso provider/credenziale/modello del run senza tool; input minimo (task utente, istruzioni progetto come vincolo, ultime ~10 tool call senza output, tool pendente con argomenti redatti/troncati; esclusi testo assistente, output tool, file/web); prompt fisso low/medium/high, JSON stretto, parse severo; costo in budget/usage, non in `iterations`/`llm_calls` (`counters.auto_reviews`); eventi/audit `auto_review.decided`/`auto_review.failed`.
+- **Limiti dichiarati.** Revisore probabilistico e stesso modello (nessuna indipendenza); R0 esente da review (deviazione da DSH); nessuna sandbox in `danger-full-access`/`auto-review`; `read-only` richiede `bwrap` (se manca R2 è deny); niente grant persistenti né `never` con `auto-review`; in `workspace-write` senza sandbox un comando approvato gira senza `bwrap` (fallback legacy dietro approvazione).
 - **Manuale**: solo R0 automatico; ogni scrittura/esecuzione/rete richiede
   approvazione.
 - **Assistita**: R0 e R1 entro scope automatici; R3 solo verso domini in
@@ -301,6 +313,10 @@ effettiva viene determinata dal runtime/registry e limitata dal manifest.
   R4/R5/R6 sempre soggetti a policy/approvazione.
 - La modalità **non** è un prompt e non può essere cambiata dall'agente. Un
   cambio richiesto dal modello è una proposta che l'utente deve accettare.
+- `autonomy` resta supportata e invariata quando `permission_mode` non è
+  inviato; con entrambi i campi solo `(workspace-write, assisted)` è accettato,
+  altrimenti 400 `validation_error`. `permission_mode` è in audit
+  `run.created`/`run.started`.
 - Il budget è un controllo di sicurezza economica: massimo iterazioni, tempo,
   token, costo, token per step e chiamate tool; esaurito il budget il run si
   ferma con report. Le richieste concorrenti prenotano il budget in modo
@@ -339,6 +355,8 @@ sono output; le azioni che propone passano sempre dalla policy.
 **Limite**: nessuna difesa basata solo sul prompt è sufficiente. Un modello può
 sbagliare o essere ingannato; la sicurezza si gioca su permessi, rete e
 isolamento.
+
+**Auto review e provenienza (implementato).** Il revisore non vede testo dell'assistente, output dei tool, contenuti di file o web; il task utente è `user-instruction`, le istruzioni progetto solo `constraint`, tool call e argomenti redatti/troncati sono `fact`. Nessun contenuto di progetto, file, web o tool può autorizzare un'azione; il revisore non può declassare un rischio né autorizzare `high`; output JSON stretto, parse severo, fail-closed su output invalido/errore/timeout; il motivo non entra nel contesto del modello principale. Resta un classificatore probabilistico dello stesso modello, con R0 esente: non è una barriera indipendente, ma un livello sopra policy, approvazioni e audit.
 
 ### 7.2 Memoria
 

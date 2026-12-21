@@ -397,6 +397,9 @@ class Run(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(Text, nullable=False, default="queued")
     mode: Mapped[str] = mapped_column(Text, nullable=False, default="chat")
     autonomy: Mapped[str] = mapped_column(Text, nullable=False, default="assisted")
+    # Modalità di permesso del run (read-only|workspace-write|danger-full-access|auto-review).
+    # NULL = run legacy guidato da `autonomy` (custom derivato per manual/autonomous).
+    permission_mode: Mapped[str | None] = mapped_column(Text, nullable=True)
     agent_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     team_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     workflow_id: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -458,6 +461,11 @@ class Approval(Base):
     risk_class: Mapped[str] = mapped_column(Text, nullable=False)
     effect: Mapped[str] = mapped_column(Text, nullable=False, default="")
     status: Mapped[str] = mapped_column(Text, nullable=False, default="requested")
+    # Origine della richiesta: "policy" (decisione del PolicyEngine) o
+    # "auto_review" (deny del revisore automatico in modalità auto-review).
+    source: Mapped[str] = mapped_column(Text, nullable=False, default="policy")
+    # Dettaglio della revisione per source="auto_review": {"risk","decision","reason"}.
+    review: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     decided_by: Mapped[str | None] = mapped_column(Text, nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)

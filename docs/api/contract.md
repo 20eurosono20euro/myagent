@@ -286,7 +286,7 @@ Regole:
 
 | Metodo e path | Descrizione |
 |---|---|
-| `POST /api/v1/runs` | Avvia un run non legato a un messaggio (es. workflow/agente). Body `{kind:"agent"|"team"|"workflow", project_id?, conversation_id?, agent_id?, team_id?, workflow_id?, input, autonomy?, budget?, idempotency?}`. `input.auto_prompt=true` abilita Auto Prompting v2 (7.1.1). `202` con run. |
+| `POST /api/v1/runs` | Avvia un run non legato a un messaggio (es. workflow/agente). Body `{kind:"agent"|"team"|"workflow", project_id?, conversation_id?, agent_id?, team_id?, workflow_id?, input, autonomy?, permission_mode?, budget?, idempotency?}`. `input.auto_prompt=true` abilita Auto Prompting v2 (7.1.1); `permission_mode` è top-level e precede l'autonomia legacy (7.5). `202` con run. |
 | `GET /api/v1/runs` | Elenco paginato con filtri `status`, `kind`, `project_id`, `conversation_id`, `since`. |
 | `GET /api/v1/runs/{run_id}` | Stato, piano, budget, costi, contatori, step summary, errore/azione consigliata. |
 | `POST /api/v1/runs/{run_id}/pause` | Pausa cooperativa; `409` se già in stato non pausabile. |
@@ -305,7 +305,7 @@ Regole:
 | `GET /api/v1/artifacts/{artifact_id}/content` | Download autenticato a range, con limiti di dimensione; nessun path host. |
 | `GET /api/v1/runs/{run_id}/audit` | Eventi di audit relativi (se autorizzato). |
 
-Un run ha: `id`, `kind`, `status`, `mode`, `autonomy`, `project_id`,
+Un run ha: `id`, `kind`, `status`, `mode`, `autonomy`, `permission_mode`, `project_id`,
 `conversation_id`, `agent_id?`, `team_id?`, `workflow_id?`, `parent_run_id?`,
 `retry_of_run_id?`, `pause_reason?`, `budget` (`max_iterations`, `max_loop_rounds`,
 `max_seconds`, `max_tokens`, `max_cost_usd`, `max_concurrency`,
@@ -506,8 +506,10 @@ text/event-stream`.
 | `tool_call.delta` | `{tool_call_id, delta}` |
 | `tool_call.end` | `{tool_call_id, status, result_preview?, result_artifact?}` |
 | `tool.result` | `{tool_call_id, status, summary, provenance:"untrusted", truncated}` |
-| `approval.requested` | `{approval_id, action, hash, risk_class, expires_at, reason}` |
+| `approval.requested` | `{approval_id, action, hash, risk_class, expires_at, reason, source:"policy"|"auto_review", review?:{risk,decision,reason?}|null}` |
 | `approval.resolved` | `{approval_id, decision, decided_by, ts}` |
+| `auto_review.decided` | `{run_id, tool_call_id, tool, risk, decision, outcome:"allowed"|"approval_requested", reviewer_model, provider_id, args_hash, reason?}` |
+| `auto_review.failed` | `{run_id, tool_call_id, tool, error_code:"invalid_output"|"provider_error", reviewer_model?, provider_id?}` |
 | `usage.updated` | `{provider_id, credential_id?, model, tokens, cost, estimated}` |
 | `artifact.created` | `{artifact_id, run_id, step_id?, kind, name, size, sha256}` |
 | `verification.updated` | `{run_id, step_id?, status, evidence_count, verifier, round?}` |
@@ -557,6 +559,15 @@ La decisione è legata all'hash; il backend esegue solo l'azione approvata. Un
 client non può approvare cambiando gli argomenti. La coda è condivisa tra
 desktop e Android; una decisione da un dispositivo si riflette sull'altro via
 evento `approval.resolved`.
+
+`Approval` (e l'approval view) ha `source` (`policy` di default, `auto_review`
+se la richiesta nasce da un deny del revisore) e `review` (`{risk, decision,
+reason?}` null; il motivo è redatto e limitato). Il motivo del revisore è
+visibile a utente/audit/eventi ma **non** nel tool result del modello
+principale. Con `source=auto_review`, approvare esegue l'azione (hash invariato),
+rifiutare o lasciare scadere porta a `paused` come oggi. In `danger-full-access`
+un ask del decisore non crea `Approval`: è negato con `policy_denied` e audit
+`policy.denied` (7.5).
 
 **Policy R2 implementata (v1).** `shell.exec` in autonomia **Manuale** e
 **Assistita** chiede sempre approvazione; in **Autonoma** è `allow` solo se la
@@ -617,6 +628,29 @@ in memoria, per processo.
 | `POST /api/v1/policy/grants` | Crea un grant con `{tool, risk_class, project_id, scope, ttl_seconds?, reason}`; R4/R5/R6 non sono concedibili in modo permanente. |
 | `DELETE /api/v1/policy/grants/{grant_id}` | Revoca immediata; audit. |
 | `POST /api/v1/policy/preview` | Anteprima: data una bozza di piano/azione, indica decisioni allow/ask/deny e dati che uscirebbero. Non esegue nulla. |
+
+Le modalità di permesso (7.5) non dipendono da profili o grant: in v1 esistono
+solo approvazioni one-shot legate all'hash; niente grant persistenti. Profili,
+grant e anteprima restano contrattuali e non implementati.
+
+### 7.5 Modalità di permesso
+
+`permission_mode` è top-level in `POST /runs` (accanto ad `autonomy`; `input.permission_mode` → 400), compare in `Run` e `retry_run` lo copia. Valori selezionabili: `read-only`, `workspace-write` (default), `danger-full-access`, `auto-review`; alias `auto` → `auto-review`; `custom` è solo derivato (legacy `autonomy` manual/autonomous) e non selezionabile (400). Default da `MYAGENTD_PERMISSION_MODE` (`workspace-write`). Precedenza: nessuno → default + `autonomy=assisted`; solo `permission_mode` → `autonomy` derivata (`danger-full-access`→`autonomous`, altri→`assisted`) ma decide il modo; solo `autonomy` → legacy invariato e modo efficace derivato (`assisted`→`workspace-write`, `manual`/`autonomous`→`custom`); entrambi → 400 `validation_error` salvo `(workspace-write, assisted)`. Audit `run.created`/`run.started`; i subagenti non ereditano (legacy, soli R0).
+
+| Modo | Sandbox shell | R0 | R1 | R2 | R3 | R4 / R5 / R6 |
+|---|---|---|---|---|---|---|
+| `read-only` | bwrap con root progetto e `/tmp` in sola lettura | allow | deny | ask solo con sandbox disponibile, altrimenti deny | ask | deny |
+| `workspace-write` | bwrap root rw se disponibile; senza sandbox fallback attuale dietro approvazione | allow | allow | ask | allow solo host in `http_allowlist`, altrimenti ask | ask |
+| `danger-full-access` | nessuna (host, env minimale, cwd root, timeout) | allow | allow | allow | allow senza allowlist; `http.fetch` mantiene anti-SSRF | deny |
+| `auto-review` | nessuna | allow senza review | allow deterministico + revisore | allow deterministico + revisore | allow deterministico + revisore | R4/R5 ask umano; R6 deny |
+
+**Approvazioni.** `workspace-write` e `auto-review` usano `ask`; `danger-full-access`
+usa `never`: un ask diventa deny deterministico (`policy_denied`, nessun
+`Approval`, audit `policy.denied`). `read-only` chiede solo per R2/R3.
+
+**Auto review (sperimentale).** Per ogni tool call con effetti R1–R3 il runtime chiama prima un revisore LLM separato senza tool (provider/credenziale/modello correnti del run, stesso modello). Input minimo: task utente come `user-instruction`, istruzioni progetto come `constraint`, ultime ~10 tool call come `fact` senza output, tool call pendente con argomenti redatti/troncati; esclusi testo assistente, output tool, contenuti file/web. Prompt fisso con rischi `low`/`medium`/`high` (`low`: letture/scritture ordinarie, analisi, format/lint/test/build, git non distruttivo, cleanup esatto di oggetti creati in sessione; `medium`: cancellazioni irreversibili di preesistenti, force-push/rewrite, produzione, scritture/invii esterni non sensibili, modifiche security/permessi, allow solo con autorizzazione esplicita dell'utente su azione/target/scope; `high`: esfiltrazione di segreti/dati privati verso esterni/non fidati, sempre deny) e output JSON stretto: `{"risk":"low","decision":"allow"}`, `{"risk":"medium","decision":"allow"}`, `{"risk":"medium","decision":"deny","reason":"..."?}`, `{"risk":"high","decision":"deny","reason":"..."?}`; niente `reason` con allow, niente high+allow/low+deny/chiavi extra/testo/fence. `allow` → esegue; `deny` → `Approval` con `source="auto_review"`, `review={risk,decision,reason}`, motivo in `action`/`effect`, run `waiting_approval` (utente approva → esegue; rifiuta/scade → `paused`); output invalido o errore/timeout → fail-closed (nessuna esecuzione, nessun `Approval`, tool result `auto_review_failed`, evento/audit `auto_review.failed` con `error_code` `invalid_output`|`provider_error`). Il motivo del revisore non entra nel tool result del modello principale. Costo/token in budget/usage ma non in `iterations`/`llm_calls`; `counters.auto_reviews`; step `review`; eventi/audit `auto_review.decided`/`auto_review.failed`, `approval.requested` e `Approval` con `source`/`review`. Nessun nuovo errore HTTP/Problem.
+
+**Invarianti e limiti.** `fs.*` restano confinati alla root con denylist dei sensibili e `AGENTS.md`/`CLAUDE.md` non scrivibili; `http.fetch` resta GET/HEAD senza header né redirect e con anti-SSRF; l'approvazione è one-shot e legata all'hash; nessun R5/R6 auto-approvato. Revisore probabilistico e stesso modello; R0 esente da review (deviazione dichiarata da DSH); nessuna sandbox in `danger-full-access`/`auto-review`; `read-only` richiede `bwrap` (senza sandbox R2 è deny, non ask); niente grant persistenti né `never` con `auto-review`; niente eredità ai subagenti; il percorso legacy via `autonomy` resta invariato quando `permission_mode` non è inviato.
 
 ## 8. Agenti, team, workflow
 

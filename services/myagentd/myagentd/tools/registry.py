@@ -81,6 +81,9 @@ class ToolContext:
     max_output_bytes: int = 65536
     shell_timeout_seconds: int = 30
     sandbox: Any = None
+    # Modalità read-only: `shell.exec` chiede alla sandbox root progetto e /tmp
+    # in sola lettura (`--ro-bind` + `--remount-ro /tmp`).
+    sandbox_read_only: bool = False
     # http.fetch (TOOL-05)
     http_allowlist: frozenset[str] = frozenset()
     http_approved_hosts: frozenset[str] = frozenset()
@@ -372,7 +375,15 @@ def _tool_shell_exec(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
         # con filesystem minimo (sistema in sola lettura + root progetto rw) e
         # senza rete. Se la costruzione fallisce → fail-safe (nessuna esecuzione).
         try:
-            command = list(sandbox.build_command(list(argv), ctx.root.resolve()))
+            if getattr(ctx, "sandbox_read_only", False):
+                try:
+                    command = list(sandbox.build_command(list(argv), ctx.root.resolve(), read_only=True))
+                except TypeError as exc:
+                    # Fail-closed: una sandbox che non supporta la modalità sola
+                    # lettura non deve eseguire il comando con root scrivibile.
+                    raise ToolError("sandbox non supporta la modalità sola lettura") from exc
+            else:
+                command = list(sandbox.build_command(list(argv), ctx.root.resolve()))
         except Exception as exc:
             raise ToolError(f"sandbox non disponibile per il comando: {type(exc).__name__}") from exc
         sandboxed = True

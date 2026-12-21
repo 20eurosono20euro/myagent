@@ -10,6 +10,9 @@ Adapter OS: **bubblewrap** (`bwrap`) su Linux. La sandbox:
   (`/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, `/opt` se esistono), `/proc`,
   `/dev`, `/tmp` tmpfs e la **root del progetto in scrittura**; niente home
   dell'utente né altri path fuori dal progetto;
+- con `read_only=True` (modalità `read-only`) la root del progetto è montata
+  in **sola lettura** (`--ro-bind`) e anche `/tmp` viene rimontato in sola
+  lettura (`--remount-ro`): nessuna scrittura nel filesystem visibile;
 - se `bwrap` non è disponibile o la probe fallisce → `available=False`
   (fail-safe: la policy in Autonoma non auto-consente R2 e resta `ask`).
 
@@ -101,8 +104,15 @@ class BubblewrapSandbox:
         return self._reason
 
     # ------------------------------------------------------------------ comando
-    def build_command(self, argv: list[str], root: Path) -> list[str]:
-        """Ritorna il comando bwrap che esegue `argv` dentro la sandbox con root rw."""
+    def build_command(self, argv: list[str], root: Path, *, read_only: bool = False) -> list[str]:
+        """Ritorna il comando bwrap che esegue `argv` dentro la sandbox.
+
+        Con `read_only=False` (default, retrocompatibile) la root del progetto è
+        in scrittura (`--bind`) e `/tmp` è un tmpfs scrivibile. Con
+        `read_only=True` la root è in sola lettura (`--ro-bind`) e `/tmp` viene
+        rimontato in sola lettura (`--remount-ro /tmp`, verificato su bwrap
+        0.12): il comando non può scrivere né nel progetto né in `/tmp`.
+        """
 
         binary = self.binary or self._which(self.bwrap_path_setting) or self.bwrap_path_setting
         resolved_root = root.resolve()
@@ -126,7 +136,15 @@ class BubblewrapSandbox:
             if ancestor in SYSTEM_READONLY_DIRS:
                 continue
             args += ["--dir", ancestor]
-        args += ["--bind", str(resolved_root), str(resolved_root), "--chdir", str(resolved_root)]
+        if read_only:
+            args += ["--ro-bind", str(resolved_root), str(resolved_root)]
+            # --remount-ro va dopo la creazione dei mountpoint (anche se la root
+            # è sotto /tmp) e prima di --chdir; lascia leggibile /tmp ma non
+            # scrivibile.
+            args += ["--remount-ro", "/tmp"]
+        else:
+            args += ["--bind", str(resolved_root), str(resolved_root)]
+        args += ["--chdir", str(resolved_root)]
         args += [
             "--setenv",
             "PATH",

@@ -2,27 +2,36 @@ import { useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { ChevronRight } from "lucide-react";
 
-type AutonomyLevel = "manual" | "assisted" | "autonomous";
+type PermissionMode = "read-only" | "workspace-write" | "danger-full-access" | "auto-review";
 
-const autonomyOptions: Array<{
-  id: AutonomyLevel;
+const permissionOptions: Array<{
+  id: PermissionMode;
   label: string;
   description: string;
 }> = [
   {
-    id: "manual",
-    label: "Manuale",
-    description: "Chiede conferma prima di ogni modifica.",
+    id: "read-only",
+    label: "Sola lettura",
+    description:
+      "Sola lettura: legge e analizza, senza modificare i file; i comandi di scrittura restano bloccati.",
   },
   {
-    id: "assisted",
-    label: "Assistita",
-    description: "Fa le azioni consentite; chiede conferma per quelle rischiose.",
+    id: "workspace-write",
+    label: "Scrittura nel progetto",
+    description:
+      "Scrittura nel progetto (predefinita): modifica i file del progetto; chiede conferma per comandi, rete e azioni rischiose.",
   },
   {
-    id: "autonomous",
-    label: "Autonoma",
-    description: "Procede entro i limiti, senza chiedere ogni volta.",
+    id: "danger-full-access",
+    label: "Accesso completo",
+    description:
+      "Accesso completo: nessuna sandbox e nessuna conferma. Usalo solo per attività fidate.",
+  },
+  {
+    id: "auto-review",
+    label: "Revisione automatica",
+    description:
+      "Revisione automatica: un modello rivede le azioni rischiose prima di eseguirle; se nega, decidi tu. Può sbagliare e consuma token.",
   },
 ];
 
@@ -32,7 +41,7 @@ const autonomyOptions: Array<{
  */
 export function StartView() {
   const [goal, setGoal] = useState("");
-  const [autonomy, setAutonomy] = useState<AutonomyLevel>("assisted");
+  const [permissionMode, setPermissionMode] = useState<PermissionMode>("workspace-write");
   const [autoPrompt, setAutoPrompt] = useState(true);
   const [loopRounds, setLoopRounds] = useState(2);
   const [planReview, setPlanReview] = useState(false);
@@ -40,8 +49,8 @@ export function StartView() {
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const hasGoal = goal.trim().length > 0;
-  const selectedAutonomy =
-    autonomyOptions.find((option) => option.id === autonomy) ?? autonomyOptions[1];
+  const selectedPermission =
+    permissionOptions.find((option) => option.id === permissionMode) ?? permissionOptions[1];
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -57,25 +66,7 @@ export function StartView() {
     }
   }
 
-  function handleAutonomyKeyDown(
-    event: KeyboardEvent<HTMLButtonElement>,
-    index: number,
-  ) {
-    const forward = event.key === "ArrowDown" || event.key === "ArrowRight";
-    const backward = event.key === "ArrowUp" || event.key === "ArrowLeft";
-    if (!forward && !backward) return;
-    event.preventDefault();
-    const direction = forward ? 1 : -1;
-    const next =
-      autonomyOptions[
-        (index + direction + autonomyOptions.length) % autonomyOptions.length
-      ];
-    if (!next) return;
-    setAutonomy(next.id);
-    window.requestAnimationFrame(() => {
-      document.getElementById(`autonomy-${next.id}`)?.focus();
-    });
-  }
+
 
   return (
     <section className="start-view" aria-labelledby="start-title">
@@ -190,34 +181,23 @@ export function StartView() {
             </div>
 
             <fieldset className="field field--fieldset">
-              <legend className="field__label">Livello di autonomia</legend>
-              <div
-                className="autonomy-segments"
-                role="radiogroup"
-                aria-label="Livello di autonomia"
-                aria-describedby="start-autonomy-description"
+              <legend className="field__label">Modalità di permesso</legend>
+              <select
+                id="start-permission-mode"
+                className="permission-select"
+                aria-label="Modalità di permesso"
+                value={permissionMode}
+                aria-describedby="start-permission-description"
+                onChange={(event) => setPermissionMode(event.target.value as PermissionMode)}
               >
-                {autonomyOptions.map((option, index) => {
-                  const selected = autonomy === option.id;
-                  return (
-                    <button
-                      key={option.id}
-                      id={`autonomy-${option.id}`}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      tabIndex={selected ? 0 : -1}
-                      className={`autonomy-segment${selected ? " is-selected" : ""}`}
-                      onClick={() => setAutonomy(option.id)}
-                      onKeyDown={(event) => handleAutonomyKeyDown(event, index)}
-                    >
-                      {option.label}
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="autonomy-description" id="start-autonomy-description">
-                {selectedAutonomy?.description}
+                {permissionOptions.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <p className="autonomy-description" id="start-permission-description">
+                {selectedPermission?.description}
               </p>
             </fieldset>
             </div>

@@ -250,6 +250,8 @@ x-event-data:
   tool.result: '#/components/schemas/ToolResultEventData'
   approval.requested: '#/components/schemas/ApprovalRequestedEventData'
   approval.resolved: '#/components/schemas/ApprovalResolvedEventData'
+  auto_review.decided: '#/components/schemas/AutoReviewDecidedEventData'
+  auto_review.failed: '#/components/schemas/AutoReviewFailedEventData'
   usage.updated: '#/components/schemas/UsageUpdatedEventData'
   verification.updated: '#/components/schemas/VerificationUpdatedEventData'
   artifact.created: '#/components/schemas/ArtifactCreatedEventData'
@@ -3212,7 +3214,9 @@ paths:
         da un dispositivo si riflette sull'altro via evento
         `approval.resolved`. Richiede Idempotency-Key; dispositivo autorizzato
         ad approvare (403 forbidden altrimenti). Nessun modello, plugin o hook
-        puo' auto-approvare.
+        puo' auto-approvare. Con `source=auto_review` l'utente decide dopo un
+        deny del revisore: approvare esegue l'azione (hash invariato), rifiutare
+        o lasciare scadere porta a `paused` come oggi.
       parameters:
         - $ref: '#/components/parameters/ApprovalId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -6563,6 +6567,49 @@ components:
       type: string
       description: Grado di autonomia del run (input alla policy, non un prompt).
       enum: [manual, assisted, autonomous]
+    PermissionMode:
+      type: string
+      description: >-
+        Modalità di permesso del run (contract 7.5). `custom` è derivato per i
+        run legacy con `autonomy` manual/autonomous e non è selezionabile in
+        richiesta.
+      enum: [read-only, workspace-write, danger-full-access, auto-review, custom]
+    PermissionModeRequest:
+      type: string
+      maxLength: 32
+      description: >-
+        Modalità di permesso richiesta in `POST /runs` (contract 7.5). Default
+        da `MYAGENTD_PERMISSION_MODE` (`workspace-write`). L'alias `auto` è
+        normalizzato in `auto-review`; `custom` e i valori sconosciuti sono
+        rifiutati con 400 `validation_error`.
+      enum: [read-only, workspace-write, danger-full-access, auto-review, auto]
+    ApprovalSource:
+      type: string
+      description: 'Origine della richiesta di approvazione: policy (chiede il decisore) o auto_review (il revisore ha negato e decide l''utente).'
+      enum: [policy, auto_review]
+    AutoReviewRisk:
+      type: string
+      description: Classe di rischio assegnata dal revisore automatico.
+      enum: [low, medium, high]
+    AutoReviewDecision:
+      type: string
+      description: Decisione del revisore automatico.
+      enum: [allow, deny]
+    ApprovalReview:
+      type: object
+      description: >-
+        Esito del revisore automatico allegato a un'approvazione
+        (`source=auto_review`). Il motivo è visibile a utente, audit ed eventi
+        ma non entra nel tool result del modello principale.
+      required: [risk, decision]
+      properties:
+        risk:
+          $ref: '#/components/schemas/AutoReviewRisk'
+        decision:
+          $ref: '#/components/schemas/AutoReviewDecision'
+        reason:
+          type: [string, "null"]
+          description: Motivo redatto e limitato; presente solo con decision=deny.
     Provenance:
       type: string
       description: Provenienza del contenuto (03-security.md); i contenuti esterni sono dati non fidati.
@@ -8722,7 +8769,9 @@ components:
         llm_calls:
           type: integer
           minimum: 0
-          description: Chiamate LLM registrate, incluse quelle di piano e verifier.
+          description: >-
+            Chiamate LLM registrate, incluse quelle di piano e verifier; le
+            review automatiche (step `review`) sono conteggiate in `auto_reviews`.
         approvals_requested:
           type: integer
           minimum: 0
@@ -8736,6 +8785,13 @@ components:
             Numero di run figli creati da questo run; 0 per i figli. I contatori
             `iterations`/`llm_calls` restano i propri: il budget del parent somma
             anche il consumo dei figli.
+        auto_reviews:
+          type: integer
+          minimum: 0
+          description: >-
+            Revisioni automatiche eseguite in `auto-review` (chiamate al
+            revisore). Le review contano in usage/budget ma non incrementano
+            `iterations`.
     InputRequest:
       type: object
       description: >-
@@ -9057,7 +9113,7 @@ components:
         `cancelled`). `retry_of_run_id` collega un nuovo tentativo al run
         originale; `parent_run_id` collega i sub-run/deleghe mantenendo la
         stessa catena di audit.
-      required: [id, kind, status, mode, autonomy, budget, usage, plan_version, verification, created_at, trace_id]
+      required: [id, kind, status, mode, autonomy, permission_mode, budget, usage, plan_version, verification, created_at, trace_id]
       properties:
         id:
           type: string
@@ -9069,6 +9125,11 @@ components:
           $ref: '#/components/schemas/RunMode'
         autonomy:
           $ref: '#/components/schemas/Autonomy'
+        permission_mode:
+          $ref: '#/components/schemas/PermissionMode'
+          description: >-
+            Modalità di permesso efficace del run (contract 7.5); `custom` solo
+            per run legacy con autonomia manual/autonomous.
         project_id:
           type: [string, "null"]
         conversation_id:
@@ -9156,6 +9217,11 @@ components:
         annidati (round -> task -> tool) e verifier `model_self_review`;
         `input.plan_review=true` (richiede `auto_prompt=true`) ferma il run dopo
         il piano iniziale per la revisione.
+        `permission_mode` e' top-level (accanto ad `autonomy`); `input.permission_mode`
+        e' rifiutato con 400. Precedenza: nessuno dei due -> default; solo
+        `permission_mode` -> `autonomy` derivata per compatibilita'; solo
+        `autonomy` -> percorso legacy invariato; entrambi -> 400 tranne
+        (`workspace-write`, `assisted`).
       required: [kind, input]
       properties:
         kind:
@@ -9174,6 +9240,10 @@ components:
           $ref: '#/components/schemas/JsonValue'
         autonomy:
           $ref: '#/components/schemas/Autonomy'
+        permission_mode:
+          oneOf:
+            - $ref: '#/components/schemas/PermissionModeRequest'
+            - type: 'null'
         budget:
           $ref: '#/components/schemas/Budget'
         idempotency:
@@ -9384,6 +9454,8 @@ components:
             - tool.result
             - approval.requested
             - approval.resolved
+            - auto_review.decided
+            - auto_review.failed
             - usage.updated
             - verification.updated
             - workflow.node.started
@@ -9509,7 +9581,7 @@ components:
     ApprovalRequestedEventData:
       type: object
       description: Payload di `approval.requested`.
-      required: [approval_id, action, hash, risk_class, expires_at, reason]
+      required: [approval_id, action, hash, risk_class, expires_at, reason, source, review]
       properties:
         approval_id:
           type: string
@@ -9524,6 +9596,14 @@ components:
           format: date-time
         reason:
           type: string
+        source:
+          $ref: '#/components/schemas/ApprovalSource'
+          description: Origine della richiesta; default `policy` per i client legacy.
+        review:
+          oneOf:
+            - $ref: '#/components/schemas/ApprovalReview'
+            - type: 'null'
+          description: Esito del revisore quando `source=auto_review`.
     ApprovalResolvedEventData:
       type: object
       description: Payload di `approval.resolved`; una decisione si riflette sugli altri dispositivi.
@@ -9541,6 +9621,66 @@ components:
         ts:
           type: string
           format: date-time
+    AutoReviewDecidedEventData:
+      type: object
+      description: >-
+        Payload di `auto_review.decided`: esito della revisione LLM di una tool
+        call in `auto-review`. Nessun contenuto grezzo del revisore oltre al
+        motivo redatto.
+      required: [run_id, tool_call_id, tool, risk, decision, outcome, reviewer_model, provider_id, args_hash, reason]
+      properties:
+        run_id:
+          type: string
+        tool_call_id:
+          type: string
+        tool:
+          type: string
+        risk:
+          $ref: '#/components/schemas/AutoReviewRisk'
+        decision:
+          $ref: '#/components/schemas/AutoReviewDecision'
+        outcome:
+          type: string
+          description: >-
+            Effetto della decisione: `allowed` (eseguito), `approval_requested`
+            (deny con approval `ask`).
+          enum: [allowed, approval_requested]
+        reviewer_model:
+          type: [string, "null"]
+        provider_id:
+          type: [string, "null"]
+        args_hash:
+          type: [string, "null"]
+          description: Hash SHA-256 degli argomenti canonicalizzati.
+        reason:
+          type: [string, "null"]
+          description: Motivo redatto e limitato; mai nel tool result del modello principale.
+    AutoReviewFailedEventData:
+      type: object
+      description: >-
+        Payload di `auto_review.failed`: la revisione non ha prodotto una
+        decisione valida; nessuna esecuzione e nessuna approval (fail-closed).
+      required: [run_id, tool_call_id, tool, error_code]
+      properties:
+        run_id:
+          type: string
+        tool_call_id:
+          type: string
+        tool:
+          type: string
+        error_code:
+          type: string
+          description: >-
+            Causa: `invalid_output` (JSON non valido o regola violata) o
+            `provider_error` (errore/timeout del provider). Il tool result al
+            modello è sempre `auto_review_failed`.
+          enum: [invalid_output, provider_error]
+        reviewer_model:
+          type: [string, "null"]
+        provider_id:
+          type: [string, "null"]
+        args_hash:
+          type: [string, "null"]
     UsageTokens:
       type: object
       description: Token di una chiamata (payload di `usage.updated`).
@@ -9953,7 +10093,7 @@ components:
         UI mostra comando/diff esatto; il backend esegue solo l'azione approvata.
         Un rifiuto o la scadenza portano il run a `paused` (non `cancelled`) con
         `pause_reason` `approval_rejected`/`approval_expired`.
-      required: [id, status, run_id, tool, action, arguments, hash, risk_class, effect, expires_at, created_at]
+      required: [id, status, run_id, tool, action, arguments, hash, risk_class, effect, expires_at, created_at, source, review]
       properties:
         id:
           type: string
@@ -9991,6 +10131,14 @@ components:
           description: Effetto previsto dell'azione, mostrato all'utente.
         reason:
           type: [string, "null"]
+        source:
+          $ref: '#/components/schemas/ApprovalSource'
+          description: Origine della richiesta (`policy` di default, `auto_review` dopo un deny del revisore).
+        review:
+          oneOf:
+            - $ref: '#/components/schemas/ApprovalReview'
+            - type: 'null'
+          description: Esito del revisore quando `source=auto_review`; altrimenti null.
         expires_at:
           type: string
           format: date-time

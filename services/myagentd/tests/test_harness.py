@@ -193,6 +193,7 @@ def test_agent_run_with_tools_completes(tmp_path: Path) -> None:
             "replans": 0,
             "tasks_completed": 0,
             "subagent_calls": 0,
+            "auto_reviews": 0,
         }
         assert run["usage"]["tokens_in"] > 0 and run["usage"]["tokens_out"] > 0
         assert float(run["usage"]["cost_usd"]) > 0

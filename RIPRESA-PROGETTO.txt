@@ -5,7 +5,7 @@ Cartella: /home/neokov/MyAgent
 Branch: main — albero pulito
 Ultimo commit di codice/docs: 50ae0a3 ("docs: add code-grounded gap analysis and fix stale status docs")
 Questo file: RIPRESA-PROGETTO.txt (aggiornato con la gap analysis del 21/12/2026 e committato subito dopo)
-Verifica finale eseguita il 21/12/2026: backend 321 pytest verdi, UI 17 test Vitest verdi + audit:css pulito, pnpm verify ok, OpenAPI valido con Redocly, 0 link markdown rotti.
+Verifica finale eseguita il 21/12/2026: backend 358 pytest verdi, UI 17 test Vitest verdi + audit:css pulito, pnpm verify ok, OpenAPI valido con Redocly, 0 link markdown rotti.
 Gap analysis: 9 report in docs/planning/ (indice in docs/planning/README.md; piano in docs/planning/09-priorities.md).
 Sintesi breve in COSA-CE-DA-FARE.txt (stesso contenuto di §0 in formato compatto).
 
@@ -17,7 +17,7 @@ collo di bottiglia non è il backend ma il percorso "installo → configuro una 
 chat → approvo un'azione", interrotto in tre punti: contratto/API, client/auth desktop,
 guscio/packaging. Dettaglio in docs/planning/09-priorities.md.
 
-Fatto: backend nucleo (321 test), UI anteprima 4 viste (17 test, fixture), Android
+Fatto: backend nucleo (358 test), UI anteprima 4 viste (17 test, fixture), Android
 onboarding + layer Ktor (84 test, mock), CRUD/validazione workflow e agenti/team,
 hardening sicurezza (F-01/02/03/07/08/11 chiusi).
 
@@ -75,7 +75,7 @@ Primo passo per riprendere:
   cd /home/neokov/MyAgent
   git status && git log --oneline -10
   less RIPRESA-PROGETTO.txt
-  cd services/myagentd && ./scripts/check.sh      # 321 test attesi (se manca .venv, vedi §6)
+  cd services/myagentd && ./scripts/check.sh      # 358 test attesi (se manca .venv, vedi §6)
   cd ../.. && pnpm verify                         # typecheck + 17 test + audit:css + build
 Poi leggere §0, docs/planning/09-priorities.md e §4: il prossimo blocco consigliato
 è chiudere l'MVP desktop (§4.0). Workflow/team F1 sono rimandati dopo l'MVP.
@@ -83,7 +83,7 @@ Poi leggere §0, docs/planning/09-priorities.md e §4: il prossimo blocco consig
 
 2. COSA C'È E FUNZIONA (VERIFICATO)
 -----------------------------------
-Backend myagentd (services/myagentd, 321 pytest con ruff/format/mypy puliti):
+Backend myagentd (services/myagentd, 358 pytest con ruff/format/mypy puliti):
 - Settings, SQLite/Alembic, vault AES-GCM con keyring/passphrase, logging redatto.
 - Auth/pairing due listener (operatore 127.0.0.1:8765, admin solo loopback 127.0.0.1:8766),
   token opachi rotanti, refresh reuse revoca famiglia, step-up admin, scope read/write/approve.
@@ -343,7 +343,7 @@ Ambiente verificato (21/12/2026):
 
 Comandi utili:
   # Backend (se .venv manca: python3 -m venv .venv && .venv/bin/python -m pip install -e ".[dev]")
-  cd services/myagentd && ./scripts/check.sh            # ruff + format + mypy + 321 pytest
+  cd services/myagentd && ./scripts/check.sh            # ruff + format + mypy + 358 pytest
   # UI
   pnpm install --frozen-lockfile
   pnpm verify                                           # typecheck + 17 test + audit:css + build
@@ -424,7 +424,7 @@ git log -3 lo mostra.)
 -------------------------------------------
 [ ] git status pulito; git log -3
 [ ] Leggere RIPRESA-PROGETTO.txt (soprattutto §0), docs/00, docs/planning/README.md e 09-priorities.md
-[ ] Eseguire ./scripts/check.sh (321 test) e pnpm verify (17 test + audit:css + build)
+[ ] Eseguire ./scripts/check.sh (358 test) e pnpm verify (17 test + audit:css + build)
 [ ] Primo task: A1 Gate conformità API + allineamento contratto (docs/planning/02-api-contract.md)
 [ ] In parallelo: A2 POC Tauri + dipendenze -devel (root) e A3 decisione auth/bootstrap/step-up
 [ ] Poi: B1 client TS + auth → B2 Conversazione pilota (chat+SSE+stop) → B3 Provider reali

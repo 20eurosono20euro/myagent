@@ -35,7 +35,7 @@ Sorgente: [`apps/desktop/src/styles/tokens.css`](../apps/desktop/src/styles/toke
 | `--text` / `--text-2` | `#f1ece4` / `#d2c9bb` | Testo primario (e fondo di `Invia`) / secondario, risposte |
 | `--muted` / `--faint` | `#a29a8d` / `#938b7f` | Metadati, etichette / terziario, placeholder, `kbd` |
 | `--violet-200` … `--violet-700` | `#ddd3e4` … `#52465b` | Scala lilla spenta (in uso 200–600; 700 definito) |
-| `--violet-300` / `--violet-400` / `--violet-500` / `--violet-600` | `#c3b3ce` / `#a793b6` / `#8b7899` / `#6d5d79` | Focus / bordo autonomia / bordo switch / fondo switch |
+| `--violet-300` / `--violet-400` / `--violet-500` / `--violet-600` | `#c3b3ce` / `#a793b6` / `#8b7899` / `#6d5d79` | Focus / bordo controlli / bordo switch / fondo switch |
 | `--mint` / `--amber` / `--blue` / `--rose` | `#9db595` / `#cfae7c` / `#9aafba` / `#c39c9e` | Operativo / attenzione, tool non riuscito / dato / quarantena |
 | `--mint-soft` / `--amber-soft` / `--blue-soft` | `rgba(…,.12)` dei rispettivi | Definiti per gli stati, non usati nelle viste attuali |
 | `--border` / `--border-strong` / `--border-subtle` | `rgba(241,236,228,.11)` / `.2` / `.07` | Bordi normali / hover / divisori |
@@ -45,7 +45,7 @@ Raggi: `--radius-sm 6px`, `--radius-md 10px`, `--radius-lg 14px`, `--radius-xl 1
 
 **Regole**
 
-- **Lilla solo per focus e selezione**: anello 2px `--violet-300` offset 2px; switch acceso `--violet-600`; segmento di autonomia con velo lilla e anello inset; underline della ricerca palette. **Primario crema**: `.button--primary` (`Avvia`) fondo `#e9dfcd` testo `#17150f`; `Invia` fondo `--text` `#f1ece4`, testo `--bg-deep`, hover `#fff`. Grandi aree sature vietate.
+- **Lilla solo per focus e selezione**: anello 2px `--violet-300` offset 2px; switch acceso `--violet-600`; underline della ricerca palette. **Primario crema**: `.button--primary` (`Avvia`) fondo `#e9dfcd` testo `#17150f`; `Invia` fondo `--text` `#f1ece4`, testo `--bg-deep`, hover `#fff`. Grandi aree sature vietate.
 - **Nessun gradiente o glow**: sulle 4 viste a 320/768/1440px gli elementi con `background-image` a gradiente sono **0** (Playwright, 21/12); le uniche ombre sono la popover della palette e gli anelli inset.
 - **Lo stato non è mai solo colore**: pallini Provider con etichetta (`Operativo`, `Parzialmente operativo`, `In pausa`, `In quarantena`); tool call con testo `Completato` / `Non riuscito` e icona.
 - **Contrasto** calcolato sui token (non da axe): `--text` 15,91:1 su `--bg`; `--muted` 6,36:1 su `--surface` e 6,72:1 su `--bg`; `--faint` 5,26:1 su `--surface` e 4,99:1 su `--surface-raised`; `--control-border` 3,80:1 su `--surface` e 4,11:1 su `--bg-deep`.
@@ -110,7 +110,7 @@ Direzione (non tutti implementati): **loading** con skeleton della forma del con
 ### 4.4 Interazione e tastiera
 
 - `Ctrl/Cmd+K` apre la palette, `Esc` chiude, frecce su/giù con wrap e Invio selezionano; focus all'opener, `inert` sulla shell, click sul backdrop chiude.
-- Home: `Invio` invia (IME protetto), `Shift+Invio` va a capo; le `Opzioni avanzate` chiuse non montano contenuto nel DOM; radiogroup autonomia (default `Assistita`, descrizione unica) con frecce e wrap; con `Pianificazione automatica` spenta, `Passaggi massimi` e `Revisione del piano` si disabilitano e la revisione torna off.
+- Home: `Invio` invia (IME protetto), `Shift+Invio` va a capo; le `Opzioni avanzate` chiuse non montano contenuto nel DOM; select `Modalità di permesso` (default `workspace-write` = Scrittura nel progetto; descrizione della scelta sotto); con `Pianificazione automatica` spenta, `Passaggi massimi` e `Revisione del piano` si disabilitano e la revisione torna off.
 - Conversazione: `Invio` invia, `Shift+Invio` va a capo; select che aggiorna l'hash e azzera bozza/avviso; nessun menu slash (`/` non apre nulla). Provider: nessun controllo oltre la navigazione. Utilizzo: 3 pulsanti con `aria-pressed`, periodo in `aria-live`, filtro locale che torna a 30 giorni uscendo.
 - Focus visibile 2px `--violet-300` offset 2px (`a11y.css`).
 
@@ -152,7 +152,7 @@ Le chiavi restano annidate nel provider; non esistono altre voci di navigazione 
 ### 7.0 Home = nuova conversazione
 
 - h1 `Nuova conversazione`; lede `Lavora su file e comandi, con approvazioni e limiti decisi da te.`; textarea con label `sr-only` «Cosa deve fare mYagent», placeholder `Scrivi cosa deve fare mYagent…`, `maxLength` 4000; `Opzioni avanzate` (`<details>` **chiuso**); nota `L'invio non è ancora collegato al server.`; `Avvia` (disabilitato senza testo).
-- **Opzioni avanzate** (solo se aperte): `Pianificazione automatica` (switch, default on), `Passaggi massimi` (1 · esegui e verifica / 2 · rivedi il piano una volta / 3 · rivedi il piano due volte, default 2), `Revisione del piano` (switch, default off), `Livello di autonomia` (radiogroup `Manuale` / `Assistita` / `Autonoma`, default Assistita).
+- **Opzioni avanzate** (solo se aperte): `Pianificazione automatica` (switch, default on), `Passaggi massimi` (1 · esegui e verifica / 2 · rivedi il piano una volta / 3 · rivedi il piano due volte, default 2), `Revisione del piano` (switch, default off), `Modalità di permesso` (select: `Sola lettura`, `Scrittura nel progetto` default, `Accesso completo`, `Revisione automatica`; descrizione della voce scelta sotto; solo anteprima, il valore non viene inviato al backend).
 - **Invio**: `Avvia` o Invio mostrano il feedback inline `role="status"` **`Non inviato: l'invio non è ancora collegato.`** e lasciano il testo nel campo; nessuna navigazione, drawer o toast. Nessun dato fittizio in Home: i thread di esempio sono solo in sidebar.
 - Screenshot: [01-dashboard-preview.png](screenshots/01-dashboard-preview.png) (1600×900; il comando resta `screenshot`, il nome file `dashboard` è storico).
 

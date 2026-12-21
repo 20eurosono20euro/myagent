@@ -93,10 +93,12 @@ describe("mYagent desktop preview", () => {
     expect(rounds.value).toBe("2");
     fireEvent.change(rounds, { target: { value: "3" } });
     expect(rounds.value).toBe("3");
-    fireEvent.click(screen.getByRole("radio", { name: "Autonoma" }));
-    expect(screen.getByRole("radio", { name: "Autonoma" }).getAttribute("aria-checked")).toBe(
-      "true",
-    );
+    const mode = screen.getByLabelText("Modalità di permesso") as HTMLSelectElement;
+    expect(mode.value).toBe("workspace-write");
+    expect(screen.getByRole("option", { name: "Sola lettura" })).toBeTruthy();
+    fireEvent.change(mode, { target: { value: "auto-review" } });
+    expect(mode.value).toBe("auto-review");
+    expect(screen.getByText(/Revisione automatica:/)).toBeTruthy();
 
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-checked")).toBe("false");

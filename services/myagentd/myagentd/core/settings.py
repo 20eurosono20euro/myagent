@@ -29,6 +29,7 @@ from myagentd.core.version import VERSION
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 VaultMode = Literal["auto", "keyring", "passphrase", "disabled"]
 SyncMode = Literal["NORMAL", "FULL"]
+PermissionModeSetting = Literal["read-only", "workspace-write", "danger-full-access", "auto-review"]
 
 # Origini dei client Tauri (webview) ammesse di default; in sviluppo si possono
 # aggiungere le origini Vite via `MYAGENTD_CORS_ALLOW_ORIGINS`.
@@ -136,6 +137,11 @@ class Settings(BaseSettings):
     sandbox_bwrap_path: str = Field(default="bwrap", max_length=200)
     shell_allowlist: str = Field(default="", max_length=2000)
 
+    # Modalità di permesso di default per i nuovi run (env `MYAGENTD_PERMISSION_MODE`).
+    # Valori: read-only | workspace-write | danger-full-access | auto-review;
+    # alias `auto` → `auto-review`. `custom` non è selezionabile.
+    permission_mode: PermissionModeSetting = "workspace-write"
+
     # Rete: http.fetch (TOOL-05, R3). Allowlist esplicita di domini, niente wildcard.
     http_allowlist: str = Field(default="", max_length=4000)
     http_timeout_seconds: int = Field(default=15, ge=1, le=60)
@@ -192,6 +198,16 @@ class Settings(BaseSettings):
     @classmethod
     def _normalize_vault_mode(cls, value: object) -> object:
         return value.lower() if isinstance(value, str) else value
+
+    @field_validator("permission_mode", mode="before")
+    @classmethod
+    def _normalize_permission_mode(cls, value: object) -> object:
+        if isinstance(value, str):
+            candidate = value.strip().lower()
+            if candidate == "auto":
+                return "auto-review"
+            return candidate
+        return value
 
     @field_validator("operator_host", "admin_host")
     @classmethod

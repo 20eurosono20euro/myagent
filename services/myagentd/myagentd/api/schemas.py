@@ -312,6 +312,9 @@ class RunCreateRequest(BaseModel):
     workflow_id: str | None = Field(default=None, max_length=80)
     input: dict[str, Any]
     autonomy: Literal["manual", "assisted", "autonomous"] | None = None
+    # Modalità di permesso: read-only|workspace-write|danger-full-access|auto-review
+    # (alias `auto` → `auto-review`); `custom` è derivato e rifiutato con 400.
+    permission_mode: str | None = Field(default=None, max_length=32)
     budget: RunBudget | None = None
     idempotency: str | None = Field(default=None, max_length=200)
 

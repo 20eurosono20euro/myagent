@@ -62,6 +62,12 @@ from myagentd.db.models import (
 )
 from myagentd.db.repositories import AuditRepository, EventRepository
 from myagentd.policy.engine import Decision, PolicyEngine, approval_hash, canonical_arguments
+from myagentd.policy.modes import (
+    PermissionMode,
+    approval_policy_for,
+    effective_permission_mode,
+    permission_mode_spec,
+)
 from myagentd.pool.manager import FAILOVER_CLASSES, CredentialPool, PoolUnavailable
 from myagentd.providers.adapters import AdapterCall
 from myagentd.providers.registry import AdapterRegistry
@@ -84,9 +90,18 @@ from myagentd.runtime.autoprompt import (
     task_prompt,
     verifier_messages,
 )
+from myagentd.runtime.autoreview import (
+    MAX_REVIEW_HISTORY,
+    MAX_REVIEW_HISTORY_PREVIEW,
+    MAX_REVIEW_REASON_CHARS,
+    ReviewDecision,
+    ReviewOutputError,
+    parse_review_output,
+    review_messages,
+)
 from myagentd.runtime.subagents import SUBAGENT_PROFILES, subagent_system_prompt
 from myagentd.secrets.vault import Vault
-from myagentd.tools.registry import ToolContext, ToolRegistry
+from myagentd.tools.registry import RiskClass, ToolContext, ToolRegistry
 
 MAX_INSTRUCTIONS_BYTES = 16_000
 INSTRUCTIONS_FILES = ("AGENTS.md", "CLAUDE.md")
@@ -148,6 +163,17 @@ class _Target:
     secret: str
     model: str
     lease_id: str = ""
+
+
+@dataclass(slots=True)
+class _ReviewResult:
+    """Esito della revisione automatica di una tool call (R1–R3)."""
+
+    status: str  # "allow" | "deny" | "failed"
+    review: ReviewDecision | None = None
+    error_code: str | None = None
+    reviewer_model: str | None = None
+    provider_id: str | None = None
 
 
 class RunEngine:
@@ -410,10 +436,22 @@ class RunEngine:
         for name in self.tools.names():
             spec = self.tools.spec(name)
             tool_lines.append(f"- {spec.name} ({spec.risk_class.value}): {spec.description}")
+        permission_mode = self._permission_mode(run)
+        mode_spec = permission_mode_spec(permission_mode)
         parts = [
             "Sei l'agente di mYagent, un harness agentico locale. Lavori dentro la root di un progetto.",
             f"Progetto: {project.name}. Root: {project.root_path}",
-            f"Modalità: {run.mode}. Autonomia: {run.autonomy}. I tool fuori dalla policy (allow/ask/deny) non possono essere eseguiti.",
+            f"Modalità: {run.mode}. Autonomia: {run.autonomy}. "
+            f"Modalità di permesso: {mode_spec.label} ({mode_spec.id}). "
+            "I tool fuori dalla policy (allow/ask/deny) non possono essere eseguiti.",
+        ]
+        if permission_mode == PermissionMode.AUTO_REVIEW:
+            parts.append(
+                "Revisione automatica: le azioni con effetti (R1–R3) sono valutate da un revisore "
+                "automatico prima dell'esecuzione; un rifiuto del revisore richiede la conferma "
+                "dell'utente e un errore del revisore blocca l'azione."
+            )
+        parts += [
             "Tool disponibili:",
             "\n".join(tool_lines) if tool_lines else "(nessun tool)",
             "Regole:",
@@ -1261,6 +1299,283 @@ class RunEngine:
     # =====================================================================
     # Tool: esecuzione e gestione approvazioni
     # =====================================================================
+    def _permission_mode(self, run: Run) -> str:
+        """Modalità di permesso efficace del run (`custom` per legacy manual/autonomous)."""
+
+        return effective_permission_mode(run)
+
+    def _review_history(self, run: Run, call: Mapping[str, Any]) -> list[dict[str, str]]:
+        """Ultime ~10 tool call della sessione: solo nome + anteprima argomenti (nessun output)."""
+
+        checkpoint = run.checkpoint if isinstance(run.checkpoint, dict) else {}
+        messages = checkpoint.get("messages")
+        if not isinstance(messages, list):
+            return []
+        call_id = str(call.get("id") or "")
+        entries: list[dict[str, str]] = []
+        for message in messages:
+            if not isinstance(message, Mapping) or message.get("role") != "assistant":
+                continue
+            for item in message.get("tool_calls") or []:
+                if not isinstance(item, Mapping):
+                    continue
+                item_id = str(item.get("id") or "")
+                if call_id and item_id == call_id:
+                    continue
+                name = str(item.get("name") or "")
+                raw_args = item.get("arguments")
+                args = dict(raw_args) if isinstance(raw_args, Mapping) else {}
+                safe_args = self.redactor.redact(args)
+                entries.append(
+                    {
+                        "tool": name,
+                        "args_preview": _tool_args_preview(name, safe_args, MAX_REVIEW_HISTORY_PREVIEW),
+                    }
+                )
+        return entries[-MAX_REVIEW_HISTORY:]
+
+    def _review_ask_answers(self, run: Run) -> list[str]:
+        """Risposte esplicite dell'utente a `ask` (user-instruction per il revisore)."""
+
+        checkpoint = run.checkpoint if isinstance(run.checkpoint, dict) else {}
+        messages = checkpoint.get("messages")
+        if not isinstance(messages, list):
+            return []
+        answers: list[str] = []
+        for message in messages:
+            if not isinstance(message, Mapping):
+                continue
+            if message.get("role") != "tool" or message.get("name") != "ask":
+                continue
+            content = message.get("content")
+            if not isinstance(content, str):
+                continue
+            try:
+                payload = json.loads(content)
+            except ValueError:
+                continue
+            if not isinstance(payload, Mapping) or not payload.get("ok"):
+                continue
+            answer = payload.get("answer")
+            if isinstance(answer, str) and answer.strip():
+                answers.append(answer.strip())
+        return answers[-5:]
+
+    def _emit_auto_review_failed(
+        self,
+        session: Session,
+        run: Run,
+        *,
+        call: Mapping[str, Any],
+        error_code: str,
+        reviewer_model: str | None,
+        provider_id: str | None,
+    ) -> None:
+        tool_name = str(call.get("name") or "")
+        data = {
+            "run_id": run.id,
+            "tool_call_id": str(call.get("id") or ""),
+            "tool": tool_name,
+            "error_code": error_code,
+            "reviewer_model": reviewer_model,
+            "provider_id": provider_id,
+        }
+        self.emit(
+            session,
+            workspace_id=run.workspace_id,
+            type="auto_review.failed",
+            run=run,
+            data=data,
+        )
+        self.audit(
+            session,
+            workspace_id=run.workspace_id,
+            actor_type="runtime",
+            actor_id="runtime",
+            action="auto_review.failed",
+            target_type="run",
+            target_id=run.id,
+            details=data,
+        )
+
+    def _scrub_review_step(self, session: Session, step: RunStep, safe_text: str | None) -> None:
+        """Non persiste la risposta grezza del revisore: solo l'oggetto parsato redatto."""
+
+        output = dict(step.output or {})
+        output["text"] = safe_text
+        step.output = output
+        session.flush()
+
+    def _review_tool_call(
+        self,
+        session: Session,
+        run: Run,
+        call: Mapping[str, Any],
+        root: Path,
+        review_index: int,
+    ) -> _ReviewResult:
+        """Revisione automatica della tool call pendente (R1–R3) in modalità `auto-review`.
+
+        Il revisore è il provider/credenziale/modello correnti del run (nessun
+        override in questa fetta), con prompt fisso e output JSON stretto.
+        Fail-closed: errore provider, output invalido o budget esaurito non
+        eseguono l'azione. L'usage del revisore conta in `run.usage`/budget ma
+        non incrementa `iteration`; la risposta grezza non viene persistita.
+        """
+
+        tool_name = str(call.get("name") or "")
+        arguments = dict(call.get("arguments") or {})
+        call_id = str(call.get("id") or "")
+        task = str(run.input.get("task") or "") if isinstance(run.input, Mapping) else ""
+        project = session.get(Project, run.project_id) if run.project_id else None
+        if project is not None and project.deleted_at is not None:
+            project = None
+        instructions = self._load_instructions(project)
+        safe_arguments = self.redactor.redact(arguments)
+        safe_args_hash = approval_hash(safe_arguments)
+        messages = review_messages(
+            root=str(root),
+            tools=sorted(self._allowed_tool_names(run)),
+            task=task,
+            ask_answers=self._review_ask_answers(run),
+            instructions=instructions,
+            history=self._review_history(run, call),
+            pending_tool=tool_name,
+            pending_args=canonical_arguments(safe_arguments),
+        )
+        limits = self._limits(run)
+        budget_checkpoint = dict(run.checkpoint or {})
+        reviewer_model: str | None = str(budget_checkpoint.get("model") or "") or None
+        provider_id: str | None = str(budget_checkpoint.get("provider_id") or "") or None
+        # Budget prima della chiamata: iterazioni/tool/tempo/token/costo correnti.
+        self._guard_budget(session, run, budget_checkpoint, limits)
+        if self._stopped_status(session, run) is not None:
+            raise _RunInterrupted()
+        step: RunStep | None = None
+        try:
+            text, _tool_calls, step, result = self._complete_with_failover(
+                session,
+                run,
+                kind="review",
+                purpose="auto-review",
+                round_no=review_index,
+                messages=messages,
+                tools=(),
+                checkpoint=None,
+                limits=None,
+                allow_stream=False,
+            )
+        except _RunInterrupted:
+            raise
+        except _RunFailure as exc:
+            if exc.code == "budget_exhausted":
+                raise
+            # Errore provider/credenziale/timeout: fail-closed, nessun Approval.
+            last_step = session.scalar(
+                select(RunStep)
+                .where(RunStep.run_id == run.id, RunStep.kind == "review")
+                .order_by(RunStep.index.desc())
+                .limit(1)
+            )
+            if (
+                last_step is not None
+                and last_step.status == "failed"
+                and isinstance(last_step.output, Mapping)
+            ):
+                reviewer_model = str(last_step.output.get("model") or reviewer_model or "") or None
+                provider_id = str(last_step.output.get("provider_id") or provider_id or "") or None
+                self._scrub_review_step(session, last_step, None)
+            if self._stopped_status(session, run) is not None:
+                raise _RunInterrupted() from exc
+            self._emit_auto_review_failed(
+                session,
+                run,
+                call=call,
+                error_code="provider_error",
+                reviewer_model=reviewer_model,
+                provider_id=provider_id,
+            )
+            session.flush()
+            return _ReviewResult(
+                status="failed",
+                error_code="provider_error",
+                reviewer_model=reviewer_model,
+                provider_id=provider_id,
+            )
+        if isinstance(step.output, Mapping):
+            reviewer_model = str(step.output.get("model") or result.model or reviewer_model or "") or None
+            provider_id = str(step.output.get("provider_id") or provider_id or "") or None
+        elif result is not None:
+            reviewer_model = str(result.model or reviewer_model or "") or None
+        # Cancel/pausa durante la review: dopo la risposta nessuna esecuzione.
+        if self._stopped_status(session, run) is not None:
+            self._scrub_review_step(session, step, None)
+            raise _RunInterrupted()
+        # La risposta grezza del revisore non resta persistita nemmeno se il
+        # budget esaurisce o il parsing fallisce.
+        self._scrub_review_step(session, step, None)
+        # Budget dopo la review: l'usage/costo del revisore conta nel limite.
+        self._guard_budget(session, run, budget_checkpoint, limits)
+        try:
+            decision = parse_review_output(text)
+        except ReviewOutputError:
+            self._emit_auto_review_failed(
+                session,
+                run,
+                call=call,
+                error_code="invalid_output",
+                reviewer_model=reviewer_model,
+                provider_id=provider_id,
+            )
+            session.flush()
+            return _ReviewResult(
+                status="failed",
+                error_code="invalid_output",
+                reviewer_model=reviewer_model,
+                provider_id=provider_id,
+            )
+        reason_raw = self.redactor.redact_text(decision.reason) if decision.reason else None
+        reason = reason_raw[:MAX_REVIEW_REASON_CHARS] if reason_raw else reason_raw
+        safe_decision = ReviewDecision(risk=decision.risk, decision=decision.decision, reason=reason)
+        self._scrub_review_step(session, step, canonical_arguments(safe_decision.to_review_payload()))
+        outcome = "allowed" if safe_decision.allowed else "approval_requested"
+        data = {
+            "run_id": run.id,
+            "tool_call_id": call_id,
+            "tool": tool_name,
+            "risk": safe_decision.risk,
+            "decision": safe_decision.decision,
+            "outcome": outcome,
+            "reviewer_model": reviewer_model,
+            "provider_id": provider_id,
+            "args_hash": safe_args_hash,
+            "reason": safe_decision.reason,
+        }
+        self.emit(
+            session,
+            workspace_id=run.workspace_id,
+            type="auto_review.decided",
+            run=run,
+            data=data,
+        )
+        self.audit(
+            session,
+            workspace_id=run.workspace_id,
+            actor_type="runtime",
+            actor_id="runtime",
+            action="auto_review.decided",
+            target_type="run",
+            target_id=run.id,
+            details=data,
+        )
+        session.flush()
+        return _ReviewResult(
+            status="allow" if safe_decision.allowed else "deny",
+            review=safe_decision,
+            reviewer_model=reviewer_model,
+            provider_id=provider_id,
+        )
+
     def _execute_tool_call(
         self,
         session: Session,
@@ -1281,11 +1596,20 @@ class RunEngine:
             approved_host = _http_host_of(arguments)
             if approved_host:
                 approved_http_hosts = frozenset({approved_host})
+        permission_mode = self._permission_mode(run)
+        if permission_mode in (PermissionMode.DANGER_FULL_ACCESS, PermissionMode.AUTO_REVIEW):
+            # Nessuna sandbox: shell.exec gira sull'host (env minimale, cwd root, timeout).
+            sandbox_ctx = None
+            sandbox_read_only = False
+        else:
+            sandbox_ctx = self.sandbox
+            sandbox_read_only = permission_mode == PermissionMode.READ_ONLY
         ctx = ToolContext(
             root=root,
             max_output_bytes=self.settings.tool_max_output_bytes,
             shell_timeout_seconds=self.settings.shell_timeout_seconds,
-            sandbox=self.sandbox,
+            sandbox=sandbox_ctx,
+            sandbox_read_only=sandbox_read_only,
             http_allowlist=self.settings.http_allowlist_hosts,
             http_approved_hosts=approved_http_hosts,
             http_timeout_seconds=self.settings.http_timeout_seconds,
@@ -1799,6 +2123,7 @@ class RunEngine:
             status="queued",
             mode="agent",
             autonomy="manual",
+            permission_mode=None,
             parent_run_id=parent_run.id,
             input={"task": task.strip(), "profile": profile, "subagent": True},
             plan=None,
@@ -1980,6 +2305,121 @@ class RunEngine:
         session.flush()
         return "blocked"
 
+    def _request_approval(
+        self,
+        session: Session,
+        run: Run,
+        checkpoint: dict[str, Any],
+        pending: dict[str, Any],
+        messages: list[dict[str, Any]],
+        *,
+        call: Mapping[str, Any],
+        remaining: list[Any],
+        spec: Any,
+        tool_name: str,
+        arguments: Mapping[str, Any],
+        source: str = "policy",
+        review: Mapping[str, Any] | None = None,
+    ) -> str:
+        """Crea l'`Approval` e mette il run in `waiting_approval` (hash sugli argomenti redatti)."""
+
+        now = utc_now()
+        # Gli argomenti/effetto mostrati e salvati nell'approvazione e nell'audit
+        # sono redatti; l'esecuzione usa comunque la call approvata (pending.current).
+        safe_arguments = self.redactor.redact(dict(arguments))
+        action = self.redactor.redact_text(self.policy.describe_action(spec, arguments))
+        effect = self.redactor.redact_text(self.policy.describe_effect(spec, arguments))
+        safe_review: dict[str, Any] | None = None
+        if review is not None:
+            raw_reason = review.get("reason")
+            reason = (
+                self.redactor.redact_text(str(raw_reason))[:MAX_REVIEW_REASON_CHARS]
+                if isinstance(raw_reason, str) and raw_reason
+                else None
+            )
+            safe_review = {
+                "risk": str(review.get("risk") or ""),
+                "decision": str(review.get("decision") or ""),
+                "reason": reason,
+            }
+            # Il motivo del revisore è visibile all'utente (approvazione/eventi/audit),
+            # mai nel tool result inviato al modello principale.
+            shown = reason or "azione non consentita dal revisore automatico"
+            action = f"{action} — revisione automatica: {shown}"
+            effect = f"{effect} — revisione automatica: {shown}"
+        approval = Approval(
+            id=new_id("apr"),
+            workspace_id=run.workspace_id,
+            run_id=run.id,
+            step_id=None,
+            tool_name=tool_name,
+            action=action,
+            args_canonical=safe_arguments,
+            args_hash=approval_hash(safe_arguments),
+            risk_class=spec.risk_class.value,
+            effect=effect,
+            status="pending",
+            source=source,
+            review=safe_review,
+            expires_at=now + timedelta(seconds=self.settings.approval_ttl_seconds),
+            created_at=now,
+        )
+        session.add(approval)
+        pending["approval_id"] = approval.id
+        pending["current"] = call
+        pending["remaining"] = remaining[1:]
+        checkpoint["pending"] = pending
+        checkpoint["messages"] = messages
+        run.checkpoint = copy.deepcopy(checkpoint)
+        previous = run.status
+        run.status = "waiting_approval"
+        self.audit(
+            session,
+            workspace_id=run.workspace_id,
+            actor_type="runtime",
+            actor_id="runtime",
+            action="approval.requested",
+            target_type="approval",
+            target_id=approval.id,
+            details={
+                "run_id": run.id,
+                "tool": tool_name,
+                "risk_class": spec.risk_class.value,
+                "hash": approval.args_hash,
+                "source": approval.source,
+                "review": approval.review,
+            },
+        )
+        self.emit(
+            session,
+            workspace_id=run.workspace_id,
+            type="approval.requested",
+            run=run,
+            data={
+                "approval_id": approval.id,
+                "action": approval.action,
+                "hash": approval.args_hash,
+                "risk_class": approval.risk_class,
+                "expires_at": iso_z(approval.expires_at),
+                "reason": approval.effect,
+                "source": approval.source,
+                "review": approval.review,
+            },
+        )
+        self.emit(
+            session,
+            workspace_id=run.workspace_id,
+            type="run.status",
+            run=run,
+            data={
+                "status": "waiting_approval",
+                "previous_status": previous,
+                "reason": "approval_required",
+            },
+        )
+        session.flush()
+        return "blocked"
+
     def _advance_pending(
         self,
         session: Session,
@@ -2151,6 +2591,7 @@ class RunEngine:
                 session.flush()
                 continue
             spec = self.tools.spec(tool_name)
+            permission_mode = self._permission_mode(run)
             decision = self.policy.decide(
                 spec.risk_class,
                 run.autonomy,
@@ -2161,8 +2602,48 @@ class RunEngine:
                 ),
                 allowlist=self.settings.shell_allowlist_names,
                 network_allowlist=self.settings.http_allowlist_hosts,
+                permission_mode=permission_mode,
             )
             if decision is Decision.ALLOW:
+                if permission_mode == PermissionMode.AUTO_REVIEW and spec.risk_class is not RiskClass.R0_READ:
+                    # Auto review: R1–R3 allow deterministico ma passa dal revisore
+                    # prima dell'esecuzione. Fail-closed su errore/output invalido.
+                    review_index = int(checkpoint.get("auto_reviews") or 0) + 1
+                    checkpoint["auto_reviews"] = review_index
+                    run.checkpoint = copy.deepcopy(checkpoint)
+                    session.flush()
+                    try:
+                        review_result = self._review_tool_call(session, run, call, root, review_index)
+                    except _RunInterrupted:
+                        return "interrupted"
+                    if review_result.status == "failed":
+                        # Nessuna esecuzione, nessun Approval; errore al modello e
+                        # il ciclo prosegue (il modello può correggersi).
+                        self._append_tool_message(
+                            messages,
+                            call,
+                            canonical_arguments({"ok": False, "error": "auto_review_failed", "output": ""}),
+                        )
+                        pending["remaining"] = remaining[1:]
+                        checkpoint["messages"] = messages
+                        run.checkpoint = copy.deepcopy(checkpoint)
+                        session.flush()
+                        continue
+                    if review_result.status == "deny" and review_result.review is not None:
+                        return self._request_approval(
+                            session,
+                            run,
+                            checkpoint,
+                            pending,
+                            messages,
+                            call=call,
+                            remaining=remaining,
+                            spec=spec,
+                            tool_name=tool_name,
+                            arguments=arguments,
+                            source="auto_review",
+                            review=review_result.review.to_review_payload(),
+                        )
                 if tool_name == "ask":
                     if run.kind == "subagent" or run.parent_run_id is not None or run.mode == "chat":
                         self._append_tool_message(
@@ -2229,77 +2710,47 @@ class RunEngine:
                 session.flush()
                 continue
             # ASK: crea la richiesta di approvazione
-            now = utc_now()
-            # Gli argomenti/effetto mostrati e salvati nell'approvazione e nell'audit
-            # sono redatti; l'esecuzione usa comunque la call approvata (pending.current).
-            safe_arguments = self.redactor.redact(arguments)
-            safe_effect = self.redactor.redact_text(self.policy.describe_effect(spec, arguments))
-            approval = Approval(
-                id=new_id("apr"),
-                workspace_id=run.workspace_id,
-                run_id=run.id,
-                step_id=None,
+            # Approval policy `never` (danger-full-access): un ask del decisore
+            # diventa deny deterministico, nessun record Approval.
+            if approval_policy_for(permission_mode) == "never":
+                self._append_tool_message(
+                    messages,
+                    call,
+                    canonical_arguments({"ok": False, "error": "policy_denied", "output": ""}),
+                )
+                self.audit(
+                    session,
+                    workspace_id=run.workspace_id,
+                    actor_type="runtime",
+                    actor_id="runtime",
+                    action="policy.denied",
+                    target_type="run",
+                    target_id=run.id,
+                    details={
+                        "run_id": run.id,
+                        "tool": tool_name,
+                        "risk_class": spec.risk_class.value,
+                        "permission_mode": permission_mode,
+                        "reason": "approval_never",
+                    },
+                )
+                pending["remaining"] = remaining[1:]
+                checkpoint["messages"] = messages
+                run.checkpoint = copy.deepcopy(checkpoint)
+                session.flush()
+                continue
+            return self._request_approval(
+                session,
+                run,
+                checkpoint,
+                pending,
+                messages,
+                call=call,
+                remaining=remaining,
+                spec=spec,
                 tool_name=tool_name,
-                action=self.redactor.redact_text(self.policy.describe_action(spec, arguments)),
-                args_canonical=safe_arguments,
-                args_hash=approval_hash(safe_arguments),
-                risk_class=spec.risk_class.value,
-                effect=safe_effect,
-                status="pending",
-                expires_at=now + timedelta(seconds=self.settings.approval_ttl_seconds),
-                created_at=now,
+                arguments=arguments,
             )
-            session.add(approval)
-            pending["approval_id"] = approval.id
-            pending["current"] = call
-            pending["remaining"] = remaining[1:]
-            checkpoint["pending"] = pending
-            checkpoint["messages"] = messages
-            run.checkpoint = copy.deepcopy(checkpoint)
-            previous = run.status
-            run.status = "waiting_approval"
-            self.audit(
-                session,
-                workspace_id=run.workspace_id,
-                actor_type="runtime",
-                actor_id="runtime",
-                action="approval.requested",
-                target_type="approval",
-                target_id=approval.id,
-                details={
-                    "run_id": run.id,
-                    "tool": tool_name,
-                    "risk_class": spec.risk_class.value,
-                    "hash": approval.args_hash,
-                },
-            )
-            self.emit(
-                session,
-                workspace_id=run.workspace_id,
-                type="approval.requested",
-                run=run,
-                data={
-                    "approval_id": approval.id,
-                    "action": approval.action,
-                    "hash": approval.args_hash,
-                    "risk_class": approval.risk_class,
-                    "expires_at": iso_z(approval.expires_at),
-                    "reason": approval.effect,
-                },
-            )
-            self.emit(
-                session,
-                workspace_id=run.workspace_id,
-                type="run.status",
-                run=run,
-                data={
-                    "status": "waiting_approval",
-                    "previous_status": previous,
-                    "reason": "approval_required",
-                },
-            )
-            session.flush()
-            return "blocked"
 
     # =====================================================================
     # Evidenze reali per il verifier (raccolte dall'harness, non dal modello)
@@ -3055,6 +3506,7 @@ class RunEngine:
                 else [{"role": "system", "content": system}, {"role": "user", "content": task}],
                 "iteration": 0,
                 "tool_calls_used": 0,
+                "auto_reviews": 0,
                 "pending": None,
                 "provider_id": None,
                 "credential_id": None,
@@ -3083,7 +3535,12 @@ class RunEngine:
                 action="run.started",
                 target_type="run",
                 target_id=run.id,
-                details={"kind": run.kind, "mode": run.mode, "autonomy": run.autonomy},
+                details={
+                    "kind": run.kind,
+                    "mode": run.mode,
+                    "autonomy": run.autonomy,
+                    "permission_mode": self._permission_mode(run),
+                },
             )
             session.flush()
             # Snapshot iniziale del workspace (solo run agent con progetto, non i

@@ -356,6 +356,22 @@ class FakeAdapter(ProviderAdapter):
                 text = json.dumps(payload, ensure_ascii=False)
             else:
                 text = str(final_option or f"fake:{request.model}:{prompt[:200]}")
+        elif purpose == "auto-review":
+            # Risposta del revisore: `review_json` (dict singolo, lista indicizzata
+            # da round_no/review_index 1-based, oppure stringa per output invalido).
+            review_payload = call.options.get("review_json")
+            if isinstance(review_payload, list):
+                if review_payload:
+                    index = min(max(round_no - 1, 0), len(review_payload) - 1)
+                    review_payload = review_payload[index]
+                else:
+                    review_payload = None
+            if isinstance(review_payload, str):
+                text = review_payload
+            elif review_payload is not None:
+                text = json.dumps(review_payload, ensure_ascii=False)
+            else:
+                text = json.dumps({"risk": "low", "decision": "allow"})
         else:
             text = str(final_option or f"fake:{request.model}:{prompt[:200]}")
         tokens_in = max(1, len(prompt) // 4)

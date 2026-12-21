@@ -8,7 +8,7 @@ Dettaglio operativo e comandi: RIPRESA-PROGETTO.txt (sezione 0 aggiornata).
 
 DOVE SIAMO (in breve)
 ---------------------
-- Backend myagentd: solido e testato (321 pytest), usabile solo via API/CLI.
+- Backend myagentd: solido e testato (358 pytest), usabile solo via API/CLI.
   Ha auth/pairing, provider/pool, tool/policy/approvazioni, runtime, streaming,
   Auto Prompting v2, Plan Review, checkpoint/rewind, subagenti, ask, sandbox R2,
   http.fetch, workflow CRUD/validazione, agenti/team CRUD/validazione, hardening.
@@ -99,7 +99,7 @@ COME RIPRENDERE (checklist)
 2. Leggi questo file, RIPRESA-PROGETTO.txt (§0), docs/planning/README.md e
    docs/planning/09-priorities.md.
 3. Verifica baseline:
-     cd services/myagentd && ./scripts/check.sh        # 321 test attesi
+     cd services/myagentd && ./scripts/check.sh        # 358 test attesi
      cd ../.. && pnpm verify                            # typecheck + 17 test + audit:css + build
    (se manca .venv: python3 -m venv .venv && .venv/bin/python -m pip install -e ".[dev]")
 4. Primo task: A1 Gate conformità API (docs/planning/02-api-contract.md).
@@ -129,6 +129,6 @@ RIFERIMENTI RAPIDI
 - Non toccare apicluster (repo separata ignorata): mai leggere .env, apikeys.txt,
   apicluster/data, .venv.
 
-Numeri di riferimento al 21/12/2026: backend 321 pytest; UI 17 Vitest + audit:css
+Numeri di riferimento al 21/12/2026: backend 358 pytest; UI 17 Vitest + audit:css
 pulito (CSS 36,24 kB); Android 84 test JVM (mock); OpenAPI 88/158 operazioni;
 9 report di gap analysis; 0 link markdown rotti.
