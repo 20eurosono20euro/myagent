@@ -19,6 +19,10 @@ analisi legale vincolante è stata prodotta.
 | [`ui-copy-audit.md`](ui-copy-audit.md) | Audit della copy italiana: glossario, guida di voce, 46 stringhe prima→dopo, stringhe da eliminare. | 159 |
 | [`team-design.md`](team-design.md) | Progetto del team multi-agente M-01: modello dati, orchestrazione, mailbox, budget, sicurezza, piano a fette. | 120 |
 | [`workflow-engine-design.md`](workflow-engine-design.md) | Progetto del motore workflow v1: run/nodi persistenti, semantica nodi, variabili, approvazioni, budget, eventi, piano a fette. | 115 |
+| [`dsh-permission-modes.md`](dsh-permission-modes.md) | Ricerca su DSH (0.2.3-alpha.3): preset read-only/workspace-write/danger-full-access/auto, approval ask/never, Auto review (rischio, JSON, fail-closed), limiti. | 87 |
+| [`permission-modes-alternatives.md`](permission-modes-alternatives.md) | Confronto con Claude Code, Codex CLI, OpenCode, Aider: cosa adottare oltre a DSH, cosa evitare, fonti. | 84 |
+| [`permission-modes-ux.md`](permission-modes-ux.md) | UX/API delle modalità di permesso in mYagent: etichette, dove si scelgono, stati, copy, accessibilità. | 96 |
+| [`myagent-permission-modes-design.md`](myagent-permission-modes-design.md) | Progetto implementabile per mYagent: set modalità, mapping policy/sandbox, auto-review, API, test, fette. | 86 |
 | [`api-conformance.md`](api-conformance.md) | Confronto OpenAPI vs implementazione: 78 operazioni presenti, 80 mancanti, drift di status/header/idempotenza/schema, blocchi UI, prossimi passi. | 477 |
 | [`ui-slop-audit.md`](ui-slop-audit.md) | Audit visivo anti-AI-slop: numeri misurati su 4 schermate, proposte P0–P2, home e conversazione target. | 152 |
 | [`ui-interaction-audit.md`](ui-interaction-audit.md) | Audit interazioni e onestà: 62 controlli, falsi affordance, focus, stato perso, rumore demo, 5 azioni da sistemare. | 126 |
