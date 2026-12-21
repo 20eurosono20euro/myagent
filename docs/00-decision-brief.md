@@ -1,6 +1,6 @@
 # mYagent — Decision brief
 
-> **Data:** 21 dicembre 2026 · **Fase:** 4 in corso · **Stato:** documenti, anteprima UI ripulita dall'AI-slop (CSS morto rimosso, 22 test) e backend `myagentd` integrato e testato; Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only v1, chiarimenti `ask`, streaming token v1, verifier con evidenze reali, sandbox R2 (Linux/bubblewrap), tool di rete `http.fetch`, workflow e agenti/team (CRUD/validazione) e hardening di sicurezza implementati; Android con onboarding e layer Ktor per health/pairing (mock); desktop Tauri, collegamento UI↔API, motore workflow e runtime team non ancora.
+> **Data:** 21 dicembre 2026 · **Fase:** 4 in corso · **Stato:** documenti, anteprima UI "strumento, non vetrina" (Home chat-first, Inter, CSS 36 KB, 17 test) e backend `myagentd` integrato e testato; Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only v1, chiarimenti `ask`, streaming token v1, verifier con evidenze reali, sandbox R2 (Linux/bubblewrap), tool di rete `http.fetch`, workflow e agenti/team (CRUD/validazione) e hardening di sicurezza implementati; Android con onboarding e layer Ktor per health/pairing (mock); desktop Tauri, collegamento UI↔API, motore workflow e runtime team non ancora.
 
 ## 1. Tesi di prodotto
 
@@ -105,12 +105,15 @@ cambiano le decisioni di progetto:
   **riferimento e una sorgente di idee**, non va copiato in blocco: gestisce
   router upstream, non provider nativi, e conserva le chiavi in `.env` in chiaro.
   `.env` e `apikeys.txt` sono ignorati; non sono stati letti né riportati.
-- UI React/Vite: Home, Conversazioni, Provider e chiavi e Impostazioni >
-  Utilizzo sono build reali con dati di esempio dichiarati; **22 test Vitest**,
-  typecheck, build e `audit:css` passano; audit Playwright 320–1600 senza
-  overflow. Rimossi 191 regole CSS morte e 4 componenti orfani (CSS build
-  60,6 KB); sidebar come link, skip link, dialog Dettagli accessibile. Le
-  schermate non sono ancora collegate al backend. Audit e rifacimento in
+- UI React/Vite: Home (nuova conversazione con composer inline), Conversazioni
+  (chat a colonna singola), Provider e chiavi (lista read-only) e Impostazioni >
+  Utilizzo (documento) sono build reali con dati di esempio dichiarati; **17
+  test Vitest**, typecheck, build e `audit:css` passano; audit Playwright
+  320–1600 senza overflow, 0 gradienti, testi ≥12px. Terza ondata "strumento,
+  non vetrina": rimossi dashboard finta, drawer, run/approvazioni/budget/loop
+  inventati e 191 regole CSS morte; solo Inter (Newsreader rimosso), CSS build
+  36,0 kB, sidebar con conversazioni di esempio e stato `Non collegato`. Le
+  schermate non sono ancora collegate al backend. Audit in
   `docs/research/ui-*.md` e `docs/04-design-system.md`.
 - App Android: onboarding Kotlin/Compose + layer Ktor (health, pairing
   complete/claim/cancel, refresh) con `network_security_config` (cleartext solo
@@ -179,7 +182,7 @@ sui client, "compatibilità Claude Code totale". Vedi
 | Ricerca panorama agenti, protocolli, piattaforme, provider | Completata | [`docs/research/`](research/README.md) |
 | Requisiti, architettura, sicurezza, API, design system, roadmap | Completata | [`docs/`](README.md) |
 | Logo e design token | Completati | [`apps/desktop/public/brand/mark.svg`](../apps/desktop/public/brand/mark.svg), [`docs/04-design-system.md`](04-design-system.md) |
-| Home, Conversazioni, Provider e chiavi, Impostazioni > Utilizzo (anteprima) | Completate, compilate e de-sloppate | [`apps/desktop`](../apps/desktop), screenshot [`01-dashboard-preview.png`](screenshots/01-dashboard-preview.png), [`02-settings-usage-preview.png`](screenshots/02-settings-usage-preview.png), [`03-conversation-preview.png`](screenshots/03-conversation-preview.png), [`04-providers-preview.png`](screenshots/04-providers-preview.png) |
+| Home, Conversazioni, Provider e chiavi, Impostazioni > Utilizzo (anteprima) | Completate, compilate e "strumento, non vetrina" | [`apps/desktop`](../apps/desktop), screenshot [`01-dashboard-preview.png`](screenshots/01-dashboard-preview.png), [`02-settings-usage-preview.png`](screenshots/02-settings-usage-preview.png), [`03-conversation-preview.png`](screenshots/03-conversation-preview.png), [`04-providers-preview.png`](screenshots/04-providers-preview.png) |
 | Backend `myagentd` — primo nucleo | In corso, integrato e testato | [`services/myagentd`](../services/myagentd), commit `491b65e`; 321 test |
 | Auto Prompting v2 + loop annidati | Implementati nel runtime (verifier modello) | `runtime/autoprompt.py`, test dedicati; task sequenziali, verifier non indipendente |
 | Plan Review | Implementato (senza esplorazione read-only) | `plan_review`, `PATCH /runs/{id}/plan`, `POST /runs/{id}/plan/approve`; 7 test dedicati |

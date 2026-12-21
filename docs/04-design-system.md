@@ -1,60 +1,24 @@
-# Design system e direzione visiva (provvisoria)
+# Design system e direzione visiva — «strumento, non vetrina»
 
-> **Stato (21 dicembre 2026, commit `8f8d391`):** identità provvisoria e quattro
-> schermate implementate come anteprima React/Vite — **Home**, **Conversazioni**,
-> **Provider e chiavi** e **Impostazioni > Utilizzo**. Sono tutte alimentate da
-> fixture locali in [`apps/desktop/src/preview/`](../apps/desktop/src/preview/) e
-> nessuna è collegata al backend. L'ondata "de-slop" ha tolto dalla navigazione
-> e dalla palette le voci pianificate, i componenti orfani e le azioni finte; lo
-> stato reale è in §7. Screenshot reali:
-> [Home](screenshots/01-dashboard-preview.png) (1600×900),
-> [Utilizzo](screenshots/02-settings-usage-preview.png) (1600×1200),
-> [Conversazione](screenshots/03-conversation-preview.png) (1600×1000),
-> [Provider e chiavi](screenshots/04-providers-preview.png) (1600×1118).
+> **Stato (21 dicembre 2026, working tree su `2b484a9`):** terza ondata UI, dopo le critiche indipendenti [ui-round2-critique.md](research/ui-round2-critique.md) e [ui-round2-ux.md](research/ui-round2-ux.md). Quattro schermate React/Vite — **Home** (`#/`, `StartView` «Nuova conversazione»), **Conversazioni**, **Provider e chiavi**, **Impostazioni > Utilizzo** — alimentate da fixture in [`apps/desktop/src/preview/`](../apps/desktop/src/preview/) e **non collegate al backend**. Nessuna azione finge un risultato: i dati di esempio sono dichiarati dove stanno i dati, l'invio non collegato lo dice dopo il submit. Screenshot reali (21/12): [Home](screenshots/01-dashboard-preview.png) 1600×900, [Utilizzo](screenshots/02-settings-usage-preview.png) 1600×1200, [Conversazione](screenshots/03-conversation-preview.png) 1600×1000, [Provider e chiavi](screenshots/04-providers-preview.png) 1600×1000.
+>
+> **Audit storici:** `ui-slop-audit`, `ui-copy-audit`, `ui-ia-audit`, `ui-interaction-audit`, `ui-deadcode-audit`, `ui-a11y-audit`, `ui-a11y-postfix` e `ui-final-audit` (in [`research/`](research/README.md)) descrivono la UI **precedente** (dashboard «Bentornato.», drawer, Dettagli, 22 test): non sono più lo stato corrente. Le due critiche round 2 hanno letto il WIP e fondano questa ondata.
 
-## 1. Personalità
+## 1. Personalità: strumento, non vetrina
 
-mYagent non deve sembrare un chatbot con un tema scuro, né una dashboard da
-startup. Deve sembrare un **posto di lavoro tranquillo**: una scrivania dove si
-capisce subito cosa è in corso, cosa aspetta una risposta e da dove riprendere.
+mYagent deve sembrare un **posto di lavoro tranquillo**, non una dashboard da startup né una vetrina. Parole chiave: *sobrio, concreto, onesto, diretto*.
 
-Parole chiave: *calma, umana, concreta, sobria*.
-
-- **Fondo carbone caldo**, non nero-blu né viola fluorescente.
-- **Un solo accento lilla spento**, usato per stati selezionati e focus; il
-  primario è crema. Il colore non è mai l'unico segnale.
-- **Titoli editoriale in Newsreader**, testi in Inter, codice in JetBrains Mono.
-  Nessun titolo in maiuscolo con tracking; i titoli sono frasi, non etichette.
-- **Niente gradienti, glow, griglie decorative, vetro o bagliori orbitali.**
-  Un bordo sottile e una superficie piatta fanno quasi tutto.
-- **Meno componenti in scena**: la Home è un inbox con *Da approvare* e *In
-  corso*. Metriche, orbite di team, workflow e pool di provider non stanno in
-  Home e non sono voci di navigazione. Provider e chiavi ha una schermata
-  dedicata (§7.6).
-- **Microcopy in italiano naturale**: "Bentornato.", "Ecco dove eravamo
-  rimasti.", "Da approvare", non "Centro operativo" o "workforce".
-- **Densità controllata**: una sola azione primaria per schermata e un solo
-  prossimo passo evidente. Il resto può aspettare.
+- **Il lavoro al centro**: la Home non è un inbox né una dashboard, è una conversazione nuova con il composer in linea. Niente saluto, data, metriche, approvazioni o run in scena finché non esistono nel backend.
+- **Una stanza di chat, poi documenti**: conversazione a colonna singola con thread e composer; Provider e chiavi e Impostazioni > Utilizzo sono documenti (titolo, righe, tabella), non card né cruscotti.
+- **Inter ovunque**, JetBrains Mono solo per codice, percorsi, chiavi, comandi e `kbd`; titoli come frasi, nessun maiuscoletto decorativo. **Superfici piatte** carbone caldo, lilla spento solo per focus/selezione, primario crema/inverso, niente gradienti/glow/ombre decorative.
+- **Onestà nel punto del dato**: «Conversazioni di esempio» in sidebar, stato «Non collegato», note «Valori/Dati di esempio» accanto ai numeri, feedback solo dopo l'invio; niente badge `demo` sparsi. Una sola azione primaria per vista.
 
 ## 2. Logo e identità sostituibile
 
-- Segno: una **M costruita come costellazione** dentro un quadrato arrotondato
-  viola scuro, con nodi luminosi e un alone contenuto. È astratto, senza lettere
-  di un brand esistente, adatto a icona 16–512 px.
-- Asset: [`../apps/desktop/public/brand/mark.svg`](../apps/desktop/public/brand/mark.svg)
-  e favicon [`favicon.svg`](../apps/desktop/public/brand/favicon.svg).
-- Wordmark: `mYagent` in Newsreader 500, letter-spacing negativo. La `Y` maiuscola
-  aiuta la lettura e resta riconoscibile in piccolo.
-- **Sostituibilità**: il percorso del logo, il nome, la tagline e la versione
-  vivono in [`apps/desktop/src/config/brand.ts`](../apps/desktop/src/config/brand.ts).
-  I componenti usano `brand.logoUrl` tramite `BrandMark`; nessun componente
-  importa un asset hardcoded. Per cambiare identità si sostituiscono i file in
-  `public/brand/` e i valori di `brand`. Il favicon è referenziato in
-  `apps/desktop/index.html`.
-- Uso: non deformare, non cambiare i colori del segno, mantenere spazio minimo
-  pari al 25% del lato; non usare il logo come sfondo ripetuto.
-- Il logo è provvisorio e non è registrato. Non usare marchi di terzi (OpenAI,
-  Anthropic, Google, ecc.) come icone del prodotto.
+- Il wordmark è **testo**: `mYagent` in Inter (15px, 600) reso da `Sidebar` con `brand.wordmark`; non esistono più `BrandMark` né un `<img>` in sidebar.
+- [`brand.ts`](../apps/desktop/src/config/brand.ts) è l'unico punto per `wordmark` e `previewStatus` (`Non collegato`); titolo, description e theme-color stanno in [`index.html`](../apps/desktop/index.html).
+- Asset: [`mark.svg`](../apps/desktop/public/brand/mark.svg) e [`favicon.svg`](../apps/desktop/public/brand/favicon.svg) restano in `public/brand/` per branding/favicon. Il segno non è montato nella UI; il favicon sì.
+- **Sostituibilità**: `brand.ts`, `index.html`, `public/brand/`; nessun componente importa asset hardcoded. Logo provvisorio e non registrato; niente marchi di terzi come icone del prodotto.
 
 ## 3. Token di design
 
@@ -64,561 +28,200 @@ Sorgente: [`apps/desktop/src/styles/tokens.css`](../apps/desktop/src/styles/toke
 
 | Token | Valore | Uso |
 |---|---|---|
-| `--bg` | `#15120f` | Fondo applicazione |
-| `--bg-deep` | `#100e0c` | Fondo sidebar, blocchi codice, campi |
-| `--surface` | `#1b1713` | Pannelli, card, drawer |
-| `--surface-raised` | `#221d17` | Palette, toast, controlli selezionati |
-| `--surface-soft` | `rgba(243,235,222,.035)` | Hover, righe, chip |
-| `--panel-top` / `--panel-bottom` | `#1b1713` | Pannelli piatti (stesso valore) |
-| `--text` | `#f2eadf` | Testo primario |
-| `--text-2` | `#cec2b0` | Testo secondario |
-| `--muted` | `#a99d8c` | Metadati; 6,69:1 su `--surface` |
-| `--faint` | `#9a8e7d` | Testo terziario; 5,55:1 su `--surface`, 5,21:1 su `--surface-raised` |
-| `--violet-200` … `--violet-700` | `#e0d3e8` … `#5d4c67` | Scala dell'accento lilla spento |
-| `--violet-300` / `--violet-400` | `#c9b7d5` / `#b29bc3` | Accento spento, focus, stati attivi, barre del grafico |
-| `--mint` / `--mint-soft` | `#a4bd9b` / `rgba(164,189,155,.12)` | Attivo/operativo |
-| `--amber` / `--amber-soft` | `#d4b07a` / `rgba(212,176,122,.12)` | Attenzione/in attesa |
-| `--blue` / `--blue-soft` | `#9eb3bf` / `rgba(158,179,191,.12)` | Dato/grafico |
-| `--rose` | `#c7a0a2` | Errore/quarantena |
-| `--border` | `rgba(243,235,222,.10)` | Bordi normali |
-| `--border-strong` | `rgba(243,235,222,.19)` | Hover/focus di contenitore |
-| `--border-subtle` | `rgba(243,235,222,.06)` | Divisori e bordi dei pannelli |
-| `--control-border` | `#7c705e` | Bordi dei controlli interattivi (switch, segmented, range, textarea, select); 3,68:1 su `--surface` |
+| `--bg` / `--bg-deep` | `#131211` / `#100f0e` | Fondo app / sidebar, composer chat, campi, switch |
+| `--surface` / `--surface-raised` | `#1a1815` / `#201d19` | Textarea Home, opzioni / palette |
+| `--surface-soft` | `rgba(241,236,228,.045)` | Hover, link attivi, feedback inline, codice inline |
+| `--panel-top` / `--panel-bottom` | `#1a1815` | Definiti (pannelli piatti), non usati nelle viste attuali |
+| `--text` / `--text-2` | `#f1ece4` / `#d2c9bb` | Testo primario (e fondo di `Invia`) / secondario, risposte |
+| `--muted` / `--faint` | `#a29a8d` / `#938b7f` | Metadati, etichette / terziario, placeholder, `kbd` |
+| `--violet-200` … `--violet-700` | `#ddd3e4` … `#52465b` | Scala lilla spenta (in uso 200–600; 700 definito) |
+| `--violet-300` / `--violet-400` / `--violet-500` / `--violet-600` | `#c3b3ce` / `#a793b6` / `#8b7899` / `#6d5d79` | Focus / bordo autonomia / bordo switch / fondo switch |
+| `--mint` / `--amber` / `--blue` / `--rose` | `#9db595` / `#cfae7c` / `#9aafba` / `#c39c9e` | Operativo / attenzione, tool non riuscito / dato / quarantena |
+| `--mint-soft` / `--amber-soft` / `--blue-soft` | `rgba(…,.12)` dei rispettivi | Definiti per gli stati, non usati nelle viste attuali |
+| `--border` / `--border-strong` / `--border-subtle` | `rgba(241,236,228,.11)` / `.2` / `.07` | Bordi normali / hover / divisori |
+| `--control-border` | `#7d7364` | Bordi dei controlli interattivi (textarea, select, switch, segmenti) |
 
-Raggi: `--radius-sm 6px`, `--radius-md 10px`, `--radius-lg 14px`,
-`--radius-xl 16px`; bottoni 8px; pillole solo per dots/badge minimi.
-Ombre: `--shadow-panel: none`, `--shadow-violet: none`;
-`--shadow-popover: 0 16px 44px rgba(0,0,0,.36)` solo per palette e toast.
+Raggi: `--radius-sm 6px`, `--radius-md 10px`, `--radius-lg 14px`, `--radius-xl 16px`; bottoni 8px. Ombre: `--shadow-panel: none`, `--shadow-violet: none`; `--shadow-popover: 0 12px 32px rgba(0,0,0,.35)` solo per la palette.
 
 **Regole**
 
-- L'accento lilla è riservato a focus, selezione e stato attivo; il primario usa
-  il crema `#e9dfcd` con testo `#1b1713`. Grandi aree sature sono vietate.
-- **Nessun gradiente decorativo o glow.** Il fondo è piatto e il grafico
-  dell'Utilizzo è monocolore (`--violet-400`); sulle quattro viste gli elementi
-  con `background-image` a gradiente sono **0** (misurato con Playwright).
-- Successo/attenzione/errore non sono mai comunicati solo dal colore: icone,
-  testo o forma. I pallini di stato di Provider e chiavi hanno sempre l'etichetta
-  accanto.
-- Contrasto minimo: testo normale 4,5:1; testo grande 3:1; UI 3:1. `--faint` è
-  `#9a8e7d` (5,55:1 su `--surface`, 5,21:1 su `--surface-raised`); i valori sono
-  calcolati sui token, non da un audit axe.
+- **Lilla solo per focus e selezione**: anello 2px `--violet-300` offset 2px; switch acceso `--violet-600`; segmento di autonomia con velo lilla e anello inset; underline della ricerca palette. **Primario crema**: `.button--primary` (`Avvia`) fondo `#e9dfcd` testo `#17150f`; `Invia` fondo `--text` `#f1ece4`, testo `--bg-deep`, hover `#fff`. Grandi aree sature vietate.
+- **Nessun gradiente o glow**: sulle 4 viste a 320/768/1440px gli elementi con `background-image` a gradiente sono **0** (Playwright, 21/12); le uniche ombre sono la popover della palette e gli anelli inset.
+- **Lo stato non è mai solo colore**: pallini Provider con etichetta (`Operativo`, `Parzialmente operativo`, `In pausa`, `In quarantena`); tool call con testo `Completato` / `Non riuscito` e icona.
+- **Contrasto** calcolato sui token (non da axe): `--text` 15,91:1 su `--bg`; `--muted` 6,36:1 su `--surface` e 6,72:1 su `--bg`; `--faint` 5,26:1 su `--surface` e 4,99:1 su `--surface-raised`; `--control-border` 3,80:1 su `--surface` e 4,11:1 su `--bg-deep`.
 
 ### 3.2 Tipografia
 
 | Ruolo | Font | Pesi | Note |
 |---|---|---|---|
-| Display/titoli | Newsreader Variable | 500 | H1 Home 42–58px; H1 delle pagine 36–46px; titoli pannello 16–27px |
-| Testo/UI | Inter Variable | 400/500/600 | Base 14px; corpo chat 14px; metadati 12px; tabelle 13px |
-| Codice/ID/costi | JetBrains Mono Variable | 400/500/700 | Comandi, percorsi, chiavi mascherate, `kbd` |
+| Titoli | Inter Variable (`--font-display`) | 600 | H1 pagine `clamp(22px, 2vw, 26px)`; Home 24px (22px ≤760px); conversazione 21px (20px ≤480px); h2 Provider/Utilizzo 16px |
+| Testo/UI | Inter Variable (`--font-body`) | 400/500/600 | Base 14px; corpo chat 15px; controlli 13px; etichette 12,5–13px; metadati 12px; tabelle 13px (12px ≤460px) |
+| Codice/ID/importi | JetBrains Mono Variable (`--font-mono`) | 400/500 | Comandi, output, percorsi, endpoint, chiavi mascherate, `kbd` |
 
-- **Pavimento tipografico:** i testi visibili non scendono sotto i 12px, con tre
-  eccezioni misurate a 11px: la versione nella riga di stato della sidebar
-  (`v0.1.0-preview`), il contatore `0/4000` del drawer e i tasti `Esc` della
-  command palette. Il conteggio è verificato sulle viste a riposo e con drawer o
-  palette aperti.
-- **Nessun maiuscoletto decorativo:** sulle quattro viste il numero di elementi
-  visibili con `text-transform: uppercase` è **0** (misurato). La data della Home
-  usa solo `capitalize`.
-- Scala usata: 12–13px per metadati ed etichette; 13px per le tabelle e i testi
-  secondari; 14px per il corpo; 19–27px per i titoli dei pannelli; 42–58px per
-  l'H1 della Home.
-- Font con licenza SIL OFL, inclusi nel bundle; nessun caricamento da CDN a
-  runtime (privacy e offline).
+- `--font-display` e `--font-body` sono **lo stesso stack Inter**. **Newsreader è rimosso** da [`apps/desktop/package.json`](../apps/desktop/package.json): restano solo `@fontsource-variable/inter` e `@fontsource-variable/jetbrains-mono`.
+- **Pavimento tipografico: 12px**; il controllo Playwright a 320/768/1440px sulle 4 rotte segnala **0 elementi visibili sotto i 12px**. Nessun `text-transform: uppercase` nei CSS (solo `none` in due override); tracking `-0.02em`/`-0.01em` sui titoli.
+- Font SIL OFL inclusi nel bundle via `@fontsource-variable` (nessuna CDN a runtime), con i subset latin/latin-ext/greco/cirillico/vietnamita.
 
 ### 3.3 Spaziatura, forma, profondità
 
-- Base 4px: 4/8/12/16/20/24/28/32. Area principale `max-width: 1240px`, padding
-  `36px 40px 44px` (`28px 26px 32px` sotto 980px, `22px 18px 28px` sotto
-  760px); sidebar 224px; topbar 52px (54px sotto 760px).
-- Nella Home i due blocchi sono **liste nude**: nessun bordo, sfondo o raggio
-  (`.home-grid > .panel` viene azzerato). I pannelli veri sono le card di
-  Utilizzo (raggio 12px) e di Provider e chiavi (14px); drawer e palette hanno
-  raggio 14px.
-- Bordi: 1px con alpha basso; `--control-border` per i controlli interattivi.
-  **Nessuna ombra sui pannelli**, nessun blur; l'ombra è solo di palette e toast
-  (`--shadow-popover`).
-- **Nessuna texture**: niente griglia di sfondo (`body::before` è disabilitato in
-  `calm.css`).
+- Base 4px. Workspace `max-width: 1240px`, padding `28px 32px 32px` (`24px 24px 28px` ≤980px, `18px 16px 22px` ≤760px). Sidebar **208px**, nessuna topbar globale. Larghezze: Home 720px, conversazione 760px, Impostazioni 900px, Provider 980px.
+- Conversazione: `.chat-view` alto `calc(100dvh - 60px)` (`-52px` ≤980px, `-89px` ≤760px = 40px padding + 49px barra mobile), thread che scorre, composer ancorato in fondo alla colonna.
+- Bordi 1px con alpha basso, `--control-border` per i controlli, campi 8–10px. **Nessuna ombra sui pannelli**, nessun blur, nessuna texture o griglia di sfondo. Overlay palette `rgba(8,7,6,.62)`, pannello `min(540px, 100%)`, raggio 14px, `12vh` dall'alto.
 
 ### 3.4 Movimento
 
-- Durate 120–220ms, easing `cubic-bezier(.22,1,.36,1)`.
-- Solo feedback: hover, apertura drawer/palette, spinner di scrittura e icona di
-  passo attivo. Niente pulsazioni o orbite decorative.
-- `prefers-reduced-motion: reduce` azzera animazioni e transizioni.
-- Lo stato non dipende dall'animazione: quando è ferma, resta leggibile.
+- Durate 120–220ms, easing `cubic-bezier(0.22, 1, 0.36, 1)`; overlay palette con `overlay-in` (140ms). Solo feedback: hover, focus, `<details>` (chevron ruotato), switch, palette. Niente spinner di scrittura, pulsazioni, orbite o lift.
+- `prefers-reduced-motion: reduce` azzera i token di movimento e riduce animazioni/transizioni a 0,01ms.
 
 ### 3.5 Iconografia
 
-- Set: Lucide (licenza ISC), tratto 1,7–1,8, dimensioni 13–18px.
-- Icone semantiche, non decorative: ogni icona ha un `aria-hidden` se il testo
-  accanto è sufficiente. Niente emoji nell'interfaccia operativa. Il logo in
-  sidebar è un `<img>` con `aria-hidden` e `alt` vuoto, accanto al wordmark.
-- Non ci sono avatar nelle schermate attuali: le righe mostrano nome/ruolo come
-  testo. Nessuna foto finta.
+- Lucide (ISC), tratto 1,75–1,9, 12–16px (12px footer palette, 14–15px sidebar/tool call, 16px palette). `aria-hidden` se il testo accanto basta; icone per azione o significato, non decorazione. Nessuna emoji, nessun avatar: `Tu` / `mYagent` sono testo.
 
 ## 4. Struttura e componenti
 
 ### 4.1 Shell desktop
 
-- **Sidebar 224px** (rail 76px a 980px, nascosta <760px): brand, **quattro voci
-  reali** — *Home, Conversazioni, Provider e chiavi, Impostazioni* — senza
-  gruppi, e in fondo la riga di stato `Anteprima locale` con la versione
-  `v0.1.0-preview` (`role="status"`, nascosta nel rail). Nessuna workspace-card, nessuna voce
-  pianificata, nessun toast "pianificata": le schermate non realizzate non sono
-  in navigazione né nella palette.
-- **Topbar 52px solo fuori dalla Home** (Conversazioni, Provider e chiavi,
-  Impostazioni): breadcrumb con la sola pagina corrente (`Conversazione`,
-  `Provider e chiavi`, `Impostazioni`) e pulsante `Cerca` con `Ctrl K`. Nessun
-  badge promozionale, nessun pulsante `+`, nessun blur.
-- **Home**: header con data, H1 serif `Bentornato.`, sottotitolo `Ecco dove
-  eravamo rimasti.`, icona di ricerca (apre la palette) e CTA primaria `Nuova
-  attività`. Poi l'inbox con *Da approvare* e *In corso* e la nota `Dati di
-  esempio · anteprima locale, nessun server collegato.` Non ci sono metriche,
-  orbit, workflow o pool.
-- **Main**: `<main id="main-content" tabIndex={-1}>`; dopo una navigazione da
-  sidebar o palette il focus viene spostato su `main` nel frame successivo. Il
-  primo elemento del DOM è lo skip link `Vai al contenuto` (`#main-content`).
-  Lo skip link preventDefault e focalizza `main` senza cambiare hash/vista; le
-  voci della sidebar sono `<a href="#/...">` reali (link con `aria-current`).
-- **Rotte hash**: `#/` Home; `#/conversations/...` Conversazioni;
-  `#/providers` Provider e chiavi; `#/settings/usage` Impostazioni > Utilizzo.
-  Qualsiasi altro hash apre la Home.
-- **Overlay**: palette e drawer non sono mai montati insieme (`Ctrl K` è
-  ignorato mentre il drawer è aperto); con un overlay aperto la shell ha
-  `inert`.
+- **Sidebar 208px** (`sticky`, `100dvh`, fondo `--bg-deep`, bordo destro subtle): brand testuale `mYagent`; `<nav aria-label="Conversazioni">` con link `Nuova conversazione` (`#/`, `.button--ghost`, `aria-current="page"` in Home) e gruppo **«Conversazioni di esempio»** con i 3 thread (link reali `#/conversations/<id>`, attivo solo nella vista Conversazioni con id corrispondente); in fondo pulsante `Cerca` + `kbd` `Ctrl K` (`aria-label="Cerca o esegui un comando"`, `aria-keyshortcuts`), `<nav aria-label="Sezioni">` con `Provider e chiavi` (`#/providers`) e `Impostazioni` (`#/settings/usage`), stato `role="status"` **`Non collegato`** (`brand.previewStatus`).
+- **Mobile ≤760px**: `.app-shell` a blocco; sidebar = **barra orizzontale sticky di 49px** (`overflow-x: auto`) con brand, `Nuova conversazione` e icone delle sezioni (etichette visibili solo tra 520 e 760px); gruppo «Conversazioni di esempio», trigger `Cerca`, spacer e stato nascosti. Nessun drawer/hamburger: la palette resta su `Ctrl K`.
+- **Nessuna topbar globale**: le viste secondarie hanno un `<header>` interno (`.page-head`, `.providers-head`, `.chat-head`). **Skip link** `Vai al contenuto` primo nel DOM: `preventDefault`, focus su `<main id="main-content" tabIndex={-1}>` senza cambiare vista. La navigazione scrive l'hash, aggiorna `document.title` e porta il focus su `main` (`requestAnimationFrame`). Con la palette aperta `.app-shell` è `inert`.
+- **Rotte**: `#/` Home; `#/conversations/<id>` Conversazioni; `#/providers` Provider e chiavi; `#/settings/usage` Impostazioni > Utilizzo. `#/conversations` senza id valido o con id sconosciuto ricade sulla prima conversazione (in `App` e `ConversationView`); ogni altro hash apre la Home.
+- **Palette (Ctrl/Cmd+K)**: **4 comandi reali** — `Nuova conversazione` (`#/`), `Conversazioni` (`#/conversations/usage-client`), `Provider e chiavi`, `Impostazioni`; nessun «Pianificato».
+- **Non ci sono** drawer, toast, pannelli di approvazione o run, azioni finte. **Eliminati in questa ondata**: `ApprovalsCard`, `ActiveRuns`, `NewTaskDrawer`, `Topbar`, `Toast`, `BrandMark`, `src/preview/dashboard.ts`; fixture ridotte: conversazioni `{id,title,messages,toolCalls}`, 3 provider/5 chiavi, utilizzo solo modelli + totali.
 
 ### 4.2 Componenti chiave
 
-| Componente | Stati / note |
+| Componente | Ruolo e note |
 |---|---|
-| `App` | Routing hash, topbar condizionale, palette/drawer esclusivi, `inert` sulla shell, focus su `main`, toast unico |
-| `Sidebar` + `runtime-line` | 4 voci reali con `aria-current="page"`; stato runtime demo in basso (`role="status"`) |
-| `Topbar` | Breadcrumb pagina corrente + trigger `Cerca` (`Ctrl K`); solo fuori dalla Home |
-| `CommandPalette` | **5 comandi reali**: `Nuova attività` (Componi) + le 4 voci di navigazione (Apri). Nessuna voce `Pianificato`. Combobox + listbox, filtri su label/hint, frecce con wrap, Invio, Esc, Tab riporta all'input, focus ripristinato alla chiusura; vuoto `Nessun risultato.` |
-| `NewTaskDrawer` | Dialog laterale (`role="dialog"`, `aria-modal`), focus trap, focus iniziale su `Obiettivo`. Controlli: `Obiettivo` (textarea, max 4000, contatore), `Livello di autonomia` segmented `Manuale / Assistita / Autonoma` (radio, default Assistita, una sola descrizione), `Opzioni avanzate` (`<details>` **chiuso** con `Pianificazione automatica` switch, `Passaggi massimi` select 1/2/3, `Revisione del piano` switch), una sola nota `Anteprima: l'invio non è collegato al server.`, `Annulla` / `Avvia attività` (disabilitato senza testo, `title` «Scrivi prima un obiettivo»). Con Pianificazione automatica off, Passaggi e Revisione si disabilitano e Revisione torna off. L'invio resta locale: feedback inline + toast, drawer aperto |
-| `ApprovalsCard` | `Da approvare` (senza meta); agente, azione, comando esatto in mono, rischio, `Rifiuta` / `Approva`; dopo la decisione il contenuto diventa `Decisione di esempio registrata · nessun comando eseguito.` e parte un toast. Decisione solo in memoria |
-| `ActiveRuns` | `In corso` con 3 righe non interattive: titolo, contesto, stato a destra (`In esecuzione`, `In esecuzione`, `In coda`); nessun click finto. Nessuna barra, tempo o costo |
-| `ConversationView` | Thread a una colonna (fino a 1100px); `Dettagli` apre/chiude un secondo pannello da 320px (sotto 1100px drawer con backdrop). Select `Conversazione` (3 fixture) e `Modello` (4 modelli), composer, `Pausa`/`Riprendi`, tool card `<details>`. Dettagli in §7.5 |
-| `SettingsView` + `UsageSection` | Una sola voce reale `Utilizzo` (non un pulsante) e nota non interattiva `In arrivo: Generale, Autonomia, Notifiche, Server`; nessuna tab Provider. Usage: riepilogo unico, un grafico monocolore, una tabella. Dettagli in §7.4 |
-| `ProviderView` | Sola lettura: 3 card provider (`article`) con 5 chiavi annidate, stato, spesa, quota. **Nessun pulsante, nessuno switch, nessun toast**; una sola nota di anteprima. Dettagli in §7.6 |
-| `Toast` | `role="status"`, `aria-live="polite"`, auto-dismiss 6s, pausa su hover/focus, chiusura con X; sollevato sopra il composer in Conversazione |
-| `BrandMark` | Immagine del logo da `brand.logoUrl`, decorativa |
-| Primitive CSS | `.button` (primary/ghost/sm, disabled), `.icon-button` (32px, 34px in Home), `.panel`, `.progress` (`role="progressbar"` usata nei Dettagli), `.switch` (`role="switch"`), segmented autonomia, chips. Non sono file di componente separati |
-
-**Componenti orfani eliminati** in `8f8d391`: `MetricsRow.tsx`, `TeamOrbit.tsx`,
-`WorkflowCard.tsx`, `ProviderPool.tsx` e `lib/style.ts`. Non sono importati da
-nessun file. Il CSS legacy che li stilava (`.metric-card*`, `.team-orbit*`,
-`.workflow-*`, `.provider-row*`, `.runtime-mini*`, ecc.) è ancora presente in
-`app.css` ma non è raggiunto dai componenti montati: la pulizia del CSS è un
-passo separato, non completato.
+| `App` | Routing hash, titolo documento, palette, `inert` sulla shell, skip link, focus su `main`, ripristino focus all'opener |
+| `Sidebar` | Brand, `Nuova conversazione`, 3 conversazioni di esempio, `Cerca`+`Ctrl K`, sezioni, stato `Non collegato`; link con `aria-current`; click con modificatori non intercettato |
+| `StartView` | Home = «Nuova conversazione»: composer inline, lede, `Opzioni avanzate` chiuse, `Avvia`, nota di non collegamento, feedback inline (§7.0) |
+| `ConversationView` | Chat a colonna singola: titolo, select `Conversazione`, thread con tool call `<details>`, composer ancorato; nessun Dettagli/Budget/Pausa (§7.5) |
+| `CommandPalette` | Dialog modale con combobox+listbox, filtro su label/hint, frecce con wrap, Invio, Esc, Tab sull'input, vuoto `Nessun risultato.`, focus ripristinato |
+| `ProviderView` | Documento read-only: 3 provider, 5 chiavi, stato parola+pallino, priorità/peso, spesa; nessun pulsante/switch (§7.6) |
+| `SettingsView` + `UsageSection` | `Impostazioni` > `Utilizzo e costi`: periodo 7/30/90 giorni, sintesi, tabella per modello, nota di esempio; nessuna tab o voce finta (§7.4) |
+| Primitive CSS | `.button`, `.switch`, `.option-row`, `.autonomy-segments`, `.sr-only`, `.skip-link`, `.overlay`, `.palette`, `.chat-*`, `.provider-*`, `.usage-*`; nessun file di componente separato |
 
 ### 4.3 Stati e comportamento
 
-Stati richiesti per il prodotto (direzione, non tutti implementati):
+Direzione (non tutti implementati): **loading** con skeleton della forma del contenuto; **empty** che spiega cosa manca; **error** con causa, cosa è conservato e azione; **offline** con dato precedente e ora; **permesso negato** con scope mancante; **approvazione** con comando/diff esatto, rischio e scadenza; **distruttivo** con conferma esplicita.
 
-- **Loading**: skeleton con forma simile al contenuto; nessuno spinner a tutto
-  schermo per una singola card.
-- **Empty**: spiega cosa manca e offre l'azione successiva; non nasconde i
-  controlli.
-- **Error**: causa, cosa è stato conservato, azione (riprova/apri log); nessun
-  blank screen.
-- **Offline/connessione persa**: banner persistente con ultimo aggiornamento;
-  i dati precedenti restano visibili e marcati come non aggiornati.
-- **Permesso negato**: dice chi/cosa lo richiede, quale scope manca, come
-  chiedere; non un generico "errore".
-- **Approvazione**: comando/diff esatto in primo piano, rischio, scadenza,
-  effetto; "Rifiuta" non è nascosto.
-- **Distruttivo**: conferma esplicita, mai default su Invio, niente "non
-  mostrare più".
-
-**Stato reale oggi:** non esistono chiamate di rete, quindi non esistono stati
-di loading, errore, offline o permesso negato. L'unico stato vuoto è `Nessun
-risultato.` nella palette; `Avvia attività` è disabilitato senza obiettivo;
-`Invia` è disabilitato senza testo. La card `Da approvare` ha sempre una
-richiesta demo e passa a decisione locale. Gli stati vuoti/errore vanno scritti
-prima di collegare il backend.
+**Stato reale oggi:** nessuna chiamata di rete, quindi nessun loading/errore/offline/permesso negato; l'unico vuoto è `Nessun risultato.` nella palette. `Avvia` disabilitato senza testo (`title` + hint `sr-only`), `Invia` disabilitato senza testo (hint `sr-only`). La Home non mostra dati; i 3 thread sono in sidebar sotto «Conversazioni di esempio». **Niente UI di approvazione o run** finché non c'è il backend.
 
 ### 4.4 Interazione e tastiera
 
-- `Ctrl/Cmd+K` apre la palette (non mentre il drawer è aperto); `Esc` chiude
-  prima la palette, poi il drawer; frecce + Invio selezionano. Nel drawer:
-  focus trap, Arrow keys nel radiogroup dell'autonomia, `Esc`/X/`Annulla`
-  chiudono e ripristinano il focus; anche il clic sul backdrop chiude.
-- Focus sempre visibile (2px `--violet-300`, offset 2px).
-- I controlli disabilitati: `Avvia attività` spiega con `title` e
-  `aria-describedby` la nota di anteprima; `Invia` è disabilitato senza testo ma
-  non ha un messaggio esplicito; `Passaggi massimi` e `Revisione del piano`
-  sono disabilitati quando `Pianificazione automatica` è off.
-- La palette mostra **solo comandi reali** (5). Non esistono voci "Pianificato"
-  né toast per sezioni non disponibili.
-- Non ci sono menu slash nel composer, né scorciatoie `g`+lettera o `/` per il
-  focus.
-- Non ci sono schermate né azioni "pianificate" da cliccare.
+- `Ctrl/Cmd+K` apre la palette, `Esc` chiude, frecce su/giù con wrap e Invio selezionano; focus all'opener, `inert` sulla shell, click sul backdrop chiude.
+- Home: `Invio` invia (IME protetto), `Shift+Invio` va a capo; le `Opzioni avanzate` chiuse non montano contenuto nel DOM; radiogroup autonomia (default `Assistita`, descrizione unica) con frecce e wrap; con `Pianificazione automatica` spenta, `Passaggi massimi` e `Revisione del piano` si disabilitano e la revisione torna off.
+- Conversazione: `Invio` invia, `Shift+Invio` va a capo; select che aggiorna l'hash e azzera bozza/avviso; nessun menu slash (`/` non apre nulla). Provider: nessun controllo oltre la navigazione. Utilizzo: 3 pulsanti con `aria-pressed`, periodo in `aria-live`, filtro locale che torna a 30 giorni uscendo.
+- Focus visibile 2px `--violet-300` offset 2px (`a11y.css`).
 
 ## 5. Accessibilità
 
-- Target: **WCAG 2.2 AA** per i flussi principali.
-- Contrasto: corpo ≥4,5:1; testi grandi ≥3:1; UI ≥3:1. Valori calcolati sui
-  token: `--faint #9a8e7d` 5,55:1 su `--surface` e 5,21:1 su
-  `--surface-raised`; `--muted #a99d8c` 6,69:1 su `--surface`;
-  `--control-border #7c705e` 3,68:1 su `--surface` e 3,98:1 su `--bg-deep`.
-  Non è stato eseguito un audit axe completo.
-- Semantica: `<aside aria-label="Navigazione principale">`, `<nav
-  aria-label="Sezioni">`, `<main id="main-content">`, `<section
-  aria-labelledby>`, `role="dialog"` con `aria-modal`, `role="status"` per
-  runtime e toast, `aria-live` per il periodo Usage, `role="progressbar"` con
-  valori nei Dettagli, `role="img"` con descrizione per il grafico, tabella con
-  `caption.sr-only` e `th scope`, filtri periodo con `role="group"` e
-  `aria-pressed`.
-- Tastiera: skip link primo nel DOM; tutti i controlli raggiungibili; ordine DOM
-  sensato; focus trap nel drawer; palette intrappolata sull'input; `Esc`
-  chiude; il focus va su `main` dopo la navigazione. Lo skip link fallisce
-  fuori dalla Home (§9).
-- Non solo colore: ogni stato ha testo o forma; i pallini di stato hanno
-  l'etichetta accanto; la selezione del range Usage ha sfondo, anello inset e
-  `aria-pressed`; il grafico ha una descrizione testuale.
-- Font scalabile: layout a colonne che non si rompe a 320px; nessun overflow
-  orizzontale misurato da 320 a 1600px sulle quattro viste. Lo zoom testo 200%
-  non è stato verificato.
-- Movimento ridotto: rispettato via CSS media query (`prefers-reduced-motion`).
-- Touch (Android): target ≥48dp; composer raggiungibile dal pollice; sheet
-  anziché drawer laterale; nessun hover come unico affordance. Vale per le
-  schermate Android non ancora realizzate (§7.3).
-- Lingua: italiano primario, inglese secondario; testi e date localizzabili.
-  Oggi le stringhe sono italiane e hardcoded nei componenti: non c'è un
-  framework i18n.
+- **Target** WCAG 2.2 AA; contrasti calcolati sui token (§3.1). **Non** eseguiti audit axe né test con screen reader.
+- **Semantica**: `<aside aria-label="Navigazione principale">`, `<nav aria-label="Conversazioni">` / `Sezioni`, `<main id="main-content" tabIndex={-1}>`, `<section aria-labelledby>`, `role="dialog"` con `aria-modal` e `aria-label`, combobox/listbox con `aria-activedescendant` e `aria-expanded`, `role="status"` per stato sidebar, feedback Home, avviso conversazione e palette vuota, `aria-live="polite"` per il periodo Utilizzo, `<details>/<summary>` per le tool call con `aria-label` «titolo: stato», tabella con `caption.sr-only` e `th scope`, periodo `aria-pressed`, `aria-current="page"`.
+- **Tastiera/focus**: skip link primo nel DOM e senza cambio hash; focus su `main` dopo la navigazione; palette intrappolata sull'input con Tab, `Esc` chiude, focus ripristinato. Label esplicite o `sr-only` (`Cosa deve fare mYagent`, `Scrivi un messaggio`, `Conversazione`).
+- **Non solo colore**: stati con testo/forma; pallini con etichetta; tool call con stato testuale; filtro periodo con `aria-pressed` e peso/sottolineatura.
+- **Layout**: 0 overflow orizzontale sulle 4 rotte a 320/768/1440px (Playwright, 21/12); la tabella Utilizzo scorre nel contenitore e nasconde `Cache` ≤620px e `Richieste` ≤460px; chiavi Provider vanno a capo ≤800px. Zoom testo 200% non verificato.
+- `prefers-reduced-motion` rispettato. Italiano hardcoded, nessun framework i18n.
+- **Difetti noti**: il select del thread duplica la sidebar su desktop; bozza e opzioni Home non sopravvivono al cambio vista; ≤760px gruppo conversazioni, `Cerca` e stato sono nascosti.
 
 ## 6. Adattamento multipiattaforma
 
-Sul desktop oggi esiste solo il frontend React/Vite; guscio Tauri e app Android
-sono in fasi diverse (Android ha lo scheletro onboarding, senza rete).
+Oggi esiste solo il frontend React/Vite (nessun guscio Tauri compilato); Android ha onboarding in 3 passi + layer Ktor (§7.3, [`design/android.md`](design/android.md)).
 
 | Piattaforma | Adattamenti |
 |---|---|
-| Fedora/Linux | Finestra Tauri, tema scuro; tray; font di sistema come fallback; scorciatoie Ctrl; dialoghi file nativi; integrazione con tema/DPI; attenzione a WebKitGTK (test di resa) — da realizzare |
-| Windows | Menu/finestra nativi, scorciatoie Ctrl, notifiche solo da app installata, scaling 125–150%, font ClearType, Taskbar/tray; MSI/NSIS — da realizzare |
-| macOS | Aspetto nativo, menu applicazione, scorciatoie Cmd, Vibrancy solo se non compromette il contrasto; notifiche firmate; DMG — da realizzare |
-| Android | Compose + Material 3; palette e tipografia condivise; bottom navigation, composer fisso, sheet per approvazioni; notifiche push; niente sidebar desktop. Oggi c'è solo lo scheletro onboarding (senza rete) |
-| Futuri desktop | Stessa shell React; adattatori per titlebar/menu e convenzioni; nessuna logica di prodotto nel guscio OS |
-
-Il design system vive in token e componenti riutilizzabili; le differenze di
-piattaforma sono larghezza, input, convenzioni e integrazione, non una diversa
-identità.
+| Fedora/Linux | Tauri, tema scuro, tray, scorciatoie Ctrl, dialoghi nativi, resa WebKitGTK — da realizzare |
+| Windows | Menu/finestra nativi, Ctrl, notifiche solo da app installata, scaling 125–150%, MSI/NSIS — da realizzare |
+| macOS | Menu applicazione, Cmd, notifiche firmate, DMG — da realizzare |
+| Android | Compose + Material 3; token caldi di §3.1; bottom navigation, composer fisso, sheet approvazioni, niente sidebar desktop. Oggi onboarding + layer Ktor/OkHttp; il resto — da realizzare |
+| Futuri desktop | Stessa shell React; adattatori titlebar/menu; nessuna logica di prodotto nel guscio OS |
 
 ## 7. Inventario schermate
 
 | # | Schermata | Rotta | Contenuto reale | Stato |
 |---|---|---|---|---|
-| 1 | **Home** | `#/` | Inbox: `Da approvare` (una richiesta di esempio con Approva/Rifiuta) + `In corso` (3 attività, righe non interattive); saluto, data, `Nuova attività`, nota `Dati di esempio`; niente topbar | **Anteprima implementata** (fixture, §7.0) |
-| 2 | **Conversazioni** | `#/conversations/usage-client` | Thread a due zone con `Dettagli` solo su richiesta; select Conversazione e Modello; composer, Pausa/Riprendi; niente cronologia fissa né slash menu | **Anteprima implementata** (fixture, §7.5) |
-| 3 | **Provider e chiavi** | `#/providers` | 3 card provider in sola lettura con 5 chiavi annidate mascherate, stato, spesa, quota; nessun pulsante né switch | **Anteprima implementata** (fixture, §7.6) |
-| 4 | **Impostazioni > Utilizzo** | `#/settings/usage` | Riepilogo unico, grafico monocolore `Token per giorno`, tabella `Token per modello` a 13px, filtro 7/30/90 giorni | **Anteprima implementata** (fixture, §7.4) |
-| 5 | Plugin & skill | — | catalogo, installati, permessi, compatibilità, import Claude, log | Da realizzare (nessuna voce in UI) |
-| 6 | Agenti & team | — | profili, ruoli, team, budget, mailbox, dipendenze | Da realizzare (nessuna voce in UI) |
-| 7 | Workflow & attività | — | libreria workflow, editor YAML/visuale, run, trace, approvazioni | Da realizzare (nessuna voce in UI) |
-| 8 | Android | — | onboarding/pairing, chat, attività, approvazioni, impostazioni | Scheletro onboarding (Compose, senza rete); resto da realizzare |
+| 1 | **Home** | `#/` | `StartView`: composer inline «Nuova conversazione», `Opzioni avanzate` chiuse, `Avvia`, nota di non collegamento | Anteprima (fixture, §7.0) |
+| 2 | **Conversazioni** | `#/conversations/<id>` | Chat a colonna singola: select thread, messaggi, tool call `<details>`, composer; nessun pannello | Anteprima (fixture, §7.5) |
+| 3 | **Provider e chiavi** | `#/providers` | Lista read-only: 3 provider, 5 chiavi con stato, priorità/peso, spesa | Anteprima (fixture, §7.6) |
+| 4 | **Impostazioni > Utilizzo** | `#/settings/usage` | Documento: sintesi, filtro 7/30/90 giorni, tabella per modello, nota | Anteprima (fixture, §7.4) |
+| 5 | Plugin & skill, Agenti & team, Workflow | — | catalogo, team, run, approvazioni | Da realizzare (nessuna voce in UI) |
+| 6 | Android | — | onboarding/pairing, chat, attività, approvazioni, impostazioni | Onboarding + layer Ktor; resto da realizzare |
 
-Le chiavi dei provider non sono una schermata separata: vivono annidate nella
-card del provider (§7.6). Non esistono altre voci di navigazione o comandi in
-palette.
+Le chiavi restano annidate nel provider; non esistono altre voci di navigazione o comandi in palette.
 
-### 7.0 Home (implementata come anteprima)
+### 7.0 Home = nuova conversazione
 
-- **Contenuto**: data odierna in italiano (`Intl.DateTimeFormat`), H1
-  `Bentornato.`, sottotitolo `Ecco dove eravamo rimasti.`, icona `Cerca o esegui
-  un comando` (apre la palette, `title="Cerca (Ctrl K)"`) e pulsante primario
-  `Nuova attività`. Sotto, in quest'ordine: `Da approvare` e `In corso`.
-- **Da approvare**: un solo esempio (`Developer · Team Core` chiede di eseguire
-  un comando shell; comando `pnpm test --filter auth && pnpm lint`; rischio
-  medio). `Approva`/`Rifiuta` cambiano solo lo stato locale: il contenuto
-  diventa `Decisione di esempio registrata · nessun comando eseguito.` e parte un
-  toast `Decisione registrata solo nell'anteprima. Nessun comando eseguito.`
-  La decisione non sopravvive al reload.
-- **In corso**: 3 righe (`Revisione sicurezza del provider pool` — In
-  esecuzione; `Integrazione client Android` — In pausa; `Audit licenze
-  dipendenze` — In coda), ognuna con titolo, contesto e stato. Sono pulsanti:
-  aprono Conversazioni (il click naviga a `#/conversations/usage-client`).
-- **Onestà**: la Home ha una nota `Dati di esempio` a fondo pagina; a fondo
-  pagina c'è la nota unica `Dati di esempio · anteprima locale, nessun server
-  collegato.` Non ci sono badge `demo` sparsi.
-- **Topbar**: assente in Home (test dedicato).
-- **Screenshot**: [01-dashboard-preview.png](screenshots/01-dashboard-preview.png)
-  (1600×900, fixture).
+- h1 `Nuova conversazione`; lede `Lavora su file e comandi, con approvazioni e limiti decisi da te.`; textarea con label `sr-only` «Cosa deve fare mYagent», placeholder `Scrivi cosa deve fare mYagent…`, `maxLength` 4000; `Opzioni avanzate` (`<details>` **chiuso**); nota `L'invio non è ancora collegato al server.`; `Avvia` (disabilitato senza testo).
+- **Opzioni avanzate** (solo se aperte): `Pianificazione automatica` (switch, default on), `Passaggi massimi` (1 · esegui e verifica / 2 · rivedi il piano una volta / 3 · rivedi il piano due volte, default 2), `Revisione del piano` (switch, default off), `Livello di autonomia` (radiogroup `Manuale` / `Assistita` / `Autonoma`, default Assistita).
+- **Invio**: `Avvia` o Invio mostrano il feedback inline `role="status"` **`Non inviato: l'invio non è ancora collegato.`** e lasciano il testo nel campo; nessuna navigazione, drawer o toast. Nessun dato fittizio in Home: i thread di esempio sono solo in sidebar.
+- Screenshot: [01-dashboard-preview.png](screenshots/01-dashboard-preview.png) (1600×900; il comando resta `screenshot`, il nome file `dashboard` è storico).
 
 ### 7.1 Direzione per la conversazione desktop
 
-**Stato attuale in §7.5.** Principi emersi dal de-slop:
-
-- La conversazione è prima di tutto un **thread leggibile**: una colonna fino a
-  1100px, corpo 14px, niente cronologia fissa (la scelta del thread sta in un
-  select nel toolbar) e niente terzo pannello sempre aperto.
-- I dettagli tecnici (budget, piano, contesto, permessi, ciclo automatico) si
-  aprono **solo su richiesta** con `Dettagli`, in un pannello di 320px o in un
-  drawer sotto 1100px.
-- Le azioni sensibili non si risolvono con un "sì" testuale: aprono una scheda
-  approvazione con comando esatto, rischio e scadenza (oggi solo la card demo in
-  Home).
-- Una modalità "solo chat" distinta da un run agentico e il passaggio esplicito
-  ad "agente" restano direzione non implementata.
-- **Non implementati**: streaming reale, invio verso il runtime, menu slash e
-  comandi, selettore modello collegato al provider, allegati, copia dei blocchi
-  codice, cronologia persistente.
+- Il thread è il contenuto: una colonna (max 760px), corpo 15px, niente cronologia fissa, niente pannelli sempre aperti, niente Pausa/Modello/Dettagli finché non ci sono dati veri. Il select thread resta un'eccezione da rivedere su desktop (§9).
+- Budget, piano, contesto, permessi e ciclo automatico torneranno solo con dati reali dal backend; le approvazioni apriranno una scheda con comando/diff esatto, rischio e scadenza.
+- **Non implementati**: streaming, invio al runtime, menu slash, selettore modello, allegati, copia dei blocchi codice, cronologia persistente.
 
 ### 7.2 Direzione per i provider e le chiavi
 
-> **Stato:** la schermata dedicata **Provider e chiavi** è read-only (§7.6). Non
-> esiste una tab Provider in Impostazioni. Mancano chiamate/errori reali,
-> rotazione, test di connessione, aggiunta/rimozione chiavi e riattivazione
-> auditata: nulla di questo è simulato con pulsanti finti.
-
-- Un provider è una **card logica**; le chiavi sono righe annidate, non provider
-  duplicati.
-- Le chiavi sono mascherate (`sk-ant-…a1b2`) e non esiste un pulsante "mostra"
-  per la chiave completa; il valore completo non arriva al client.
-- Quando ci sarà il backend: stato e cooldown con causa e reset, spesa e limiti,
-  test di connessione vero, chiamate/errori, riattivazione esplicita e auditata.
-- La nota `Anteprima · dati di esempio; la gestione reale non è collegata.`
-  sparisce solo quando la schermata è collegata al backend reale.
+- Un provider è un'**entità logica**: le chiavi sono righe annidate, non provider duplicati. Chiavi mascherate (`sk-ant-…a1b2`), nessun «mostra», il valore completo non arriva al client.
+- Con il backend: stato e cooldown con causa/reset, spesa e limiti, test di connessione vero, chiamate/errori, rotazione e riattivazione esplicita e auditata. Oggi è read-only e lo dichiara; la nota `Dati di esempio · la gestione reale non è ancora collegata.` sparisce solo col collegamento reale.
 
 ### 7.3 Direzione Android
 
-- Onboarding in 3 passi: server (URL/QR), pairing, verifica connessione con
-  diagnostica. Lo scheletro attuale copre i tre passi **senza rete** (nessun
-  permesso `INTERNET`/`CAMERA`, nessun pairing reale).
-- Home: attività in corso e approvazioni in attesa, composer sempre raggiungibile.
-- Chat mobile con bolle leggere, codice scorrevole orizzontalmente, pulsante stop
-  prominente durante lo streaming.
-- Drawer/sheet "Attività" con stato, agente, tempo, costo; dettaglio con timeline.
-- Notifiche: completamento, errore, richiesta di approvazione; deep link alla
-  schermata corretta. Le notifiche non espongono comandi o contenuti sensibili
-  per default.
-- Chroma caldo/scuro coerente ma Material 3: superfici più piatte, tipografia
-  system + Newsreader per titoli, target 48dp.
+- Onboarding: server (URL/QR), pairing, verifica connessione con diagnostica. Lo scheletro copre i tre passi con layer Ktor/OkHttp (`GET /health`, pairing complete/claim/cancel); niente QR/fotocamera, token solo in memoria, resto da realizzare ([`design/android.md`](design/android.md)).
+- Home: attività in corso e approvazioni in attesa, composer sempre raggiungibile; chat con bolle leggere, codice scorrevole, stop durante lo streaming; sheet per attività/approvazioni; notifiche con deep link senza contenuti sensibili.
+- Token caldi di §3.1; Material 3, target 48dp, minimo 12sp; il pacchetto Android oggi usa i font di sistema.
 
-### 7.4 Utilizzo dentro Impostazioni (implementata come anteprima)
+### 7.4 Utilizzo dentro Impostazioni
 
-- **Collocazione**: la sezione vive **solo** in Impostazioni > Utilizzo, non
-  nella Home. La sidebar apre `Impostazioni`; la pagina ha titolo `Impostazioni`,
-  sottotitolo `Preferenze e consumi del workspace.`, una sola voce reale
-  `Utilizzo` (uno `<span aria-current="page">`, non un pulsante) e la riga non
-  interattiva `In arrivo: Generale, Autonomia, Notifiche, Server`. **Non c'è
-  una tab Provider** e non ci sono tab pianificate cliccabili o toast.
-- **Contenuto**: una riga di riepilogo (`Token totali`, `Richieste`, `Costo
-  stimato`, `Cache`), un grafico **monocolore** `Token per giorno` (una barra per
-  bucket in `--violet-400`; 7 barre per 7 giorni, 30 barre per 30 giorni, 30
-  barre da 3 giorni per 90 giorni) e una sola tabella `Token per modello` a
-  13px, 5 modelli. Colonne: `Modello`, `Provider`, `Richieste`, `Input`,
-  `Output`, `Cache`, `Costo`. **Non** ci sono KPI card, donut, barre impilate o
-  legenda colorata.
-- **Filtro periodo**: tre pulsanti con etichette visibili `Ultimi 7 giorni`,
-  `Ultimi 30 giorni`, `Ultimi 90 giorni` (default 30 giorni), `aria-pressed`,
-  `title` uguale; cambiano riepilogo, grafico, tabella e la riga di contesto
-  (`Ultimi 30 giorni · 21 nov – 20 dic 2026`). Non c'è stato in URL: uscendo
-  dalla schermata il filtro torna a 30 giorni.
-- **Semantica**: `Token totali = input + output`; la cache è mostrata a parte e
-  non viene sommata due volte. Il costo è la somma dei `costUsd` della fixture
-  mostrata come stima (`$71,85` sui 30 giorni); nessuna chiamata di rete. Il
-  contratto previsto è `GET /api/v1/usage/summary`
-  ([`docs/api/openapi.yaml`](api/openapi.yaml)).
-- **Stato demo**: la sola nota `Dati di esempio · nessun server collegato.`
-  accanto al periodo; nessun badge `dati demo`, nessun footer.
-- **Fixture**: [`apps/desktop/src/preview/usage.ts`](../apps/desktop/src/preview/usage.ts),
-  deterministica, con data finale fissa al 20 dicembre 2026 e moltiplicatori
-  `0.24 / 1 / 2.75` per i tre periodi; non effettua chiamate di rete.
-- **Accessibilità**: pulsanti periodo con `aria-pressed`, periodo aggiornato in
-  `aria-live="polite"`, grafico con `role="img"` e `aria-label` che riporta
-  periodo, bucket, massimo e totale, tabella con `caption.sr-only` e
-  `th scope`, nessun dato comunicato solo tramite colore.
-- **Responsive**: la tabella scorre nel proprio contenitore (`overflow-x:auto`);
-  sotto 760px sparisce la colonna Provider, sotto 620px Cache e il riepilogo
-  diventa griglia 2×2, sotto 460px Richieste e il testo passa a 12px; nessun
-  overflow orizzontale del documento da 320 a 1600px.
-- **Screenshot**: [02-settings-usage-preview.png](screenshots/02-settings-usage-preview.png)
-  (1600×1200, fixture).
+- **Collocazione**: `#/settings/usage`, voce sidebar `Impostazioni`; pagina con h1 `Impostazioni`, poi `Utilizzo e costi` (h2) e `Altre sezioni in arrivo.` Nessuna tab, voce pianificata o pulsante `Generale`/`Provider`.
+- **Contenuto**: riga di sintesi con periodo, token totali, richieste, cache e costo (`aria-live="polite"`); data del periodo; 3 pulsanti `7 giorni` / `30 giorni` / `90 giorni` (etichette estese in `aria-label`/`title`, default 30); tabella `Modello · Richieste · Input · Output · Cache · Costo` con 5 modelli; nota `Valori di esempio · nessun server collegato.`
+- **Niente** grafico, KPI card, donut o barre: il grafico è stato rimosso con la fixture dei bucket; i totali sono calcolati dai modelli (token = input + output, cache a parte, costo = somma dei `costUsd`).
+- **Fixture** [`src/preview/usage.ts`](../apps/desktop/src/preview/usage.ts): deterministica, data finale 20 dicembre 2026, moltiplicatori `0,24 / 1 / 2,75`; nessuna rete. Periodo a 30 giorni: `21 nov – 20 dic 2026`.
+- **Responsive**: tabella scorrevole nel contenitore; ≤620px sparisce `Cache`, ≤460px `Richieste` e testo a 12px; ≤380px periodo a 13px. Screenshot: [02-settings-usage-preview.png](screenshots/02-settings-usage-preview.png) (1600×1200).
 
-### 7.5 Conversazione (implementata come anteprima)
+### 7.5 Conversazione
 
-- **Toolbar**: titolo della conversazione, stato (`In esecuzione`, `In pausa`,
-  `Completata`; pallino solo per gli stati attivi/in attesa), select
-  `Conversazione` con 3 fixture, select `Modello` con 4 modelli, pulsante
-  `Dettagli` con `aria-expanded`. Nessun progetto, modello o badge nel titolo
-  della pagina.
-- **Layout**: pagina larga fino a 1100px con il thread a **una colonna**; con
-  `Dettagli` aperto la griglia diventa `minmax(0,1fr) 320px`; sotto 1100px i
-  dettagli sono un drawer fisso a destra con backdrop. **Non** c'è più la
-  cronologia a sinistra né un inspector sempre aperto.
-- **Thread**: messaggi utente con bordo sinistro e byline `Tu` + orario;
-  risposte con byline `mYagent`, nome agente e orario. Il Markdown è gestito
-  solo per il codice inline (backtick → `<code>`), non per blocchi interi. Le
-  tool call sono `<details>` a riga singola con icona, titolo, meta, stato
-  (`Completato`, `In esecuzione`, `In attesa`) e chevron; il contenuto mostra
-  comando, passi del piano o output. Nel thread attivo la prima tool card (piano
-  di lavoro) è aperta, le altre sono chiuse. Mentre un thread attivo non è in
-  pausa compare `mYagent sta scrivendo…` con `role="status"`.
-- **Composer**: textarea (`Scrivi un messaggio…`) con Invio per inviare e
-  Shift+Invio per andare a capo (composizione IME protetta), pulsante `Invia`
-  disabilitato se vuoto, `Pausa`/`Riprendi` solo sui thread attivi o in attesa.
-  **Non c'è menu slash**, né hint di tastiera o selettore provider nel composer.
-  L'invio non chiama il runtime: mostra inline `Non inviato: l'invio non è
-  ancora collegato.` e lascia il testo nel campo.
-- **Pausa/Riprendi**: aggiorna solo lo stato locale (il thread in attesa parte
-  in pausa), cambia etichetta e fa sparire/ricomparire l'indicatore di
-  scrittura; emette un toast `In pausa solo nell'anteprima: nessun processo è
-  stato fermato.` / `Ripresa solo nell'anteprima: nessun processo è stato
-  riavviato.` I thread completati non hanno il pulsante.
-- **Dettagli** (solo su richiesta): si apre con il pulsante omonimo e si chiude
-  con X, `Esc` o clic sul backdrop, riportando il focus sul pulsante. Contiene
-  `Esecuzione di esempio` + agente, poi `Budget` (token e costo con
-  `role="progressbar"`), `Piano`, `Contesto` (finestra usata con progressbar,
-  cache attiva), `Permessi` (chip testuali), e un `<details>` `Avanzate` chiuso
-  con `Ciclo automatico` (passaggio `x` di `y` · fase), `Compiti`, `Strumenti`,
-  `Controllo` e la riga `Controllo del modello · ripianificazioni N`. Non ci
-  sono run id, `Eventi`, `Loop annidati`, `Verifier` o `model_self_review`.
-- **Cambio thread**: il select azzera input, pausa, modello e notice, e carica
-  la fixture scelta; l'hash resta `#/conversations/usage-client` (la selezione
-  non è nell'URL). Il select modello cambia solo il valore mostrato.
-- **Onestà**: nessun badge `demo` nella vista; unicamente il notice di invio e i
-  toast di Pausa/Riprendi. Fixture in
-  [`apps/desktop/src/preview/conversations.ts`](../apps/desktop/src/preview/conversations.ts):
-  3 conversazioni (`usage-client` attiva, `license-audit` completata,
-  `provider-pool` in pausa), 4 modelli, piano, tool call, budget, contesto,
-  permessi e loop sintetici.
-- **Screenshot**: [03-conversation-preview.png](screenshots/03-conversation-preview.png)
-  (1600×1000, fixture).
+- **Intestazione**: h1 con il titolo; select `Conversazione` (label visiva nascosta) con i 3 thread; nota `Conversazione di esempio · nessun server collegato.` sotto il titolo (visibile anche su mobile; in sidebar c'è «Conversazioni di esempio»), nessun selettore Modello, nessun Dettagli.
+- **Thread**: una colonna; messaggi con byline `Tu` / `mYagent`; testo 15px con codice inline tra backtick → `<code>`; tool call come `<details>` con icona file/shell, titolo, stato `Completato` / `Non riuscito` (ambra), chevron; corpo con comando e output in mono. Il thread scorre nella propria area.
+- **Composer**: ancorato in fondo, textarea `Scrivi un messaggio…` che cresce fino a 160px, `Invio` invia, `Shift+Invio` va a capo (IME protetto), `Invia` disabilitato se vuoto con hint `sr-only`; l'invio mostra inline `Non inviato: l'invio non è ancora collegato.` (`role="status"`) e **lascia il testo nel campo**. Nessun menu slash.
+- **Cambio thread**: il select aggiorna `#/conversations/<id>` e azzera input/avviso; l'hash è la fonte di verità (sidebar, link diretti e select coerenti); id sconosciuto → prima conversazione. Selezione nell'URL (non era così prima). Nessuno stato demo proprio, nessun run/budget/loop/permesso inventato.
+- Screenshot: [03-conversation-preview.png](screenshots/03-conversation-preview.png) (1600×1000).
 
-### 7.6 Provider e chiavi (implementata come anteprima)
+### 7.6 Provider e chiavi
 
-- **Collocazione**: rotta `#/providers`, voce sidebar `Provider e chiavi` (nessun
-  gruppo), attiva con `aria-current="page"`; breadcrumb topbar
-  `Provider e chiavi`; titolo pagina `mYagent · Provider e chiavi`. La palette la elenca tra
-  i 5 comandi reali (`Apri`). **Non** c'è una tab Provider in Impostazioni.
-- **Layout**: 3 card logiche in **una colonna** (`.provider-grid` a
-  `minmax(0,1fr)`): Anthropic, OpenAI, Ollama locale. Ogni `article` (con
-  `aria-labelledby`) mostra nome, stato (`Operativo` / `Parzialmente
-  operativo`), riga specifiche con adapter ed endpoint in mono e strategia
-  (`priorità`, `peso`, `a rotazione`), eventuale nota di stato, spesa o nota
-  locale, `Chiavi · N` con righe annidate e nota quota in chiusura.
-- **Chiavi (5 in tutto)**: ogni riga ha nome, chiave mascherata
-  (`sk-ant-…a1b2`, `sk-proj-…d8e2`, `ollama-…4f7a`), `priorità N · peso N`,
-  spesa (`33,60 $ / 35,00 $` oppure `nessun tetto di spesa`), `usata … fa` e,
-  solo se non operativa, lo stato con pallino e causa: `In pausa · 429, riprova
-  tra 4 min` (Anthropic, Riserva) e `In quarantena · 401 ripetuti, da ruotare`
-  (OpenAI, Batch). Le chiavi sane non mostrano stato.
-  - **Anthropic** (`anthropic-messages`, `https://api.anthropic.com/v1`,
-    strategia priorità): `Parzialmente operativo`, nota `1 chiave in pausa:
-    riprova tra 4 min.`, budget `dicembre 2026` `38,60 $ / 45,00 $`; 2 chiavi
-    (Principale sana, Riserva in pausa).
-  - **OpenAI** (`openai-responses`, `https://api.openai.com/v1`, strategia
-    peso): `Parzialmente operativo`, nota `1 chiave in quarantena: il traffico
-    usa la principale.`, budget `25,40 $ / 40,00 $`; 2 chiavi (Principale sana,
-    Batch in quarantena).
-  - **Ollama locale** (`ollama-chat`, `http://127.0.0.1:11434`, strategia a
-    rotazione): `Operativo`, `Nessun costo API: l'inferenza resta su questa
-    macchina.`, 1 chiave (`Accesso locale`, sana, `nessun tetto di spesa`).
-- **Quote**: nota per card. Anthropic «Quota del gruppo anthropic-org: 40
-  richieste al minuto condivise tra le 2 chiavi; aggiungerne non aumenta la
-  quota.»; OpenAI «Quota del gruppo team-core: 120 richieste al minuto; le
-  chiavi si dividono lo stesso tetto.»; Ollama «Nessun limite di richieste:
-  l'inferenza resta su questa macchina.» Non c'è più DeepSeek tra i provider
-  demo.
-- **Sola lettura**: nessun pulsante, nessuno switch, nessun `role="switch"`, 0
-  controlli interattivi nelle card. Non esistono più `Test connessione`,
-  `Aggiungi chiave` né abilita/disabilita. La schermata non emette toast
-  (`onNotice` è accettato ma non usato).
-- **Stato demo**: dati sintetici e una sola nota `Anteprima · dati di esempio;
-  la gestione reale non è collegata.`; nessun banner con elenco, nessun badge
-  `dati demo`. Fixture in
-  [`apps/desktop/src/preview/providers.ts`](../apps/desktop/src/preview/providers.ts);
-  nessuna chiamata di rete.
-- **Accessibilità**: card come `article` con `aria-labelledby`, liste chiavi con
-  `aria-labelledby`, stato sempre testo + pallino `aria-hidden`, chiavi sempre
-  mascherate, nessuna barra progress (la spesa è testo), nessuna azione da
-  tastiera oltre la navigazione.
-- **Responsive**: una colonna a ogni larghezza; sotto 760px card e righe chiave
-  vanno a capo (lo stato della chiave perde `margin-left:auto`); nessun overflow
-  orizzontale da 320 a 1600px.
-- **Screenshot**: [04-providers-preview.png](screenshots/04-providers-preview.png)
-  (1600×1118: lo script parte da 1600×1000 e allunga il viewport all'altezza
-  reale del contenuto).
+- **Collocazione**: `#/providers`, voce sidebar `Provider e chiavi`, titolo documento `mYagent · Provider e chiavi`; nessuna tab Provider in Impostazioni.
+- **Layout documento** (max 980px): h1 `Provider e chiavi`, intro `Ogni provider raccoglie le proprie chiavi, con stato, priorità e spesa.`, nota `Dati di esempio · la gestione reale non è ancora collegata.` (`role="note"`), poi 3 `<article>` separati da bordi da 1px (non card): nome + stato (pallino `aria-hidden` + etichetta), endpoint in mono, specifiche con adapter, strategia ed eventuale gruppo di quota; sotto, elenco chiavi in griglia con intestazioni `Etichetta · Chiave · Priorità · peso · Stato · Spesa`.
+- **Provider (3) e chiavi (5)**:
+  - **Anthropic** — `anthropic-messages`, `https://api.anthropic.com/v1`, priorità, quota `anthropic-org`, `Parzialmente operativo`; `Principale` operativa (33,60 $ / 35,00 $), `Riserva` `In pausa · 429, riprova tra 4 min` (5,00 $ / 10,00 $).
+  - **OpenAI** — `openai-responses`, `https://api.openai.com/v1`, peso, quota `team-core`, `Parzialmente operativo`; `Principale` operativa (21,60 $ / 30,00 $), `Batch` `In quarantena · 401 ripetuti, da ruotare` (3,80 $ / 15,00 $).
+  - **Ollama locale** — `ollama-chat`, `http://127.0.0.1:11434`, a rotazione, `Operativo`; `Accesso locale`, operativa, `Nessun costo` (budget 0).
+- **Sola lettura**: 0 pulsanti, 0 switch, nessuna azione (`Test connessione`, `Aggiungi chiave`, abilita/disabilita) e nessun toast; spesa come testo, non barra; chiavi mascherate; causa accanto allo stato.
+- **Fixture** [`src/preview/providers.ts`](../apps/desktop/src/preview/providers.ts), deterministica, senza rete. **Responsive**: una colonna; ≤800px righe chiave a griglia nome/spesa, chiave/stato, meta; ≤420px stato e meta su righe piene.
+- Screenshot: [04-providers-preview.png](screenshots/04-providers-preview.png) (1600×1000; lo script parte da 1600×1000 e allunga se il contenuto lo richiede).
 
 ## 8. Verifica e iterazione
 
-- Le quattro schermate sono compilate con Vite e servite in anteprima; gli
-  screenshot sono PNG dell'app reale, non mockup. Lo script
-  [`apps/desktop/scripts/screenshot.mjs`](../apps/desktop/scripts/screenshot.mjs)
-  controlla errori di console e overflow e salva i quattro PNG.
-- **Pulizia CSS (21 dicembre 2026)**: rimosse 191 regole morte (~1.154 righe,
-  classi non referenziate 140→0, 0 keyframe orfani) con 0 differenze di computed
-  style su 24 stati × 3 larghezze; sorgente 5.632→4.268 righe, CSS build
-  78,8→60,6 KB. Guardia `pnpm audit:css` in CI. Restano regole legacy di
-  `app.css` sovrascritte da `calm.css` (consolidamento futuro).
-- **Verifiche del 21 dicembre 2026 sul commit `8f8d391`** (preview
-  `http://127.0.0.1:4173`):
-  - `pnpm test`: **22 test Vitest** in
-    [`apps/desktop/src/test/App.test.tsx`](../apps/desktop/src/test/App.test.tsx),
-    tutti verdi; `pnpm typecheck` senza errori.
-  - Playwright/Chromium: **0 overflow orizzontale** sulle 4 rotte a 320, 375,
-    600, 760, 980, 1280 e 1600px; **0 gradienti** e **0 maiuscoletto** nei
-    computed style delle 4 viste a 1600px; testi sotto i 12px solo la versione
-    in sidebar (11px) a riposo, più contatore del drawer e `Esc` della palette
-    (11px) quando aperti.
-  - Home: nessuna topbar; 2 heading (`Da approvare`, `In corso`); 3 righe
-    non cliccabili; nota `Dati di esempio`; skip link primo nel DOM e focus su
-    `main` (senza cambiare vista).
-  - Palette: esattamente 5 opzioni (`Nuova attività`, Home, Conversazioni,
-    Provider e chiavi, Impostazioni), nessun `Pianificato`.
-  - Impostazioni: una sola voce `Utilizzo` e `In arrivo` non interattivo;
-    nessun pulsante `Provider` o `Generale`; range `Ultimi 7/30/90 giorni`;
-    5 righe in tabella a 13px; 0 KPI card e 0 donut.
-  - Provider: 3 `article`, 2 heading `Chiavi · 2` + 1 `Chiavi · 1`, 5 chiavi
-    mascherate, 0 pulsanti e 0 switch, nota read-only presente.
-  - Conversazione: `Dettagli` chiuso all'apertura; nessuna cronologia, nessun
-    menu slash, nessun `Loop annidati`/`model_self_review`; `Dettagli` apre
-    320px e contiene Budget/Piano/Contesto/Permessi/Avanzate.
-- **Non verificato**: audit axe o screen reader reali, zoom testo 200%,
-  forced-colors; i controlli Playwright non sono ancora una suite CI versionata
-  e non c'è visual regression. I contrasti sono calcolati sui token.
-- Le fixture sono separate in
-  [`apps/desktop/src/preview/dashboard.ts`](../apps/desktop/src/preview/dashboard.ts),
-  [`usage.ts`](../apps/desktop/src/preview/usage.ts),
-  [`conversations.ts`](../apps/desktop/src/preview/conversations.ts) e
-  [`providers.ts`](../apps/desktop/src/preview/providers.ts). Non contengono
-  chiamate di rete.
-- Le schermate non ancora realizzate **non** sono dichiarate nella UI con voci
-  o toast: non hanno voce in sidebar e non compaiono in palette. Il prossimo
-  lavoro è collegare ciò che esiste (API, Provider e chiavi all'admin listener
-  locale F-04, guscio Tauri) e poi aggiungere le schermate una alla volta con
-  screenshot e criteri di accettazione.
+- **Screenshot**: [`scripts/screenshot.mjs`](../apps/desktop/scripts/screenshot.mjs) apre la preview in Chromium headless, verifica errori di console, segnala overflow e salva i 4 PNG in [`screenshots/`](screenshots/). Comandi: `pnpm screenshot` (Home; la chiave interna resta `dashboard` per storia), `screenshot:usage`, `screenshot:conversation`, `screenshot:providers`.
+- **Verifiche del 21 dicembre 2026** (preview `http://127.0.0.1:4173`):
+  - `pnpm test` → **17/17 test Vitest** in [`src/test/App.test.tsx`](../apps/desktop/src/test/App.test.tsx); `pnpm typecheck` e `pnpm build` senza errori.
+  - `pnpm audit:css` pulito: **287 regole, 140 classi, 16 file sorgente TS/TSX**, 0 regole morte, 0 classi non usate, 0 keyframes orfani; prefissi dinamici: `chat-tool__status--*`, `chat-msg--*`, `provider-dot--*`.
+  - Build: CSS **36,24 kB** (gzip 9,12 kB), JS 252,02 kB (gzip 78,50 kB); sorgenti CSS 2.241 righe in 7 file.
+  - Playwright/Chromium sulle 4 rotte a **320/768/1440px**: **0 overflow orizzontale**, **0 elementi con gradiente**, **0 testi visibili <12px**, **0 errori console**. I controlli non sono una suite CI versionata e non c'è visual regression.
+  - Home a 1440px: **17 elementi con testo proprio** (esclusi gli `sr-only`; erano 32) e **53 nodi** escludendo SVG e `sr-only` (erano 86) — convenzione di conteggio dell'ondata, incluso `#root`.
+  - Provider: 3 `article`, 5 chiavi, 0 pulsanti/switch; palette: 4 opzioni; Conversazione: nessun Dettagli/Budget/Pausa, select che aggiorna l'hash; Home: `Avvia` disabilitato senza testo, invio che non svuota il campo.
+- **Guardia CSS**: `pnpm audit:css` ([`scripts/audit-css.mjs`](../apps/desktop/scripts/audit-css.mjs)) fallisce con regole/classi/keyframes non usati; opzioni `--json`, `--verbose`, `--no-fail`.
+- **Audit**: critiche di questo giro in [ui-round2-critique.md](research/ui-round2-critique.md) e [ui-round2-ux.md](research/ui-round2-ux.md); gli audit `ui-*` precedenti restano storia. `docs/00-decision-brief.md` e `docs/05-roadmap.md` riportano lo stato corrente (17 test, CSS 36 KB).
+- **Non verificato**: audit axe, screen reader reali, zoom testo 200%, `forced-colors`; nessun test con utenti né visione critica delle immagini. Colori e spaziature vanno rivisti a occhio umano.
 
-## 9. Cosa non è ancora coperto
+## 9. Cosa non è ancora coperto (limiti e difetti noti)
 
-- Non esiste ancora un'app Tauri compilata: la UI è un frontend Vite reale. Il
-  guscio nativo resta da collegare; l'ambiente di sviluppo Fedora richiede
-  `webkit2gtk4.1-devel` per compilarlo.
-- I temi chiari non sono previsti in v1; il tema scuro è il default e unico.
-- Le schermate non sono collegate al backend: Home, Utilizzo, Conversazioni e
-  Provider e chiavi usano fixture locali. Il composer non invia messaggi, il
-  selettore modello non cambia il provider reale, Pausa/Riprendi non tocca un
-  run, `Approva`/`Rifiuta` non esegue comandi. Le azioni non collegate lo
-  dichiarano inline o con toast; non ci sono più azioni Provider da simulare.
-- Di Impostazioni è implementata solo la sezione **Utilizzo**; le altre
-  (`Generale`, `Autonomia`, `Notifiche`, `Server`) sono una riga `In arrivo`
-  non interattiva. **Non c'è una tab Provider**: Provider e chiavi è una
-  schermata top-level. Anche i dati Utilizzo sono dimostrativi e il filtro
-  periodo non interroga un backend.
-- Provider e chiavi non mostra chiamate/errori reali né rotazione,
-  riattivazione o fingerprint reali; non ci sono azioni di scrittura. Il
-  prossimo passo è l'admin listener locale (F-04): CRUD reale di provider e
-  chiavi, test di connessione vero, errori e chiamate, riattivazione esplicita
-  e auditata; le chiavi restano nel backend e arrivano mascherate.
-- **Difetti noti**: il link `Vai al contenuto` da una vista diversa dalla Home
-  cambia l'hash in `#main-content` e `viewFromHash` riporta alla Home (il focus
-  va comunque su `main`). La selezione del thread, la bozza del composer, il
-  modello, la pausa e il filtro Utilizzo sono stato locale non persistito:
-  cambiando vista o ricaricando tornano ai valori iniziali. Lo stato di
-  `Approva`/`Rifiuta` e la bozza del drawer vivono solo in memoria.
-- Il CSS contiene ancora regole legacy non raggiunte (stili di componenti
-  eliminati in `app.css`); la pulizia è rimandata.
-- Il logo è provvisorio; nessuna registrazione o claim di marchio.
+- **Nessun collegamento al backend**: Home, Conversazioni, Provider e Utilizzo usano fixture locali; l'invio non parte, il select thread non carica dati reali, il filtro periodo non interroga il server. Ciò che non è collegato lo dichiara inline o in una nota.
+- **Nessuno stato** di loading, errore, offline o permesso negato; nessuno stato vuoto reale (solo `Nessun risultato.` in palette). Vanno scritti prima di collegare il backend.
+- **Niente approvazioni o run in UI** finché non c'è il backend: niente Home inbox, Pausa/Riprendi, Budget, pannelli di dettaglio.
+- **Difetti noti**: il select del thread duplica la sidebar su desktop; bozza e opzioni Home non sopravvivono al cambio vista; ≤760px gruppo conversazioni, `Cerca` e stato sono nascosti; `mark.svg` non è montato.
+- **Accessibilità non verificata** con axe/screen reader/zoom 200%; contrasti calcolati sui token. **Temi/colori/spaziature** da rivedere a occhio umano; solo tema scuro; logo provvisorio non registrato.
+- **Piattaforme**: nessun guscio Tauri compilato (serve `webkit2gtk4.1-devel`); Android copre solo onboarding + layer Ktor.
+- **Non implementati**: i18n, allegati, streaming, cronologia persistente, rotazione/riattivazione chiavi, schermate Plugin & skill, Agenti & team, Workflow.
+- **Prossimo passo**: client API e collegamento delle schermate esistenti (Home, Conversazione, Utilizzo, Provider e chiavi all'admin listener locale F-04), stati vuoti/errore/loading, poi guscio Tauri e nuove schermate una alla volta con screenshot e criteri di accettazione.

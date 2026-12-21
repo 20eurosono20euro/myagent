@@ -1,14 +1,8 @@
 /**
- * Single place to swap the provisional brand.
- * Replace the asset in /public/brand and update these values; no component
- * imports a hard-coded logo path or product name.
+ * Punto unico per il nome provvisorio. Sostituirlo non richiede modifiche ai
+ * componenti: la sidebar usa solo il wordmark e lo stato dell'anteprima.
  */
 export const brand = {
-  name: "mYagent",
   wordmark: "mYagent",
-  tagline: "Open-source agent harness",
-  versionLabel: "0.1.0-preview",
-  logoUrl: "/brand/mark.svg",
-  faviconUrl: "/brand/favicon.svg",
-  previewLabel: "Anteprima UI",
+  previewStatus: "Non collegato",
 } as const;

@@ -1,40 +1,25 @@
 /**
- * Demo fixture for the Conversation preview.
+ * Fixture di anteprima per la schermata Conversazione.
  *
- * Synthetic data only: no model, provider, shell or myagentd call is made.
- * The UI explains that sending is not wired.
+ * Dati solo di esempio: nessun modello, provider, server o myagentd viene
+ * interpellato. La UI dichiara che l'invio non è ancora collegato.
  */
 
-export type ConversationTone = "active" | "waiting" | "queued" | "done";
-export type ToolCallKind = "plan" | "shell" | "file";
-export type ToolCallStatus = "done" | "running" | "queued";
-export type PlanStepState = "done" | "active" | "queued";
-export type LoopPhase = "planning" | "executing" | "verifying" | "paused" | "done";
-export type LoopVerification = "unverified" | "verified" | "failed";
-
-export interface PlanStep {
-  id: string;
-  label: string;
-  meta: string;
-  state: PlanStepState;
-}
+export type ToolCallKind = "file" | "shell";
+export type ToolCallStatus = "done" | "failed";
 
 export interface ToolCallPreview {
   id: string;
   kind: ToolCallKind;
   title: string;
   status: ToolCallStatus;
-  meta: string;
   command?: string;
   output?: string;
-  open?: boolean;
-  steps?: PlanStep[];
 }
 
 export interface ConversationMessage {
   id: string;
   role: "user" | "assistant";
-  time: string;
   text: string;
   toolCalls?: ToolCallPreview[];
 }
@@ -42,60 +27,8 @@ export interface ConversationMessage {
 export interface ConversationPreview {
   id: string;
   title: string;
-  statusLabel: string;
-  tone: ConversationTone;
-  agent: string;
   messages: ConversationMessage[];
-  plan: PlanStep[];
-  loop: {
-    round: number;
-    maxRounds: number;
-    phase: LoopPhase;
-    taskIndex: number | null;
-    innerIteration: number;
-    maxInnerIterations: number;
-    replans: number;
-    verificationStatus: LoopVerification;
-  };
-  budget: {
-    tokensUsed: number;
-    tokensLimit: number;
-    costUsd: number;
-    costLimitUsd: number;
-  };
-  context: {
-    usedPercent: number;
-    cachePercent: number;
-  };
-  permissions: string[];
 }
-
-export interface ConversationModel {
-  id: string;
-  name: string;
-}
-
-
-const sharedPlan: PlanStep[] = [
-  {
-    id: "client",
-    label: "Genera il client tipizzato",
-    meta: "completato · 18s",
-    state: "done",
-  },
-  {
-    id: "usage",
-    label: "Collega la sezione Utilizzo",
-    meta: "in corso · 12s",
-    state: "active",
-  },
-  {
-    id: "tests",
-    label: "Aggiungi i test di contratto",
-    meta: "in coda",
-    state: "queued",
-  },
-];
 
 export const conversations: [
   ConversationPreview,
@@ -104,240 +37,86 @@ export const conversations: [
   {
     id: "usage-client",
     title: "Collega Utilizzo al server",
-    statusLabel: "In esecuzione",
-    tone: "active",
-    agent: "Developer",
-    loop: {
-      round: 1,
-      maxRounds: 2,
-      phase: "executing",
-      taskIndex: 2,
-      innerIteration: 3,
-      maxInnerIterations: 8,
-      replans: 0,
-      verificationStatus: "unverified",
-    },
     messages: [
       {
-        id: "msg-user-1",
+        id: "usage-user-1",
         role: "user",
-        time: "14:32",
-        text: "Collega la schermata Utilizzo all’endpoint `/usage/summary` e aggiungi i test di contratto. Se le chiavi Anthropic sono al limite, passa a OpenAI.",
+        text: "Collega la schermata Utilizzo all’endpoint `/usage/summary`. Se non ci sono dati, mostra uno stato vuoto.",
       },
       {
-        id: "msg-assistant-1",
+        id: "usage-assistant-1",
         role: "assistant",
-        time: "14:32",
-        text: "Ho letto il contratto e il client generato. Procedo in tre passi: tipizzo il client, collego la sezione Utilizzo, poi eseguo i test di contratto.",
+        text: "Fatto: la schermata legge il riepilogo dal server e mostra lo stato vuoto quando la risposta è vuota. I test passano.",
         toolCalls: [
           {
-            id: "call-plan-1",
-            kind: "plan",
-            title: "Piano di lavoro",
-            status: "running",
-            meta: "3 compiti · passaggio 1 di 2",
-            open: true,
-            steps: sharedPlan,
-          },
-          {
-            id: "call-file-1",
+            id: "usage-files",
             kind: "file",
-            title: "Lettura contratto",
+            title: "Letti 2 file",
             status: "done",
-            meta: "docs/api/contract.md · 48 KB",
-            output:
-              "Trovato /usage/summary con finestre e raggruppamenti. Il modello espone un costo stimato; i prezzi non sono nel client.",
+            output: "src/pages/Usage.tsx\nsrc/api/usage.ts",
           },
           {
-            id: "call-shell-1",
+            id: "usage-tests",
             kind: "shell",
-            title: "Test di contratto",
-            status: "running",
-            meta: "pnpm test --filter usage",
+            title: "Eseguito test",
+            status: "done",
             command: "pnpm test --filter usage",
-            output: "… in esecuzione",
+            output: "12 test superati",
           },
         ],
       },
     ],
-    plan: sharedPlan,
-    budget: {
-      tokensUsed: 34_200,
-      tokensLimit: 120_000,
-      costUsd: 0.18,
-      costLimitUsd: 2,
-    },
-    context: { usedPercent: 34, cachePercent: 61 },
-    permissions: ["Lettura", "Modifica file", "Comandi · con conferma"],
   },
   {
     id: "license-audit",
     title: "Audit licenze dipendenze",
-    statusLabel: "Completata",
-    tone: "done",
-    agent: "Researcher",
-    loop: {
-      round: 1,
-      maxRounds: 1,
-      phase: "done",
-      taskIndex: null,
-      innerIteration: 4,
-      maxInnerIterations: 8,
-      replans: 0,
-      verificationStatus: "verified",
-    },
     messages: [
       {
-        id: "msg-user-2",
+        id: "license-user-1",
         role: "user",
-        time: "09:14",
-        text: "Verifica che tutte le dipendenze siano compatibili con Apache-2.0 e produci un report con le eccezioni.",
+        text: "Controlla le licenze delle dipendenze e segnala quelle che richiedono una verifica legale.",
       },
       {
-        id: "msg-assistant-2",
+        id: "license-assistant-1",
         role: "assistant",
-        time: "09:16",
-        text: "Ho controllato 42 pacchetti: nessuna incompatibilità bloccante. Due licenze richiedono una verifica legale prima della distribuzione.",
+        text: "Ho controllato 42 pacchetti: 40 sono compatibili con Apache-2.0. Una licenza MPL e una GPL usata da un tool di sviluppo vanno verificate prima della distribuzione.",
         toolCalls: [
           {
-            id: "call-plan-2",
-            kind: "plan",
-            title: "Piano di lavoro",
+            id: "license-list",
+            kind: "shell",
+            title: "Eseguito controllo licenze",
             status: "done",
-            meta: "2 compiti · verificato dal modello",
-            steps: [
-              {
-                id: "licenses",
-                label: "Inventario licenze",
-                meta: "completato · 42 pacchetti",
-                state: "done",
-              },
-              {
-                id: "report",
-                label: "Report eccezioni",
-                meta: "completato",
-                state: "done",
-              },
-            ],
-          },
-          {
-            id: "call-file-2",
-            kind: "file",
-            title: "Report licenze",
-            status: "done",
-            meta: "artifacts/license-report.md",
-            output:
-              "42 pacchetti analizzati · 40 compatibili · 2 da verificare: una dipendenza MPL e una GPL in un tool di sviluppo.",
+            command: "pnpm licenses list --prod",
+            output: "42 pacchetti · 2 da verificare",
           },
         ],
       },
     ],
-    plan: [
-      {
-        id: "licenses",
-        label: "Inventario licenze",
-        meta: "completato · 42 pacchetti",
-        state: "done",
-      },
-      {
-        id: "report",
-        label: "Report eccezioni",
-        meta: "completato",
-        state: "done",
-      },
-    ],
-    budget: {
-      tokensUsed: 8_200,
-      tokensLimit: 40_000,
-      costUsd: 0.04,
-      costLimitUsd: 1,
-    },
-    context: { usedPercent: 18, cachePercent: 24 },
-    permissions: ["Lettura"],
   },
   {
     id: "provider-pool",
     title: "Riorganizza le chiavi dei provider",
-    statusLabel: "In pausa",
-    tone: "waiting",
-    agent: "Developer",
-    loop: {
-      round: 1,
-      maxRounds: 2,
-      phase: "paused",
-      taskIndex: 2,
-      innerIteration: 2,
-      maxInnerIterations: 8,
-      replans: 0,
-      verificationStatus: "unverified",
-    },
     messages: [
       {
-        id: "msg-user-3",
+        id: "provider-user-1",
         role: "user",
-        time: "17:05",
         text: "Estrai la gestione delle chiavi in un modulo separato e mantieni la compatibilità con i test esistenti.",
       },
       {
-        id: "msg-assistant-3",
+        id: "provider-assistant-1",
         role: "assistant",
-        time: "17:06",
-        text: "Ho preparato il refactor. Per eseguire la suite completa serve un’approvazione esplicita.",
+        text: "Ho spostato la gestione in `src/config/keys.ts`. Due test vanno ancora aggiornati, perché leggono la vecchia posizione del file.",
         toolCalls: [
           {
-            id: "call-shell-3",
+            id: "provider-tests",
             kind: "shell",
-            title: "Suite completa",
-            status: "queued",
-            meta: "in attesa di approvazione",
-            command: "pytest -q",
-            output: "Approvazione richiesta · anteprima",
+            title: "Eseguito test",
+            status: "failed",
+            command: "pnpm test",
+            output: "36 superati · 2 falliti",
           },
         ],
       },
     ],
-    plan: [
-      {
-        id: "extract",
-        label: "Estrai il modulo delle chiavi",
-        meta: "completato",
-        state: "done",
-      },
-      {
-        id: "tests",
-        label: "Esegui la suite completa",
-        meta: "in attesa di approvazione",
-        state: "active",
-      },
-    ],
-    budget: {
-      tokensUsed: 12_600,
-      tokensLimit: 60_000,
-      costUsd: 0.07,
-      costLimitUsd: 1.5,
-    },
-    context: { usedPercent: 26, cachePercent: 39 },
-    permissions: ["Lettura", "Modifica file", "Comandi · con conferma"],
   },
 ];
-
-export function formatConversationTokens(value: number): string {
-  if (value >= 1_000_000) {
-    return `${(value / 1_000_000).toLocaleString("it-IT", {
-      maximumFractionDigits: 1,
-    })}M`;
-  }
-  if (value >= 1_000) {
-    return `${(value / 1_000).toLocaleString("it-IT", {
-      maximumFractionDigits: 1,
-    })}k`;
-  }
-  return value.toLocaleString("it-IT");
-}
-
-export function formatConversationCost(value: number): string {
-  return `$${value.toLocaleString("it-IT", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-}

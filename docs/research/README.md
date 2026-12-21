@@ -27,6 +27,9 @@ analisi legale vincolante è stata prodotta.
 | [`security-audit.md`](security-audit.md) | Audit sicurezza backend: 16 findings con prove (root progetto arbitraria, git config, redazione, cancel, checkpoint). | 497 |
 | [`ui-final-audit.md`](ui-final-audit.md) | Audit finale dopo il de-slop: numeri prima→dopo, problemi residui (copy, CSS, dettagli mobile), top 3 next step. | 86 |
 | [`ui-a11y-postfix.md`](ui-a11y-postfix.md) | Verifica accessibilità dopo le fix: finding risolti/parziali/regressioni e priorità residue. | 52 |
+| [`ui-round2-critique.md`](ui-round2-critique.md) | Critica indipendente round 2: perché la UI leggeva come AI-generated, limiti della direzione chat-first, wireframe e raccomandazioni. | 108 |
+| [`ui-round2-ux.md`](ui-round2-ux.md) | Review UX round 2: primo avvio, onestà degli esempi, flussi, copy, test dei 5 secondi, priorità. | 96 |
+| [`ui-round2-final.md`](ui-round2-final.md) | Verifica indipendente finale round 2: misure, flussi Playwright, residui di onestà/copy, confronto con le critiche. | 81 |
 
 ## 1. Sintesi per decisioni
 

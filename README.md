@@ -28,13 +28,16 @@ onboarding e layer Ktor per health/pairing (testato con mock, non su dispositivo
 Guscio Tauri, collegamento reale delle schermate e packaging non sono ancora
 implementati.
 Home, Conversazioni, Provider e chiavi e Impostazioni > Utilizzo sono
-un'anteprima React reale con **dati di esempio dichiarati**, ripulita dallo "AI
-slop" (testi più chiari, meno controlli, niente vicoli ciechi).
+un'anteprima React reale in stile "strumento, non vetrina": Home = nuova
+conversazione con composer inline, chat a colonna singola, Utilizzo e Provider
+come documenti, una sola tipografia (Inter), niente dashboard o azioni finte.
+I dati sono di esempio e dichiarati: nessun server è collegato.
 
-![Anteprima della dashboard mYagent](docs/screenshots/01-dashboard-preview.png)
+![Anteprima della Home mYagent](docs/screenshots/01-dashboard-preview.png)
 
-*Home desktop, tema scuro caldo con titoli serif e accento lilla spento, 1600×900. I dati sono di esempio: nessun
-agente o provider è realmente connesso in questa build. Altre schermate:
+*Home desktop: nuova conversazione con composer inline e sidebar con
+conversazioni di esempio, 1600×900. Nessun agente o provider è realmente
+connesso in questa build. Altre schermate:
 [Conversazioni](docs/screenshots/03-conversation-preview.png), [Provider e chiavi](docs/screenshots/04-providers-preview.png), [Impostazioni > Utilizzo](docs/screenshots/02-settings-usage-preview.png).*
 
 ## Perché mYagent
@@ -140,10 +143,9 @@ e dati dimostrativi dichiarati; 1600×1200.*
 
 ![Conversazione, anteprima](docs/screenshots/03-conversation-preview.png)
 
-*Cronologia, thread, tool call espandibili, loop annidati (round → task → tool),
-verifier, budget, contesto, permessi, selettore modello e composer con
-suggerimenti slash. Invio, stop e cambio modello sono locali all’anteprima;
-1600×1000.*
+*Chat a colonna singola: messaggi, tool call espandibili e composer. Niente
+pannelli di budget/loop/permessi inventati né controlli di pausa finti; l'invio
+resta locale all'anteprima; 1600×1000.*
 
 Le schermate sono in [`apps/desktop`](apps/desktop). Il logo è sostituibile da
 [`public/brand/`](apps/desktop/public/brand) e da
@@ -151,13 +153,15 @@ Le schermate sono in [`apps/desktop`](apps/desktop). Il logo è sostituibile da
 l'inventario delle schermate sono in
 [`docs/04-design-system.md`](docs/04-design-system.md).
 
-Le fixture demo sono isolate in
-[`apps/desktop/src/preview/dashboard.ts`](apps/desktop/src/preview/dashboard.ts)
-e [`apps/desktop/src/preview/usage.ts`](apps/desktop/src/preview/usage.ts) e
-[`apps/desktop/src/preview/conversations.ts`](apps/desktop/src/preview/conversations.ts).
-Nessun pulsante che richieda un backend finge di funzionare: le azioni non
-collegate sono disabilitate o mostrano un avviso esplicito. La modalità demo è
-dichiarata nella topbar, nel riquadro runtime e nel composer.
+Le fixture di esempio sono isolate in
+[`apps/desktop/src/preview/conversations.ts`](apps/desktop/src/preview/conversations.ts),
+[`apps/desktop/src/preview/usage.ts`](apps/desktop/src/preview/usage.ts) e
+[`apps/desktop/src/preview/providers.ts`](apps/desktop/src/preview/providers.ts).
+Nessun pulsante che richieda un backend finge di funzionare: l'invio mostra un
+avviso esplicito e Provider e chiavi è in sola lettura. L'anteprima è dichiarata
+nello stato `Non collegato` della sidebar, nelle "Conversazioni di esempio",
+nella nota del composer, in "Valori di esempio" (Utilizzo) e in "Dati di
+esempio" (Provider).
 
 ## Struttura del repository
 
@@ -186,7 +190,7 @@ repository; l'analisi e le raccomandazioni di riuso sono in
 | Ricerca, requisiti, architettura, sicurezza, API, roadmap, ADR | Documenti prodotti e revisionabili |
 | Logo provvisorio, design token, componenti React | Implementati |
 | Home, Conversazioni, Provider e chiavi, Impostazioni > Utilizzo compilate con screenshot reali | Implementate (anteprima con dati di esempio) |
-| Test frontend, typecheck, build | Eseguiti (22 test Vitest, guardia `audit:css`, audit Playwright 320–1600 senza overflow) |
+| Test frontend, typecheck, build | Eseguiti (17 test Vitest, guardia `audit:css`, audit Playwright 320–1600 senza overflow; CSS 36 KB) |
 | `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, pool multi-chiave, tool/policy/approvazioni, sandbox R2, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, verifier con evidenze reali, `http.fetch`, workflow CRUD/validazione, agenti/team CRUD/validazione, hardening sicurezza; 321 test |
 | App Android | Onboarding Kotlin/Compose + layer Ktor per health/pairing (`client_nonce`, `Idempotency-Key`, `pending_confirmation`), 84 test JVM, APK debug, permesso INTERNET; **flusso testato solo con mock/fake**, niente backend vivo né dispositivo |
 | Tauri, packaging, release installabile | **Non implementati** |

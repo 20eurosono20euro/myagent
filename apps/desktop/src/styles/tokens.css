@@ -1,48 +1,48 @@
 :root {
   color-scheme: dark;
 
-  /* Tipografia: Newsreader per i titoli, Inter per il testo, JetBrains Mono per il codice. */
-  --font-display: "Newsreader Variable", "Newsreader", Georgia, "Times New Roman", serif;
-  --font-body: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
+  /* Tipografia: un solo stack sans (Inter) per titoli e testo, JetBrains Mono per il codice. */
+  --font-display: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-body: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
 
-  /* Superfici calde, piatte, senza glow. */
-  --bg: #15120f;
-  --bg-deep: #100e0c;
-  --surface: #1b1713;
-  --surface-raised: #221d17;
-  --surface-soft: rgba(243, 235, 222, 0.035);
-  --panel-top: #1b1713;
-  --panel-bottom: #1b1713;
+  /* Superfici scure neutre, piatte: nessun gradiente, glow o ombra decorativa. */
+  --bg: #131211;
+  --bg-deep: #100f0e;
+  --surface: #1a1815;
+  --surface-raised: #201d19;
+  --surface-soft: rgba(241, 236, 228, 0.045);
+  --panel-top: #1a1815;
+  --panel-bottom: #1a1815;
 
   /* Inchiostro */
-  --text: #f2eadf;
-  --text-2: #cec2b0;
-  --muted: #a99d8c;
-  --faint: #9a8e7d;
+  --text: #f1ece4;
+  --text-2: #d2c9bb;
+  --muted: #a29a8d;
+  --faint: #938b7f;
 
-  /* Accento: lilla spento, usato con parsimonia. */
-  --violet-200: #e0d3e8;
-  --violet-300: #c9b7d5;
-  --violet-400: #b29bc3;
-  --violet-500: #957da8;
-  --violet-600: #786284;
-  --violet-700: #5d4c67;
+  /* Accento: lilla spento, solo per focus e stati selezionati. */
+  --violet-200: #ddd3e4;
+  --violet-300: #c3b3ce;
+  --violet-400: #a793b6;
+  --violet-500: #8b7899;
+  --violet-600: #6d5d79;
+  --violet-700: #52465b;
 
   /* Stato: colori naturali, non fluorescenti. */
-  --mint: #a4bd9b;
-  --mint-soft: rgba(164, 189, 155, 0.12);
-  --amber: #d4b07a;
-  --amber-soft: rgba(212, 176, 122, 0.12);
-  --blue: #9eb3bf;
-  --blue-soft: rgba(158, 179, 191, 0.12);
-  --rose: #c7a0a2;
+  --mint: #9db595;
+  --mint-soft: rgba(157, 181, 149, 0.12);
+  --amber: #cfae7c;
+  --amber-soft: rgba(207, 174, 124, 0.12);
+  --blue: #9aafba;
+  --blue-soft: rgba(154, 175, 186, 0.12);
+  --rose: #c39c9e;
 
   /* Bordi */
-  --border: rgba(243, 235, 222, 0.1);
-  --border-strong: rgba(243, 235, 222, 0.19);
-  --border-subtle: rgba(243, 235, 222, 0.06);
-  --control-border: #7c705e;
+  --border: rgba(241, 236, 228, 0.11);
+  --border-strong: rgba(241, 236, 228, 0.2);
+  --border-subtle: rgba(241, 236, 228, 0.07);
+  --control-border: #7d7364;
 
   /* Raggi e ombre: pochi, discreti. */
   --radius-sm: 6px;
@@ -50,7 +50,7 @@
   --radius-lg: 14px;
   --radius-xl: 16px;
   --shadow-panel: none;
-  --shadow-popover: 0 16px 44px rgba(0, 0, 0, 0.36);
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.35);
   --shadow-violet: none;
 
   /* Movimento */

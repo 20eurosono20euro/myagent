@@ -1,23 +1,14 @@
 import {
   demoProviders,
   keyStateLabels,
+  providerStateLabels,
   strategyLabels,
   type ProviderHealth,
   type ProviderKeyPreview,
   type ProviderKeyState,
 } from "../preview/providers";
 
-interface ProviderViewProps {
-  /** Kept for the App contract: the screen is read-only and emits no notices. */
-  onNotice?: (message: string) => void;
-}
-
 type DotTone = "mint" | "amber" | "rose";
-
-const providerStateLabels: Record<ProviderHealth, string> = {
-  healthy: "Operativo",
-  degraded: "Parzialmente operativo",
-};
 
 const providerStateTones: Record<ProviderHealth, DotTone> = {
   healthy: "mint",
@@ -37,38 +28,34 @@ function formatUsd(value: number): string {
   })} $`;
 }
 
-function keyBudget(key: ProviderKeyPreview): string {
-  if (key.budgetUsd <= 0) return "nessun tetto di spesa";
+function keySpend(key: ProviderKeyPreview): string {
+  if (key.budgetUsd <= 0) return "Nessun costo";
   return `${formatUsd(key.spentUsd)} / ${formatUsd(key.budgetUsd)}`;
 }
 
-export function ProviderView(_props: ProviderViewProps) {
+export function ProviderView() {
   return (
     <div className="providers-view">
-      <header className="page-head providers-head">
-        <div className="page-head__copy">
-          <h1>Provider e chiavi</h1>
-          <p>
-            Ogni provider raccoglie le proprie chiavi, con lo stato e la spesa di
-            ognuna. Una chiave resta dentro il provider a cui appartiene.
-          </p>
-        </div>
+      <header className="providers-head">
+        <h1>Provider e chiavi</h1>
+        <p className="providers-intro">
+          Ogni provider raccoglie le proprie chiavi, con stato, priorità e spesa.
+        </p>
       </header>
 
       <p className="providers-note" role="note">
-        Anteprima · dati di esempio; la gestione reale non è collegata.
+        Dati di esempio · la gestione reale non è ancora collegata.
       </p>
 
-      <div className="provider-grid">
+      <div className="provider-list">
         {demoProviders.map((provider) => {
           const stateTone = providerStateTones[provider.state];
           const titleId = `provider-${provider.id}-title`;
-          const keysId = `provider-${provider.id}-keys`;
 
           return (
-            <article key={provider.id} className="provider-card" aria-labelledby={titleId}>
-              <header className="provider-card__head">
-                <div className="provider-card__title-row">
+            <article key={provider.id} className="provider" aria-labelledby={titleId}>
+              <header className="provider-head">
+                <div className="provider-head__title">
                   <h2 id={titleId}>{provider.name}</h2>
                   <span className="provider-state">
                     <span
@@ -78,75 +65,71 @@ export function ProviderView(_props: ProviderViewProps) {
                     {providerStateLabels[provider.state]}
                   </span>
                 </div>
-                <p className="provider-card__specs">
-                  <code>{provider.adapter}</code>
-                  <span className="provider-specs__sep" aria-hidden="true">
-                    ·
-                  </span>
-                  <code>{provider.endpoint}</code>
-                  <span className="provider-specs__sep" aria-hidden="true">
-                    ·
-                  </span>
-                  <span>strategia {strategyLabels[provider.strategy]}</span>
-                </p>
+                <code className="provider-endpoint">{provider.endpoint}</code>
               </header>
 
-              {provider.stateNote ? (
-                <p className="provider-card__state-note">{provider.stateNote}</p>
-              ) : null}
-
-              <p className="provider-budget">
-                {provider.local ? (
-                  <span>Nessun costo API: l’inferenza resta su questa macchina.</span>
-                ) : (
+              <p className="provider-specs">
+                <code>{provider.adapter}</code>{" "}
+                <span className="provider-specs__sep" aria-hidden="true">
+                  ·
+                </span>{" "}
+                <span>strategia {strategyLabels[provider.strategy]}</span>
+                {provider.quotaGroup ? (
                   <>
-                    <span className="provider-budget__label">
-                      Budget · {provider.cycleLabel}
-                    </span>
-                    <span className="provider-budget__value">
-                      {formatUsd(provider.spentUsd)} / {formatUsd(provider.budgetUsd)}
+                    {" "}
+                    <span className="provider-specs__sep" aria-hidden="true">
+                      ·
+                    </span>{" "}
+                    <span>
+                      gruppo di quota <code>{provider.quotaGroup}</code>
                     </span>
                   </>
-                )}
+                ) : null}
               </p>
 
               <div className="provider-keys">
-                <h3 id={keysId}>Chiavi · {provider.keys.length}</h3>
-                <ul className="provider-key-list" aria-labelledby={keysId}>
+                <div className="provider-keys__head">
+                  <span>Etichetta</span>
+                  <span>Chiave</span>
+                  <span>Priorità · peso</span>
+                  <span>Stato</span>
+                  <span>Spesa</span>
+                </div>
+                <ul className="provider-key-list" aria-label={`Chiavi di ${provider.name}`}>
                   {provider.keys.map((key) => {
-                    const isHealthy = key.state === "healthy";
                     const keyTone = keyStateTones[key.state];
 
                     return (
                       <li key={key.id} className="provider-key">
-                        <span className="provider-key__label">{key.label}</span>
-                        <code className="provider-key__mask">{key.masked}</code>
+                        <span className="provider-key__name">{key.label}</span>{" "}
+                        <code className="provider-key__mask">{key.masked}</code>{" "}
                         <span className="provider-key__meta">
-                          priorità {key.priority} · peso {key.weight}
-                        </span>
-                        <span className="provider-key__budget">{keyBudget(key)}</span>
-                        <span className="provider-key__used">usata {key.lastUsed}</span>
-                        {isHealthy ? null : (
+                          Priorità {key.priority} · peso {key.weight}
+                        </span>{" "}
+                        <span className="provider-key__state">
                           <span
-                            className={`provider-key__state provider-key__state--${keyTone}`}
-                          >
-                            <span
-                              className={`provider-dot provider-dot--${keyTone}`}
-                              aria-hidden="true"
-                            />
-                            <span>
-                              {keyStateLabels[key.state]}
-                              {key.stateNote ? ` · ${key.stateNote}` : ""}
-                            </span>
+                            className={`provider-dot provider-dot--${keyTone}`}
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {keyStateLabels[key.state]}
+                            {key.stateNote ? (
+                              <span className="provider-key__cause">
+                                {" "}
+                                · {key.stateNote}
+                              </span>
+                            ) : null}
                           </span>
-                        )}
+                        </span>{" "}
+                        <span className="provider-key__spend">
+                          <span className="sr-only">Spesa: </span>
+                          {keySpend(key)}
+                        </span>
                       </li>
                     );
                   })}
                 </ul>
               </div>
-
-              <p className="provider-note">{provider.quotaNote}</p>
             </article>
           );
         })}
