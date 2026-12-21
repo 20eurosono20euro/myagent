@@ -15,8 +15,16 @@ from myagentd.providers.adapters import (
     AnthropicMessagesAdapter,
     FakeAdapter,
     OpenAIChatAdapter,
+    ProviderAdapter,
 )
-from myagentd.providers.types import ChatMessage, CompletionRequest, ToolSpec
+from myagentd.providers.types import (
+    ChatMessage,
+    CompletionRequest,
+    CompletionResult,
+    ToolCall,
+    ToolSpec,
+    Usage,
+)
 from sqlalchemy import select
 
 from test_auto_prompt import PLAN_1, VERIFY_OK
@@ -372,22 +380,52 @@ def test_openai_chat_streaming_text_and_tool_calls_end_to_end(tmp_path: Path) ->
         assert messages[1]["content"] == [{"type": "text", "text": "Letto: # Demo"}]
 
 
-# ===================================================================== fallback adapter
-def test_fallback_adapter_preserves_text_tool_calls_and_usage() -> None:
+# ===================================================================== adapter streaming / fallback
+def _anthropic_sse(*frames: dict[str, Any]) -> str:
+    return "".join(f"event: {frame['type']}\ndata: {json.dumps(frame)}\n\n" for frame in frames)
+
+
+def test_anthropic_streaming_text_tool_calls_and_usage() -> None:
+    sse = _anthropic_sse(
+        {
+            "type": "message_start",
+            "message": {
+                "model": "claude-x",
+                "usage": {"input_tokens": 9, "cache_read_input_tokens": 2},
+            },
+        },
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Leggo "}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "il file."}},
+        {"type": "content_block_stop", "index": 0},
+        {
+            "type": "content_block_start",
+            "index": 1,
+            "content_block": {"type": "tool_use", "id": "toolu_1", "name": "fs.read", "input": {}},
+        },
+        {
+            "type": "content_block_delta",
+            "index": 1,
+            "delta": {"type": "input_json_delta", "partial_json": '{"path":'},
+        },
+        {
+            "type": "content_block_delta",
+            "index": 1,
+            "delta": {"type": "input_json_delta", "partial_json": '"README.md"}'},
+        },
+        {"type": "content_block_stop", "index": 1},
+        {"type": "message_delta", "delta": {"stop_reason": "tool_use"}, "usage": {"output_tokens": 4}},
+        {"type": "message_stop"},
+    )
+
     def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
-        assert body.get("stream") in (None, False)  # Anthropic usa il fallback complete()
+        assert body["stream"] is True
+        assert request.headers["accept"] == "text/event-stream"
         return httpx.Response(
             200,
-            json={
-                "model": "claude-x",
-                "content": [
-                    {"type": "text", "text": "Leggo il file."},
-                    {"type": "tool_use", "id": "toolu_1", "name": "fs.read", "input": {"path": "README.md"}},
-                ],
-                "stop_reason": "tool_use",
-                "usage": {"input_tokens": 9, "output_tokens": 4},
-            },
+            headers={"content-type": "text/event-stream"},
+            content=sse.encode("utf-8"),
         )
 
     adapter = AnthropicMessagesAdapter()
@@ -405,12 +443,55 @@ def test_fallback_adapter_preserves_text_tool_calls_and_usage() -> None:
         tools=(ToolSpec(name="fs.read", description="Legge un file", parameters={"type": "object"}),),
     )
     events = list(adapter.stream(call, request))
-    assert [event.type for event in events] == ["text_delta", "done"]
-    assert events[0].data["delta"] == "Leggo il file."
+    assert [event.type for event in events] == [
+        "text_delta",
+        "text_delta",
+        "tool_call_start",
+        "tool_call_delta",
+        "tool_call_delta",
+        "tool_call_end",
+        "done",
+    ]
+    assert [event.data["delta"] for event in events if event.type == "text_delta"] == ["Leggo ", "il file."]
     done = events[-1].data
     assert done["tool_calls"] == [{"id": "toolu_1", "name": "fs.read", "arguments": {"path": "README.md"}}]
     assert done["usage"]["tokens_in"] == 9 and done["usage"]["tokens_out"] == 4
+    assert done["usage"]["tokens_cache"] == 2
     assert done["finish_reason"] == "tool_use"
+
+
+def test_base_adapter_stream_falls_back_to_complete() -> None:
+    class DummyAdapter(ProviderAdapter):
+        kind = "dummy"
+
+        def complete(self, call: AdapterCall, request: CompletionRequest) -> CompletionResult:
+            return CompletionResult(
+                text="Testo completo.",
+                model=request.model,
+                usage=Usage(tokens_in=3, tokens_out=2),
+                finish_reason="stop",
+                tool_calls=(ToolCall("t1", "fs.read", {"path": "README.md"}),),
+            )
+
+    adapter = DummyAdapter()
+    call = AdapterCall(
+        secret="sk-dummy-1234567890",
+        base_url="https://dummy.test",
+        auth_scheme="bearer",
+        options={},
+        timeout=2.0,
+    )
+    request = CompletionRequest(
+        model="dummy-x",
+        messages=(ChatMessage("user", "ciao"),),
+        tools=(ToolSpec(name="fs.read", description="Legge", parameters={"type": "object"}),),
+    )
+    events = list(adapter.stream(call, request))
+    assert [event.type for event in events] == ["text_delta", "done"]
+    assert events[0].data["delta"] == "Testo completo."
+    done = events[-1].data
+    assert done["tool_calls"] == [{"id": "t1", "name": "fs.read", "arguments": {"path": "README.md"}}]
+    assert done["usage"]["tokens_in"] == 3 and done["usage"]["tokens_out"] == 2
 
 
 def test_fake_stream_emits_tool_call_events_and_done_payload() -> None:

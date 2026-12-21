@@ -378,7 +378,7 @@ def test_anthropic_adapter_complete_and_models() -> None:
     )
     models = adapter.list_models(call)
     assert [model.model_id for model in models] == ["claude-x"]
-    assert models[0].capabilities.streaming is False
+    assert models[0].capabilities.streaming is True
     result = adapter.complete(call, _openai_chat_request())
     assert seen["path"] == "/v1/messages"
     assert seen["x_api_key"] == SECRET

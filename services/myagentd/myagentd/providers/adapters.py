@@ -858,7 +858,7 @@ class AnthropicMessagesAdapter(ProviderAdapter):
     kind = "anthropic_messages"
     default_base_url = "https://api.anthropic.com"
     default_auth_scheme = "x-api-key"
-    supports_streaming = False
+    supports_streaming = True
     ANTHROPIC_VERSION = "2023-06-01"
 
     def _headers(self, call: AdapterCall) -> dict[str, str]:
@@ -874,13 +874,13 @@ class AnthropicMessagesAdapter(ProviderAdapter):
             ModelInfo(
                 model_id=str(item["id"]),
                 display_name=str(item.get("display_name") or item["id"]),
-                capabilities=ModelCapabilities(chat=True, streaming=False),
+                capabilities=ModelCapabilities(chat=True, streaming=self.supports_streaming),
             )
             for item in data or []
             if isinstance(item, dict) and item.get("id")
         ]
 
-    def complete(self, call: AdapterCall, request: CompletionRequest) -> CompletionResult:
+    def _messages_request_body(self, request: CompletionRequest) -> dict[str, Any]:
         system_parts: list[str] = []
         messages: list[dict[str, Any]] = []
         for message in request.messages:
@@ -929,6 +929,10 @@ class AnthropicMessagesAdapter(ProviderAdapter):
                 {"name": tool.name, "description": tool.description, "input_schema": tool.parameters}
                 for tool in request.tools
             ]
+        return body
+
+    def complete(self, call: AdapterCall, request: CompletionRequest) -> CompletionResult:
+        body = self._messages_request_body(request)
         with self._client(call, self._headers(call)) as client:
             payload = self._json(
                 self._request(
@@ -969,6 +973,156 @@ class AnthropicMessagesAdapter(ProviderAdapter):
             finish_reason=str(payload.get("stop_reason") or "") or None,
             raw_id=str(payload.get("id")) if payload.get("id") else None,
             tool_calls=tuple(tool_calls),
+        )
+
+    def stream(self, call: AdapterCall, request: CompletionRequest) -> Iterator[StreamEvent]:
+        """Streaming Messages API (SSE): delta testo, tool_use accumulato, usage."""
+
+        body = self._messages_request_body(request)
+        body["stream"] = True
+        usage = Usage()
+        model = request.model
+        finish_reason: str | None = None
+        tool_acc: dict[int, dict[str, Any]] = {}
+        try:
+            with (
+                self._client(call, self._headers(call)) as client,
+                client.stream(
+                    "POST",
+                    f"{self._base(call)}/v1/messages",
+                    json=body,
+                    headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
+                ) as response,
+            ):
+                if not 200 <= response.status_code < 300:
+                    response.read()
+                    raise error_from_response(response)
+                for line in response.iter_lines():
+                    if not line or not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if not data:
+                        continue
+                    try:
+                        chunk = json.loads(data)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(chunk, dict):
+                        continue
+                    chunk_type = chunk.get("type")
+                    if chunk_type == "message_start":
+                        message = chunk.get("message") or {}
+                        if isinstance(message, dict):
+                            if message.get("model"):
+                                model = str(message["model"])
+                            u = message.get("usage") or {}
+                            if isinstance(u, dict):
+                                usage = Usage(
+                                    tokens_in=int(u.get("input_tokens") or 0),
+                                    tokens_out=int(u.get("output_tokens") or 0),
+                                    tokens_cache=int(u.get("cache_read_input_tokens") or 0),
+                                )
+                    elif chunk_type == "content_block_start":
+                        index = int(chunk.get("index") or 0)
+                        block = chunk.get("content_block") or {}
+                        if isinstance(block, dict):
+                            if block.get("type") == "tool_use":
+                                tool_id = str(block.get("id") or f"call_{index}")
+                                name = str(block.get("name") or "")
+                                initial = block.get("input")
+                                tool_acc[index] = {
+                                    "id": tool_id,
+                                    "name": name,
+                                    "input": dict(initial) if isinstance(initial, dict) else {},
+                                    "json": "",
+                                }
+                                yield StreamEvent(
+                                    "tool_call_start", {"index": index, "id": tool_id, "name": name}
+                                )
+                            elif block.get("type") == "text" and block.get("text"):
+                                yield StreamEvent("text_delta", {"delta": str(block["text"])})
+                    elif chunk_type == "content_block_delta":
+                        index = int(chunk.get("index") or 0)
+                        delta = chunk.get("delta") or {}
+                        if not isinstance(delta, dict):
+                            continue
+                        delta_type = delta.get("type")
+                        if delta_type == "text_delta" and delta.get("text"):
+                            yield StreamEvent("text_delta", {"delta": str(delta["text"])})
+                        elif delta_type == "input_json_delta" and index in tool_acc:
+                            piece = str(delta.get("partial_json") or "")
+                            if piece:
+                                tool_acc[index]["json"] += piece
+                                yield StreamEvent(
+                                    "tool_call_delta",
+                                    {
+                                        "index": index,
+                                        "id": tool_acc[index]["id"],
+                                        "delta": piece,
+                                    },
+                                )
+                        elif delta_type == "thinking_delta" and delta.get("thinking"):
+                            yield StreamEvent("reasoning_delta", {"delta": str(delta["thinking"])})
+                    elif chunk_type == "message_delta":
+                        delta = chunk.get("delta") or {}
+                        if isinstance(delta, dict) and delta.get("stop_reason"):
+                            finish_reason = str(delta["stop_reason"])
+                        u = chunk.get("usage") or {}
+                        if isinstance(u, dict) and u.get("output_tokens") is not None:
+                            usage = Usage(
+                                tokens_in=usage.tokens_in,
+                                tokens_out=int(u.get("output_tokens") or 0),
+                                tokens_cache=usage.tokens_cache,
+                            )
+                    elif chunk_type == "error":
+                        error = chunk.get("error") or {}
+                        message_text = (
+                            str(error.get("message") or "errore Anthropic")
+                            if isinstance(error, dict)
+                            else "errore Anthropic"
+                        )
+                        raise ProviderError(ErrorClass.UNKNOWN, message_text)
+        except ProviderError:
+            raise
+        except httpx.TimeoutException as exc:
+            raise ProviderError(ErrorClass.TIMEOUT, "timeout dello stream") from exc
+        except httpx.HTTPError as exc:
+            raise ProviderError(ErrorClass.NETWORK, f"errore di rete: {type(exc).__name__}") from exc
+        tool_calls: list[ToolCall] = []
+        for index in sorted(tool_acc):
+            entry = tool_acc[index]
+            raw_args = str(entry["json"])
+            if raw_args.strip():
+                try:
+                    parsed = json.loads(raw_args)
+                except json.JSONDecodeError as exc:
+                    raise ProviderError(ErrorClass.UNKNOWN, "argomenti tool non JSON") from exc
+                arguments = parsed if isinstance(parsed, dict) else {}
+            else:
+                arguments = dict(entry["input"])
+            tool_call = ToolCall(id=entry["id"], name=entry["name"], arguments=arguments)
+            tool_calls.append(tool_call)
+            yield StreamEvent(
+                "tool_call_end",
+                {
+                    "index": index,
+                    "id": tool_call.id,
+                    "name": tool_call.name,
+                    "arguments": arguments,
+                },
+            )
+        yield StreamEvent(
+            "done",
+            {
+                "model": model,
+                "finish_reason": finish_reason,
+                "usage": usage.to_dict(),
+                "cost_usd": None,
+                "tool_calls": [
+                    {"id": tool_call.id, "name": tool_call.name, "arguments": dict(tool_call.arguments)}
+                    for tool_call in tool_calls
+                ],
+            },
         )
 
 
