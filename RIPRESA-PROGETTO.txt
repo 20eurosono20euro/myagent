@@ -1,0 +1,344 @@
+mYagent — RIPRESA DEL PROGETTO
+================================
+Data: 21 dicembre 2026
+Cartella: /home/neokov/MyAgent
+Branch: main — albero pulito
+Ultimo commit di codice/docs: 3aa04f0 ("docs: update status for agents/teams CRUD, Android Ktor layer and CSS cleanup")
+Questo file: RIPRESA-PROGETTO.txt (committato subito dopo l'ultimo commit)
+Verifica finale eseguita il 21/12/2026: backend 321 pytest verdi, UI 22 test Vitest verdi, pnpm verify ok, OpenAPI valido con Redocly, 0 link markdown rotti.
+
+
+1. IN 60 SECONDI
+---------------
+mYagent è un agent harness local-first (ADR-0015): possiede ciclo agente, contesto, provider,
+tool, policy, sessioni, memoria, subagenti, workflow, budget e audit. Non è un chatbot né un
+wrapper. Desktop previsto: Tauri 2 + React 19; backend: Python 3.12+ / FastAPI / SQLAlchemy /
+SQLite WAL in services/myagentd; Android: Kotlin + Compose in apps/android.
+
+Fase attuale: Fase 4 in corso. Il backend ha un nucleo reale e testato; la UI desktop è
+un'anteprima React con 4 schermate e dati di esempio dichiarati, NON collegata al backend;
+Android ha onboarding + layer Ktor per health/pairing testato solo con mock; Tauri e packaging
+non esistono; il motore workflow e il runtime team sono progettati ma non implementati.
+
+Primo passo per riprendere:
+  cd /home/neokov/MyAgent
+  git status && git log --oneline -10
+  less RIPRESA-PROGETTO.txt
+  cd services/myagentd && ./scripts/check.sh      # 321 test attesi (se manca .venv, vedi §6)
+  cd ../.. && pnpm verify                         # typecheck + 22 test + audit:css + build
+Poi leggere §4 e scegliere il primo blocco: consigliato il motore workflow F1 (§4.1).
+
+
+2. COSA C'È E FUNZIONA (VERIFICATO)
+-----------------------------------
+Backend myagentd (services/myagentd, 321 pytest con ruff/format/mypy puliti):
+- Settings, SQLite/Alembic, vault AES-GCM con keyring/passphrase, logging redatto.
+- Auth/pairing due listener (operatore 127.0.0.1:8765, admin solo loopback 127.0.0.1:8766),
+  token opachi rotanti, refresh reuse revoca famiglia, step-up admin, scope read/write/approve.
+- Provider adapter (OpenAI Chat/Responses, Anthropic, Gemini, OpenAI-compatible, Ollama,
+  LM Studio, fake), pool multi-chiave con priorità/round-robin/weighted/least-used/sticky,
+  cooldown/quarantena/circuit breaker, quota group, ledger budget, lease.
+- Tool builtin: fs.list/read/write/patch, shell.exec, git.status/diff, ask, subagent,
+  http.fetch (R3 con allowlist, DNS/SSRF, redirect non seguiti, contenuto untrusted).
+- Policy R0–R6, approvazioni legate all'hash degli argomenti; sandbox R2 bubblewrap su Linux
+  (sistema ro, root progetto rw, niente rete; R2 autonoma solo con allowlist).
+- Runtime agentico durevole: run/step, worker, budget, failover, SSE eventi, audit a catena.
+- Auto Prompting v2 con loop annidati (round → task → tool), Plan Review con PATCH/approve,
+  checkpoint ombra + rewind (non annulla shell/rete/DB; conflitti 409; esclusioni segreti),
+  subagenti read-only sincroni (v1), ask + waiting_input con TTL, streaming token v1
+  (OpenAI Chat, Anthropic e fake veri; Gemini/Responses fallback), verifier
+  model_self_review con evidenze reali file/command.
+- Conversazioni/messaggi, SSE /events con ticket, usage summary/events, catalogo modelli.
+- Workflow YAML v1: CRUD + validazione statica DAG (nodi start/end/agent/tool/approval/
+  condition; team/parallel/loop/subworkflow rifiutati) — ADR-0020. Motore assente.
+- Agenti e team (M-01 parte 1): CRUD + validazione su listener admin, ETag/If-Match,
+  limits/budget, scansione segreti, 409 agent_in_use — ADR-0021. Runtime team assente.
+- Hardening sicurezza (F-01..F-16 selezionati): root di progetto dedicata (no /, /etc, $HOME,
+  home e antenati; MYAGENTD_PROJECTS_BASE fail-closed), denylist fs/git e AGENTS.md non
+  scrivibile dall'agente, git blindato, redazione di tool result/messaggi/verifiche/approvazioni
+  scritte dal motore, cancel/pausa durante chiamata LLM, checkpoint esclusi sensibili,
+  rewind bloccato con altri run attivi, body limit 1 MiB (413 payload_too_large), scope,
+  limite connessioni SSE e ticket rate-limit.
+- CI: job backend (Python 3.12 e 3.13), frontend (typecheck/test/audit:css/build), docs
+  (file chiave + OpenAPI + Redocly). Non coperti: Tauri, Android, screenshot, firme,
+  SBOM/license policy, secret scan.
+
+UI desktop (apps/desktop, 22 test Vitest, build CSS 60,61 kB, JS 275,52 kB):
+- 4 schermate in anteprima con dati di esempio dichiarati: Home (inbox: Da approvare +
+  In corso), Conversazioni (thread unico, Dettagli su richiesta, Pausa/Riprendi), Provider e
+  chiavi (read-only: 3 provider, 5 chiavi), Impostazioni > Utilizzo (riepilogo, un grafico
+  monocolore, una tabella).
+- De-slop completato: niente gradienti/ombre/uppercase nei contenuti, testi ≥12px (solo
+  versione 11px e metadati), palette 5 comandi reali, nessuna voce "Pianificato", niente
+  azioni Provider finte, niente menu slash, drawer con "Opzioni avanzate" chiuse, CSS morto
+  rimosso (191 regole, sorgente 5.632→4.268 righe, build 78,8→60,6 kB), 4 componenti orfani
+  eliminati. Guardia `pnpm audit:css` (script scripts/audit-css.mjs) in verify e CI.
+- A11y: sidebar come link veri, skip link senza cambio vista, focus su main, focus restore
+  palette/drawer/backdrop, Dettagli mobile come dialog con inert/trap, hint per pulsanti
+  disabilitati, stato vuoto ActiveRuns, contrasti/token aggiornati.
+- Screenshot reali in docs/screenshots/ (01 home 1600×900, 02 utilizzo 1600×1200,
+  03 conversazione 1600×1000, 04 provider 1600×1118). Da giudicare con occhi umani: l'AI
+  non può vedere le immagini.
+- Documenti: docs/04-design-system.md (fonte UI), apps/desktop/README.md, audit in
+  docs/research/ui-*.md.
+
+Android (apps/android, 84 test JVM verdi, lint 1 warning, APK debug 16 MB):
+- Progetto Gradle Kotlin/Compose: AGP 9.5.3, Gradle 9.9.4, Kotlin/Compose plugin 2.5.0,
+  compileSdk 37.2, minSdk 26, JDK 17.
+- Onboarding 3 passi + riepilogo; layer Ktor 3.6.3/OkHttp con health, pairing
+  complete/claim/cancel, refresh; client_nonce e Idempotency-Key; DTO con errori Problem;
+  network_security_config (cleartext solo 127.0.0.1/localhost/::1, HTTPS altrove);
+  permesso INTERNET. Token solo in memoria; nessun pairing finto; stato "In attesa di
+  conferma dall'admin"; test con MockEngine/fake, nessun backend vivo né dispositivo.
+
+Documentazione e ricerca:
+- README.md, docs/00-decision-brief.md, 01-requirements, 02-architecture, 03-security,
+  04-design-system, 05-roadmap, 06-initial-tasks, docs/api/contract.md + openapi.yaml,
+  ADR 0001–0021, docs/design/android.md, docs/research/ (20 report tra cui
+  workflow-engine-design.md, team-design.md, security-audit.md, api-conformance.md,
+  ui-* audit).
+
+
+3. COSA NON C'È (ATTENZIONE — NON È COLLEGATO / NON ESISTE)
+----------------------------------------------------------
+- La UI desktop NON chiama il backend: tutte le fixture sono locali e dichiarate. Non
+  aggiungere pulsanti che fingano risultati reali.
+- Nessun motore workflow: POST /workflows/{id}/runs e scheduler non esistono; i nodi
+  team/parallel/loop/subworkflow sono rifiutati dalla validazione.
+- Nessun runtime team: niente run kind=team, task board, mailbox, coordinatore, spawn,
+  eventi team.*; i profili/team sono solo definizioni.
+- Tauri: non esiste guscio desktop né packaging; webkit2gtk4.1-devel mancava sulla macchina.
+- Android: nessun test su dispositivo/emulatore, niente QR/fotocamera, polling conferma
+  admin, Keystore/DataStore, refresh automatico in UI, logout, /auth/me, SSE, chat,
+  approvazioni, notifiche, release firmata.
+- Verifier non indipendente: model_self_review è una chiamata separata senza tool ma
+  stessa famiglia/modello del verifier; nessun reviewer esterno.
+- Idempotency-Key non applicata su diverse POST (run, decisioni approvazione, workflow,
+  agenti, team; api-conformance.md); status/header divergenti dal contratto (200 vs 201/202,
+  ETag/Location mancanti, Run.plan_version 0 vs min 1, usage series mancante, blocchi
+  tool_call/tool_result non persistiti, /commands e /files mancanti).
+- Debt CSS residuo: app.css contiene ancora regole legacy sovrascritte da calm.css
+  (16 occorrenze gradient, 13 box-shadow) da consolidare; nessuna visual regression in CI.
+- Stati loading/errore/offline nel frontend quasi assenti; Usage ha endDate fissa al
+  20/12/2026; il select Modello è stato rimosso (era inerte); non c'è una schermata
+  "Attività" (storico) oltre Home.
+- Schedulazioni, MCP, skill/plugin, memoria/RAG, ricerca web, export/import, token API,
+  push notifications, guida Tailscale, computer use (DeskDive, Fase 11) non implementati.
+
+
+4. PROSSIMI LAVORI IN ORDINE DI PRIORITÀ
+----------------------------------------
+4.1 [P0] Motore workflow F1 (E-06 parte 2)
+  Progetto: docs/research/workflow-engine-design.md (115 righe).
+  Stato: definizioni CRUD/validate in myagentd/workflows/, nodi v1 ammessi start/end/agent/
+  tool/approval/condition (DAG, niente cicli), ADR-0020.
+  F1: run kind="workflow" top-level, stato in workflow_run_state e workflow_run_nodes
+  (CAS su attempt, un nodo→step/child/approval), RunWorker dispatch per kind, esecuzione
+  start→agent→end con child run agent (che non entra nella coda worker), ripresa dopo crash
+  riconciliando i nodi esistenti, API POST/GET /workflows/{id}/runs, eventi workflow.*.
+  Attenzione: oggi engine._allowed_tool_names e _parent_interrupt_reason trattano ogni
+  parent_run_id come subagente (solo tool R0, pausa parent → cancel): distinguere i child
+  workflow. Poi F2 tool/approval/condition/variabili, F3 retry/ripresa/budget, F4 scheduler.
+  File probabili: myagentd/workflows/, runtime/engine.py, runtime/service.py, db/models.py
+  + migrazione, api/routers/workflows.py, tests/test_workflows_run.py. Aggiornare
+  contract/OpenAPI/README/roadmap.
+
+4.2 [P0] Runtime team M-01 F1
+  Progetto: docs/research/team-design.md (120 righe); definizioni già fatte (ADR-0021).
+  F1: run kind="team" (riga runs + team_run_state), orchestratore deterministico (ThreadPool
+  limitato), task board/DAG, mailbox persistente tipizzata, coordinatore con tool team.*
+  (rischio R7 da decidere), budget aggregato, approvazioni visibili, pause/cancel/resume,
+  eventi team.*, audit. Attenzione: worker seriale, SQLite/WAL, figli con parent_run_id,
+  niente checkpoint per-tool nei figli in v1, file lease (F2). API: POST /runs kind=team,
+  GET /runs/{id}/team/tasks|messages, reassign/cancel, filtro team_run_id su /approvals.
+  Aggiornare contract/OpenAPI/README.
+
+4.3 [P0] Collegamento UI ↔ backend (e poi Tauri)
+  - Generare/definire un client TypeScript da docs/api/openapi.yaml e un ApiClient con stato
+    connesso/non connesso; gestire auth (bootstrap/pairing/refresh) e token in memoria.
+  - Collegare in ordine: stato/health, Utilizzo (serve serie temporale in /usage/summary o
+    endpoint dedicato), Conversazioni/streaming SSE, Provider (admin listener, step-up),
+    Home (run/approvazioni reali, compreso waiting_input/plan_review).
+  - Prima chiudere i gap di docs/research/api-conformance.md (idempotenza, status/header,
+    schema Run, usage series, blocchi tool nei messaggi, /commands, /files, /models/refresh
+    tag admin).
+  - Solo dopo: guscio Tauri 2 (Rust/Cargo presenti, manca webkit2gtk4.1-devel), tray,
+    notifiche, pairing/bootstrap locale, poi RPM/systemd. Rimuovere le fixture solo quando
+    il flusso è verificato end-to-end.
+
+4.4 [P1] Reviewer indipendente
+  Sostituire model_self_review con un reviewer configurabile (provider/modello diverso o
+  almeno chiamata senza contesto del generator) e criterio di verifica indipendente;
+  mantenere le regole su evidenze reali (file da checkpoint diff, command da shell.exec
+  del round corrente) e i casi unverified.
+
+4.5 [P1] Sicurezza — residui dichiarati (docs/research/security-audit.md, docs/03-security.md)
+  - Segreti spezzati su più delta SSE possono comparire nei delta già emessi; valutare
+    buffering/sanitizzazione dei delta.
+  - Redazione centralizzata: runtime/service.py (note manuali di piano, approval decision_note,
+    Service._audit) non passa dal Redactor; AuditRepository.append non redige da solo.
+  - Rewind: finestra TOCTOU su symlink tra rivalidazione e scrittura (serve openat2/dirfd);
+    nessun lock persistente di progetto.
+  - SSE ticket limitato per workspace (non per device) e limiter/rate limit in memoria per
+    processo; token sconosciuti ricadono nel bucket del peer; body limit ok ma titolo
+    payload_too_large non in ERROR_TITLES (verificare).
+  - AGENTS.md/CLAUDE.md non scrivibili dall'agente, ma il contenuto resta prompt fidato:
+    valutare provenienza/approvazione delle istruzioni.
+  - Aggiungere test: idempotenza, scope su tutte le route, audit centralizzato, fuzzing input.
+
+4.6 [P1] UI e UX — rifiniture rimaste
+  - Consolidare app.css/calm.css (rimuovere override legacy e residui viola); la guardia
+    audit-css copre solo classi/regole non usate.
+  - Target sotto 24/44px (switch, input palette, summary), pulsanti disabilitati nativi con
+    hint sr-only (va bene, ma non tabbabili), Dettagli mobile: solo conv-thread è inert,
+    toolbar/sidebar restano raggiungibili da screen reader; stati loading/errore/offline;
+    schermata Attività/storico; Modello nel composer quando ci sarà il backend.
+  - Test: nessun axe-core/Pa11y/screen reader reale, zoom 200%, forced-colors, visual
+    regression; screenshots da far rivedere a una persona.
+  - IA consigliata: Home = inbox unico (attese/in corso/da riprendere), sidebar 4 voci,
+    Modelli e chiavi dentro Impostazioni (oggi Provider e chiavi è top-level), palette solo
+    azioni reali.
+
+4.7 [P1] Android — prossimi passi
+  - Verifica end-to-end con myagentd + conferma admin; polling conferma, gestione scadenza;
+    Keystore/DataStore per token (oggi solo in memoria), refresh automatico/logout;
+    QR/fotocamera; /auth/me; chat, SSE, attività, approvazioni, notifiche (N-02..N-07);
+    test su emulatore/dispositivo, talkback, font scale; firma release e CI.
+
+4.8 [P2] Release e piattaforma
+  - Tauri build (webkit2gtk4.1-devel), RPM Fedora/systemd, AppImage; packaging
+    Windows/macOS/Ubuntu/Debian; CI Tauri/Android/screenshot; firme/notarizzazione; SBOM
+    (CycloneDX/SPDX), license policy, secret scan, pen test; docs utente/installazione;
+    backup/ripristino; release 0.1.
+  - Fasi successive: MCP dual-era, skill/plugin/hook, memoria/RAG, ricerca web,
+    schedulazioni, export/import, token API, Tailscale Serve + pairing QR, push, A2A/ACP.
+  - Fase 11 (post-1.0): computer use via DeskDive v0.2.0 (bridge MCP opzionale, solo
+    sessione locale, R4/R5, gate distruttivo locale) — docs/research/deskdive-v0.2.0.md.
+
+4.9 [P2] Altri debiti noti
+  - Idempotency-Key opzionale dichiarata in OpenAPI ma non implementata su POST workflow/
+    agenti/team/provider; POST /runs non la pretende; decisione approvazione la ignora.
+  - OpenAPI: alcuni schemi hanno additionalProperties implicito mentre Pydantic usa
+    extra=forbid (workflow/agent/team/budget/limits); allineare; TeamLimits già aggiornato.
+  - Audit eventi: team-design parla di agent_profile.* ma codice usa agent.* (documentato).
+  - Schedulazioni workflow e `POST /runs/{id}/retry` per workflow da definire.
+
+
+5. COMANDI E AMBIENTE
+---------------------
+Ambiente verificato (21/12/2026):
+- Node 22.23.2, pnpm 11.28.5, Python 3.14.10 (backend richiede >=3.12; CI testa 3.12 e 3.13).
+- Chromium: /usr/bin/chromium-browser. Playwright-core in apps/desktop/node_modules.
+- Rust/Cargo presenti; webkit2gtk4.1-devel mancante → Tauri non compilabile finora.
+- Android: JDK 17 e Android SDK erano in /tmp (JDK: /tmp/tools/jdk-17.0.21.1+2, SDK:
+  /tmp/android-sdk con Platform 37.0/37.2 e Build-Tools 36.0.0). /tmp può sparire al riavvio:
+  se manca, reinstallare JDK 17 e Android SDK (cmdline-tools, platform 37.2, build-tools 36)
+  oppure usare Android Studio. Wrapper Gradle 9.9.4 è nel repo.
+- Preview UI: il server 127.0.0.1:4173 è stato fermato prima della chiusura. Riavviarlo con:
+    pnpm --filter @myagent/desktop preview --host 127.0.0.1 --port 4173
+- Il backend myagentd gira solo su richiesta: cd services/myagentd && .venv/bin/myagentd serve
+  (vault: MYAGENTD_VAULT_PASSPHRASE='...' .venv/bin/myagentd serve --vault-mode passphrase;
+  bootstrap token: .venv/bin/myagentd bootstrap-token).
+
+Comandi utili:
+  # Backend (se .venv manca: python3 -m venv .venv && .venv/bin/python -m pip install -e ".[dev]")
+  cd services/myagentd && ./scripts/check.sh            # ruff + format + mypy + 321 pytest
+  # UI
+  pnpm install --frozen-lockfile
+  pnpm verify                                           # typecheck + 22 test + audit:css + build
+  CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot            # home 1600×900
+  CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot:usage      # 1600×1200
+  CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot:conversation # 1600×1000
+  CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot:providers  # 1600×1118
+  # Android (se toolchain in /tmp presente)
+  cd apps/android && JAVA_HOME=/tmp/tools/jdk-17.0.21.1+2 ANDROID_HOME=/tmp/android-sdk \
+    ./gradlew testDebugUnitTest assembleDebug lintDebug
+  # OpenAPI
+  npx --yes @redocly/cli@2.97.0 lint docs/api/openapi.yaml --skip-rule no-unused-components
+
+Note: la CI GitHub Actions esegue backend (3.12/3.13), frontend (typecheck/test/audit:css/
+build) e docs. Non esegue Tauri/Android/screenshot/firme/SBOM/secret scan.
+
+
+6. FILE E DOCUMENTI DA LEGGERE PER PRIMA COSA
+---------------------------------------------
+- README.md — visione, stato, comandi.
+- docs/00-decision-brief.md — decisioni e stato per deliverable.
+- docs/05-roadmap.md — fasi e criteri di uscita.
+- docs/06-initial-tasks.md — task ID (A-*, B-*, E-*, M-*, F-*, T-*, Q-*).
+- docs/research/README.md — indice dei report.
+- docs/research/workflow-engine-design.md — progetto motore workflow (prossimo blocco).
+- docs/research/team-design.md — progetto runtime team.
+- docs/research/security-audit.md — 16 finding e limiti (F-01..F-16).
+- docs/research/api-conformance.md — 78 operazioni implementate, 80 mancanti, drift.
+- docs/research/ui-*.md — audit UI (visual, copy, a11y, interazioni, deadcode, IA, finale,
+  a11y-postfix).
+- docs/04-design-system.md — design system e schermate reali.
+- docs/03-security.md — modello di sicurezza + stato implementato.
+- docs/api/contract.md + docs/api/openapi.yaml — contratto.
+- docs/adr/ — 0001–0021 (0015 harness-first, 0016 Auto Prompting, 0017 Plan Review,
+  0018 checkpoint, 0019 subagenti, 0020 workflow v1, 0021 agenti/team).
+- services/myagentd/README.md, apps/desktop/README.md, apps/android/README.md.
+
+Codice chiave backend: myagentd/runtime/engine.py (loop agenti, tool, Auto Prompting,
+subagenti, ask, verifier), myagentd/runtime/service.py (API run/progetti/approvazioni),
+myagentd/runtime/autoprompt.py, myagentd/runtime/subagents.py, myagentd/workflows/,
+myagentd/team/, myagentd/tools/registry.py, myagentd/tools/http_fetch.py,
+myagentd/policy/engine.py, myagentd/sandbox/bwrap.py, myagentd/checkpoints/, myagentd/pool/,
+myagentd/auth/, myagentd/api/routers/.
+UI: apps/desktop/src/App.tsx, components/, preview/, styles/, scripts/audit-css.mjs,
+scripts/screenshot.mjs, src/test/App.test.tsx.
+Android: apps/android/app/src/main/kotlin/com/myagent/android/{onboarding,ui,api,data}/.
+
+
+7. ULTIMI COMMIT (dal più recente)
+----------------------------------
+3aa04f0 docs: update status for agents/teams CRUD, Android Ktor layer and CSS cleanup
+34606ae chore(ui): remove dead CSS, add CSS guard and final a11y fixes
+491b65e feat(android): add Ktor API layer and pairing flow; document agents/teams CRUD
+4298171 feat(backend): add agent profiles and teams CRUD with validation
+9b6230c docs(research): design workflow execution engine v1
+1d172d3 feat(ui): final de-slop pass, mobile nav and a11y fixes; sync docs
+61e6870 fix(backend): harden project roots, tools, redaction, cancel races and API limits
+8f8d391 feat(ui): de-slop home, conversation, usage and providers; drop dead components
+50a735d docs: align Android palette; add accessibility and security audits
+177aef6 feat(android): add built and tested onboarding skeleton (no network)
+64dbcf4 feat(ui): add Provider and Keys preview; add de-slop audit reports
+4abca86 ci: run backend checks on Python 3.12 and 3.13; document workflow YAML v1
+9fa2d68 feat(backend): add validated workflow definitions and CRUD
+
+(NB: l'hash del commit che aggiunge questo file sarà immediatamente successivo a 3aa04f0;
+git log -1 lo mostra.)
+
+
+8. CHECKLIST DI RIPRESA (prossima sessione)
+-------------------------------------------
+[ ] git status pulito; git log -3
+[ ] Leggere RIPRESA-PROGETTO.txt, docs/00, docs/05, docs/research/README.md
+[ ] Eseguire ./scripts/check.sh (321 test) e pnpm verify
+[ ] Scegliere il blocco: 4.1 motore workflow F1 (consigliato) oppure 4.2 runtime team F1
+[ ] Aprire il design doc corrispondente e implementare a fette con test e `check.sh` verdi
+[ ] Aggiornare contract/OpenAPI/README/roadmap/decision-brief per ogni fetta
+[ ] Commit conventional (es. feat(backend): workflow engine F1 start→agent→end)
+[ ] Non dichiarare fatto ciò che non è verificato; niente funzioni finte nella UI
+
+
+9. REGOLE DEL PROGETTO (importanti)
+-----------------------------------
+- mYagent è un harness: il ciclo agente/contesto/tool/policy/budget/audit è nostro;
+  provider, MCP, plugin, modelli, computer use sono capacità sostituibili.
+- Local-first, due listener: admin solo loopback (mai esposto in tailnet); niente chiavi
+  provider nei client; il desktop/Android parleranno solo con l'API operatore.
+- Onestà: se una funzione non è collegata, la UI lo dice; il verifier dichiara `unverified`
+  senza evidenze reali; Auto Prompting/Plan Review/checkpoint/subagenti hanno limiti
+  dichiarati (task sequenziali, verifier non indipendente, rewind non annulla shell/rete/DB,
+  subagenti sincroni R0).
+- Non toccare `apicluster` (repo separata ignorata): non leggere `.env`, `apikeys.txt`,
+  `apicluster/data`, `.venv`; non copiare codice, solo idee (licenza MIT di riferimento).
+- Non committare segreti, `.venv`, `node_modules`, `dist`, build Android, `.gradle`.
+- Commit: path espliciti, `git diff --check`, messaggi conventional; aggiornare i doc di
+  stato (README, docs/00, docs/05) quando cambia lo stato reale.
+- Test: backend `./scripts/check.sh`; UI `pnpm verify`; Android gradle test/lint; OpenAPI
+  Redocly; screenshot solo con Chromium reale e preview attiva.
+
+Buon lavoro. — fine del file.
