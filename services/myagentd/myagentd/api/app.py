@@ -24,6 +24,7 @@ from myagentd.api.routers import chat as chat_routes
 from myagentd.api.routers import providers as provider_routes
 from myagentd.api.routers import runs as run_routes
 from myagentd.api.routers import system as system_routes
+from myagentd.api.routers import workflows as workflow_routes
 from myagentd.core.container import AppContainer
 
 Role = Literal["operator", "admin"]
@@ -74,6 +75,7 @@ def create_app(container: AppContainer, *, role: Role) -> FastAPI:
     if role == "admin":
         app.include_router(auth_routes.admin_router)
         app.include_router(provider_routes.admin_router)
+        app.include_router(workflow_routes.admin_router)
     return app
 
 

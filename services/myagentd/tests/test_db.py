@@ -63,6 +63,7 @@ EXPECTED_TABLES = {
     "run_steps",
     "runs",
     "usage_events",
+    "workflows",
     "workspaces",
 }
 

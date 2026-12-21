@@ -65,10 +65,16 @@
 > `POST /runs/{id}/rewind` (esplicito, `confirm`, conflitto con modifiche
 > esterne e `force`). Distinto dal checkpoint di run. Non è un backup e non
 > annulla shell/rete/processi/DB/Git esterni. Nuovo tool `fs.patch` (R1).
+> **Workflow definizioni (E-06 parte 1) fatte**: CRUD versionato delle
+> definizioni YAML (`/workflows`, `/workflows/{id}`, `/workflows/{id}/validate`
+> solo sul listener admin) con validazione schema/semantica, ETag forte
+> `"<version>"`, If-Match su PATCH/DELETE, audit `workflow.*` senza contenuto
+> YAML. **Il motore dei workflow non è ancora implementato**: nessuna
+> esecuzione, run, schedulazione o evento `workflow.node.*`.
 > **Mancano**: streaming token-per-token
 > del modello (oggi `message.delta` porta il testo finale completo), verifica
 > automatica (`verification` resta `unverified`), memoria/RAG completa, team,
-> workflow, sandbox (R2 sempre ask), tool di rete, API token/push/logs,
+> motore dei workflow (esecuzione), tool di rete, API token/push/logs,
 /// PDF: placeholder
 
 Modulo Python del backend descritto in [`docs/02-architecture.md`](../../docs/02-architecture.md) §4 e
@@ -912,6 +918,53 @@ non sono ancora in sandbox; niente verifica automatica; `verification` resta
 del run ed export non ancora; `team`/`workflow`/chat da messaggio non ancora;
 un run ripreso dopo crash/`interrupted` funziona via `/resume`; il worker
 marca i run `running` trovati all'avvio come `interrupted`.
+
+## Workflow: definizioni e validazione (E-06 parte 1; motore non ancora)
+
+- **Stato**: solo definizioni YAML versionate + validazione. Nessuna esecuzione:
+  `POST /workflows/{id}/runs`, schedulazioni, eventi `workflow.node.*` e motore
+  non sono implementati in questa fetta.
+- **API (solo listener admin; 404 sull'operatore)**: `GET /workflows`
+  (paginato, `limit`/`after` con cursore opaco), `POST /workflows` (201 + ETag
+  forte `"<version>"` + Location; 400 `validation_error` con `errors[]` se YAML
+  non valido; 409 `conflict` su nome duplicato), `GET /workflows/{id}` (ETag),
+  `PATCH /workflows/{id}` (If-Match obbligatorio: 412 se manca o non
+  corrisponde; rivalida YAML prima di salvare; incrementa `version`),
+  `DELETE /workflows/{id}` (If-Match obbligatorio; 204), `POST
+  /workflows/{id}/validate` (body opzionale `{yaml}`: valida la bozza se
+  presente, altrimenti la definizione salvata; 200 sempre con
+  `{valid, errors, warnings, checked_at}`, anche per bozze non valide). 404
+  per id inesistente. La vista include `id, name, description, version, yaml,
+  validation, created_at, updated_at, etag`.
+- **Validazione** (`workflows/validation.py`): radice mappa YAML con chiavi
+  `name`/`description`/`nodes`/`version`; nodi `start`, `end`, `agent`, `tool`,
+  `approval`, `condition`; `team`/`parallel`/`loop`/`subworkflow` rifiutati
+  con `unsupported_node_type`; tipo sconosciuto `unknown_node_type`; esattamente
+  un `start` e almeno un `end`; DAG aciclico (Kahn); `id` univoci 1–64
+  caratteri `[A-Za-z0-9_-]`; `next` obbligatorio sui nodi diversi da `end`,
+  `on_true`/`on_false` obbligatori su `condition`; target esistenti, niente
+  self-loop né archi duplicati; `end` senza `next`/branch; limiti 64 KiB YAML,
+  100 nodi, 300 archi; warning `unreachable_node`/`unreachable_end` per nodi
+  non raggiungibili dal `start`; `checked_at` ISO 8601 UTC nel report (anche
+  salvato in `validation`).
+- **Errori YAML su POST/PATCH**: 400 `validation_error` con `errors[]`
+  (`field` = path JSON, `message`, `type` = codice) fino a 50 voci; il
+  `validate` risponde 200 con `valid=false` e gli issue completi (`path`,
+  `code`, `message`, `severity`, `line`/`column` per errori di parsing).
+- **Audit**: `workflow.created/updated/deleted` con `{name, version}` /
+  `{fields, version}`; mai contenuto YAML, solo nomi/versione/conteggi. La
+  validazione di bozze non scrive audit né modifica la definizione.
+- **Persistenza**: tabella `workflows` (migrazione `b7c1a2d3e4f5`, unique
+  `workspace_id + name`, indice workspace); `version` parte da 1 e cresce a
+  ogni PATCH; `validation` JSON con l'ultimo report.
+- **Limiti/secche**: niente esecuzione/run/schedulazioni/import-export file
+  (export = campo `yaml` della vista), niente storico versioni (solo versione
+  corrente), niente 409 su DELETE per run/schedulazioni (non esistono ancora),
+  niente idempotenza su POST (non gestita).
+- **Test**: `tests/test_workflows.py` (17): unità su validazione (tipi, start/
+  end, cicli, id, next/branch, YAML/limiti, warning) e API (CRUD, ETag/
+  If-Match, 409, 400, validate bozza vs salvata, listener operatore 404/403,
+  paginazione a cursore, audit senza contenuto YAML).
 
 ## Scelte e scostamenti dal contratto
 

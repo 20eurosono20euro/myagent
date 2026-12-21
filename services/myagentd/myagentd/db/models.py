@@ -157,6 +157,22 @@ class QuotaGroup(Base, TimestampMixin):
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
 
+class Workflow(Base, TimestampMixin):
+    __tablename__ = "workflows"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "name", name="uq_workflows_workspace_name"),
+        Index("ix_workflows_workspace", "workspace_id"),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True, default=lambda: new_id("wf"))
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    yaml: Mapped[str] = mapped_column(Text, nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    validation: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+
+
 class Provider(Base, TimestampMixin):
     __tablename__ = "providers"
     __table_args__ = (

@@ -97,6 +97,28 @@ class QuotaGroupUpdate(BaseModel):
     notes: str | None = Field(default=None, max_length=500)
 
 
+class WorkflowCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
+    yaml: str = Field(min_length=1, max_length=65536)
+
+
+class WorkflowUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
+    yaml: str | None = Field(default=None, min_length=1, max_length=65536)
+
+
+class WorkflowValidateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    yaml: str | None = Field(default=None, max_length=65536)
+
+
 class QuotaGroupResetRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -378,4 +400,7 @@ __all__ = [
     "RunPlanInput",
     "RunPlanUpdate",
     "StepUpRequest",
+    "WorkflowCreate",
+    "WorkflowUpdate",
+    "WorkflowValidateRequest",
 ]
