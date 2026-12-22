@@ -6,7 +6,8 @@ Route comuni: `GET /health` (senza auth), `/status` e `/openapi.json`
 `/approvals*`); `GET /models`; conversazioni (`/conversations*`, `/usage*`,
 `/events`, `/events/ticket`). Route admin (`/auth/bootstrap`,
 `/auth/pairing/start`, `/auth/pairings`, `/auth/pairings/{id}/confirm`,
-`/devices*`, `/providers*`, `/models/refresh`) sono incluse solo nell'app admin:
+`/devices*`, `/providers*`, `/models/refresh`, `/backup*`, `/restores*`) sono
+incluse solo nell'app admin:
 sul listener operatore rispondono 404 (ADR-0012).
 """
 
@@ -22,6 +23,7 @@ from myagentd.api.middleware import RequestContextMiddleware
 from myagentd.api.problem import install_exception_handlers
 from myagentd.api.routers import agents as agent_routes
 from myagentd.api.routers import auth as auth_routes
+from myagentd.api.routers import backup as backup_routes
 from myagentd.api.routers import chat as chat_routes
 from myagentd.api.routers import providers as provider_routes
 from myagentd.api.routers import runs as run_routes
@@ -81,6 +83,8 @@ def create_app(container: AppContainer, *, role: Role) -> FastAPI:
         app.include_router(provider_routes.admin_router)
         app.include_router(workflow_routes.admin_router)
         app.include_router(agent_routes.admin_router)
+        # Backup/ripristino: solo listener admin (404 sull'operatore, B-11).
+        app.include_router(backup_routes.admin_router)
     return app
 
 
