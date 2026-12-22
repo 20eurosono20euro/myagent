@@ -12,6 +12,7 @@
     "api:generate": "node scripts/api-check.mjs --write",
     "api:check": "node scripts/api-check.mjs",
     "audit:css": "node scripts/audit-css.mjs",
+    "e2e:live": "node scripts/e2e-live.mjs",
     "screenshot": "node scripts/screenshot.mjs",
     "screenshot:usage": "node scripts/screenshot.mjs --screen usage",
     "screenshot:conversation": "node scripts/screenshot.mjs --screen conversation",

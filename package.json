@@ -10,6 +10,7 @@
     "preview": "pnpm --filter @myagent/desktop preview",
     "typecheck": "pnpm --filter @myagent/desktop typecheck",
     "audit:css": "pnpm --filter @myagent/desktop audit:css",
+    "e2e:live": "pnpm --filter @myagent/desktop e2e:live",
     "test": "pnpm --filter @myagent/desktop test",
     "api:generate": "pnpm --filter @myagent/desktop api:generate",
     "api:check": "pnpm --filter @myagent/desktop api:check",

@@ -1,7 +1,14 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, MouseEvent } from "react";
 import { ChevronRight } from "lucide-react";
 import { routes } from "../config/navigation";
+import {
+  createConversation,
+  formatLiveError,
+  sendMessage,
+  toLiveError,
+} from "../live/conversations";
+import { useLive } from "../live/LiveProvider";
 import { conversations } from "../preview/conversations";
 import { useDataSource } from "../state/DataSourceProvider";
 import {
@@ -95,6 +102,16 @@ function readHomeDraft(): HomeDraft {
   };
 }
 
+/** Titolo breve e onesto derivato dal primo rigo del messaggio (max 80). */
+function titleFromGoal(goal: string): string | undefined {
+  const line = goal
+    .split(/\r?\n/)
+    .map((part) => part.trim())
+    .find((part) => part.length > 0);
+  if (line === undefined) return undefined;
+  return line.slice(0, 80);
+}
+
 export interface StartViewProps {
   onNavigate: (hash: string) => void;
   status?: ViewStatus;
@@ -107,10 +124,18 @@ export interface StartViewProps {
  * opzioni sopravvivono al cambio vista in sessionStorage.
  */
 export function StartView({ onNavigate, status = "ready", onRetry }: StartViewProps) {
-  const { exampleMode, setExampleMode } = useDataSource();
+  const { exampleMode, setExampleMode, source } = useDataSource();
+  const live = useLive();
+  const api = live.api;
+  const liveMode = source === "live" && api !== null;
   const [draft, setDraft] = useState<HomeDraft>(() => readHomeDraft());
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  // Conversazione creata ma ancora senza turno (invio fallito): il retry la
+  // riusa invece di lasciare conversazioni vuote duplicate.
+  const pendingConversationRef = useRef<string | null>(null);
+  const submittingRef = useRef(false);
 
   const hasGoal = draft.goal.trim().length > 0;
   const selectedPermission =
@@ -124,10 +149,40 @@ export function StartView({ onNavigate, status = "ready", onRetry }: StartViewPr
     });
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!hasGoal) return;
-    setFeedback("Non inviato: l'invio non è ancora collegato.");
+    if (!hasGoal || submittingRef.current) return;
+    if (!liveMode || api === null) {
+      setFeedback("Non inviato: l'invio non è ancora collegato.");
+      return;
+    }
+    const goal = draft.goal.trim();
+    submittingRef.current = true;
+    setFeedback(null);
+    setSubmitting(true);
+    try {
+      let conversationId = pendingConversationRef.current;
+      if (conversationId === null) {
+        const created = await createConversation(api, { title: titleFromGoal(goal) });
+        conversationId = created.id;
+        pendingConversationRef.current = conversationId;
+      }
+      await sendMessage(api, conversationId, { content: goal, mode: "chat" });
+      pendingConversationRef.current = null;
+      updateDraft({ goal: "" });
+      onNavigate(routes.conversation(conversationId));
+    } catch (error) {
+      const liveError = toLiveError(error);
+      if (liveError.kind !== "aborted") {
+        setFeedback(formatLiveError(liveError));
+      }
+      if (liveError.kind === "offline") {
+        void api.connection.check();
+      }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -166,7 +221,7 @@ export function StartView({ onNavigate, status = "ready", onRetry }: StartViewPr
         <PreparedViewState status={status} onRetry={onRetry} />
       ) : (
         <>
-          {exampleMode ? null : (
+          {!exampleMode && !liveMode ? (
             <ViewState
               kind="empty"
               title="Nessuna conversazione ancora"
@@ -181,9 +236,14 @@ export function StartView({ onNavigate, status = "ready", onRetry }: StartViewPr
                 </button>
               }
             />
-          )}
+          ) : null}
 
-          <form className="start-composer" onSubmit={handleSubmit}>
+          <form
+            className="start-composer"
+            onSubmit={(event) => {
+              void handleSubmit(event);
+            }}
+          >
             <label className="sr-only" htmlFor="start-goal">
               Cosa deve fare mYagent
             </label>
@@ -199,6 +259,7 @@ export function StartView({ onNavigate, status = "ready", onRetry }: StartViewPr
               placeholder="Scrivi cosa deve fare mYagent…"
               rows={4}
               maxLength={4000}
+              disabled={submitting}
               aria-describedby={
                 hasGoal ? "start-preview-note" : "start-preview-note start-submit-hint"
               }
@@ -316,19 +377,27 @@ export function StartView({ onNavigate, status = "ready", onRetry }: StartViewPr
             </details>
 
             {feedback ? (
-              <p className="start-feedback" role="status">
+              <p className="start-feedback" role="alert">
                 {feedback}
+              </p>
+            ) : null}
+            {submitting ? (
+              <p className="start-feedback" role="status">
+                Invio in corso…
               </p>
             ) : null}
 
             <div className="start-composer__footer">
               <p className="start-note" id="start-preview-note">
-                L'invio non è ancora collegato.
+                {liveMode
+                  ? "L'invio crea una conversazione e avvia un turno di chat sul server locale."
+                  : "L'invio non è ancora collegato."}
               </p>
               <button
                 type="submit"
                 className="button button--primary"
-                disabled={!hasGoal}
+                disabled={!hasGoal || submitting}
+                aria-busy={submitting || undefined}
                 title={hasGoal ? undefined : "Scrivi prima un messaggio"}
                 aria-describedby={
                   hasGoal ? "start-preview-note" : "start-preview-note start-submit-hint"

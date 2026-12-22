@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import { ChevronDown, FileText, Terminal } from "lucide-react";
+import { LiveConversation } from "../live/LiveConversation";
+import { useLive } from "../live/LiveProvider";
 import {
   conversations,
   type ToolCallPreview,
@@ -89,7 +91,8 @@ export interface ConversationViewProps {
 }
 
 export function ConversationView({ status = "ready", onRetry }: ConversationViewProps = {}) {
-  const { exampleMode, setExampleMode } = useDataSource();
+  const { exampleMode, setExampleMode, source } = useDataSource();
+  const live = useLive();
   const [selectedId, setSelectedId] = useState(() =>
     resolveConversationId(conversationIdFromHash()),
   );
@@ -159,6 +162,12 @@ export function ConversationView({ status = "ready", onRetry }: ConversationView
         <PreparedViewState status={status} onRetry={onRetry} />
       </div>
     );
+  }
+
+  // Sorgente live: dati reali dal server locale, niente fixture. La vista live
+  // gestisce caricamento, stream SSE, invio, stop e stati di errore.
+  if (source === "live" && live.api !== null) {
+    return <LiveConversation api={live.api} fetchImpl={live.session?.fetch} />;
   }
 
   if (!exampleMode) {

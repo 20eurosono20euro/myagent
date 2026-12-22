@@ -10,6 +10,7 @@ import {
   routeForCommand,
   type ViewId,
 } from "./config/navigation";
+import { LiveProvider, useLive } from "./live";
 import { conversations } from "./preview/conversations";
 import { DataSourceProvider, useDataSource } from "./state/DataSourceProvider";
 
@@ -18,7 +19,7 @@ interface RouteState {
   conversationId: string | null;
 }
 
-function routeFromHash(exampleMode: boolean): RouteState {
+function routeFromHash(exampleMode: boolean, liveMode: boolean): RouteState {
   const { hash } = window.location;
   if (hash.startsWith("#/conversations")) {
     const match = /^#\/conversations\/([^/?#]+)/.exec(hash);
@@ -30,12 +31,16 @@ function routeFromHash(exampleMode: boolean): RouteState {
         requested = match[1];
       }
     }
-    // Con gli esempi spenti non ci sono thread: la vista mostra lo stato
-    // vuoto e la sidebar non evidenzia alcuna conversazione. Con gli esempi
-    // attivi la sidebar mostra lo stesso thread che apre ConversationView.
+    // Con gli esempi attivi la sidebar mostra lo stesso thread di esempio che
+    // apre ConversationView (id sconosciuto → prima conversazione di esempio).
+    // In live la conversazione è quella reale indicata dall'hash. Senza esempi
+    // né connessione non ci sono thread: la vista mostra lo stato vuoto e la
+    // sidebar non evidenzia alcuna conversazione.
     const conversationId = exampleMode
       ? (conversations.find((item) => item.id === requested)?.id ?? conversations[0].id)
-      : null;
+      : liveMode
+        ? requested
+        : null;
     return { view: "conversations", conversationId };
   }
   if (hash.startsWith("#/providers")) return { view: "providers", conversationId: null };
@@ -51,8 +56,9 @@ const documentTitles: Record<ViewId, string> = {
 };
 
 function AppContent() {
-  const { exampleMode } = useDataSource();
-  const [route, setRoute] = useState<RouteState>(() => routeFromHash(exampleMode));
+  const { exampleMode, source } = useDataSource();
+  const liveMode = source === "live";
+  const [route, setRoute] = useState<RouteState>(() => routeFromHash(exampleMode, liveMode));
   const [paletteOpen, setPaletteOpen] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
   const overlayOpenerRef = useRef<HTMLElement | null>(null);
@@ -60,17 +66,18 @@ function AppContent() {
   const overlayOpen = paletteOpen;
 
   useEffect(() => {
-    // Attivare o spegnere gli esempi cambia le conversazioni disponibili.
-    setRoute(routeFromHash(exampleMode));
-  }, [exampleMode]);
+    // Attivare/spegnere gli esempi o cambiare sorgente (vuoto ⇄ live) cambia
+    // le conversazioni disponibili e la selezione evidenziata in sidebar.
+    setRoute(routeFromHash(exampleMode, liveMode));
+  }, [exampleMode, liveMode]);
 
   useEffect(() => {
     function onHashChange() {
-      setRoute(routeFromHash(exampleMode));
+      setRoute(routeFromHash(exampleMode, liveMode));
     }
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
-  }, [exampleMode]);
+  }, [exampleMode, liveMode]);
 
   useEffect(() => {
     if (overlayWasOpen.current && !overlayOpen) {
@@ -119,7 +126,7 @@ function AppContent() {
     if (window.location.hash !== hash) {
       window.location.hash = hash;
     }
-    setRoute(routeFromHash(exampleMode));
+    setRoute(routeFromHash(exampleMode, liveMode));
     window.requestAnimationFrame(() => mainRef.current?.focus());
   }
 
@@ -177,14 +184,25 @@ function AppContent() {
 }
 
 /**
- * La sorgente dati è decisa da DataSourceProvider: finché non esiste un client
- * API la connessione resta "non-collegato" e la vista è vuota, a meno che
- * l'utente non attivi esplicitamente «Mostra esempi».
+ * La sorgente dati è decisa da DataSourceProvider: senza sessione live la
+ * connessione resta "non-collegato" e la vista è vuota, a meno che l'utente
+ * non attivi esplicitamente «Mostra esempi». Con una sessione live
+ * (`window.__MYAGENT_LIVE__`, test/E2E/guscio locale) `LiveProvider` verifica
+ * `/health`+`/status` e passa lo stato reale a DataSourceProvider/Sidebar.
  */
-export function App() {
+function ConnectedApp() {
+  const { connection } = useLive();
   return (
-    <DataSourceProvider>
+    <DataSourceProvider connection={connection}>
       <AppContent />
     </DataSourceProvider>
+  );
+}
+
+export function App() {
+  return (
+    <LiveProvider>
+      <ConnectedApp />
+    </LiveProvider>
   );
 }

@@ -1,7 +1,10 @@
+import { useEffect, useState } from "react";
 import type { MouseEvent } from "react";
 import { FlaskConical, Plus, Search } from "lucide-react";
 import { brand } from "../config/brand";
 import { routes, secondaryNavItems, type ViewId } from "../config/navigation";
+import { listConversations, toLiveError, type Conversation } from "../live";
+import { useLive } from "../live/LiveProvider";
 import { conversations } from "../preview/conversations";
 import { useDataSource } from "../state/DataSourceProvider";
 
@@ -18,7 +21,40 @@ export function Sidebar({
   onNavigate,
   onOpenPalette,
 }: SidebarProps) {
-  const { exampleMode, toggleExampleMode, connectionLabel } = useDataSource();
+  const { exampleMode, toggleExampleMode, connectionLabel, source } = useDataSource();
+  const live = useLive();
+  const liveMode = source === "live" && live.api !== null;
+  const [liveConversations, setLiveConversations] = useState<Conversation[]>([]);
+  const [liveLoading, setLiveLoading] = useState(false);
+  const [liveError, setLiveError] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  // In live l'elenco è reale: `GET /conversations` (nessuna fixture). Si
+  // ricarica al cambio di vista/thread e dopo un errore (Riprova).
+  useEffect(() => {
+    const api = live.api;
+    if (!liveMode || api === null) {
+      setLiveConversations([]);
+      setLiveLoading(false);
+      setLiveError(null);
+      return;
+    }
+    const controller = new AbortController();
+    setLiveLoading(true);
+    setLiveError(null);
+    listConversations(api, { signal: controller.signal })
+      .then((items) => {
+        if (controller.signal.aborted) return;
+        setLiveConversations(items);
+        setLiveLoading(false);
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setLiveError(toLiveError(error).cause);
+        setLiveLoading(false);
+      });
+    return () => controller.abort();
+  }, [live.api, liveMode, activeView, conversationId, refreshKey]);
 
   function handleNavClick(event: MouseEvent<HTMLAnchorElement>, hash: string) {
     if (
@@ -82,6 +118,44 @@ export function Sidebar({
                 );
               })}
             </ul>
+          ) : liveMode ? (
+            liveError !== null && liveConversations.length === 0 ? (
+              <div className="sidebar__empty" role="alert">
+                <p>{liveError}</p>
+                <button
+                  type="button"
+                  className="button button--ghost"
+                  onClick={() => setRefreshKey((key) => key + 1)}
+                >
+                  Riprova
+                </button>
+              </div>
+            ) : liveLoading && liveConversations.length === 0 ? (
+              <p className="sidebar__empty">Caricamento…</p>
+            ) : liveConversations.length === 0 ? (
+              <p className="sidebar__empty">Nessuna conversazione.</p>
+            ) : (
+              <ul className="sidebar__recent" aria-labelledby="sidebar-recent-title">
+                {liveConversations.map((conversation) => {
+                  const href = routes.conversation(conversation.id);
+                  const active =
+                    activeView === "conversations" && conversationId === conversation.id;
+                  return (
+                    <li key={conversation.id}>
+                      <a
+                        href={href}
+                        className={`recent-link${active ? " is-active" : ""}`}
+                        aria-current={active ? "page" : undefined}
+                        title={conversation.title}
+                        onClick={(event) => handleNavClick(event, href)}
+                      >
+                        {conversation.title}
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            )
           ) : (
             <p className="sidebar__empty">Nessuna conversazione.</p>
           )}

@@ -63,6 +63,16 @@
   max-width: 100%;
 }
 
+/* Stato reale del run attivo (solo modalità live): testo muted, nessun badge. */
+.chat-run-status {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
 .chat-select {
   position: relative;
   /* Su desktop i thread sono già in sidebar; il select serve solo su mobile. */
@@ -365,6 +375,7 @@
 
 .chat-composer__actions {
   display: flex;
+  gap: 8px;
   align-items: flex-end;
   justify-content: flex-end;
   min-width: 0;
