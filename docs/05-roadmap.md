@@ -31,8 +31,8 @@
 | 0 — Discovery e ispezione | **Completata** | analisi repository, [`apicluster-analysis.md`](research/apicluster-analysis.md) |
 | 1 — Ricerca | **Completata** | [`docs/research/`](research/README.md) |
 | 2 — Architettura e specifica | **Completata come documento** | [`01-requirements.md`](01-requirements.md), [`02-architecture.md`](02-architecture.md), [`03-security.md`](03-security.md), [`docs/api/contract.md`](api/contract.md), ADR |
-| 3 — Design UI/UX | **Quattro schermate in anteprima** | logo, token, Home/Conversazioni/Provider e chiavi/Impostazioni > Utilizzo in React con screenshot reali, de-slop e audit; collegamento backend da fare |
-| 4 — MVP desktop/backend | **In corso** | `myagentd` nucleo (380 test, Auto Prompting v2, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, evidenze reali, sandbox R2, http.fetch, workflow e agenti/team CRUD/validazione, modalità di permesso stile DSH con auto-review, hardening sicurezza, gate di conformità OpenAPI e allineamento contratto A1); UI anteprima "strumento, non vetrina" con 17 test e CSS 36 KB; Android onboarding + layer Ktor (mock); Tauri/collegamento UI non ancora |
+| 3 — Design UI/UX | **Quattro schermate in anteprima onesta** | logo, token, Home/Conversazioni/Provider e chiavi/Impostazioni > Utilizzo in React con screenshot reali, de-slop e audit; A4: default vuoto, «Mostra esempi», stati vuoti e marker; collegamento backend da fare (B2/B3) |
+| 4 — MVP desktop/backend | **In corso** | `myagentd` nucleo (381 test, Auto Prompting v2, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, evidenze reali, sandbox R2, http.fetch, workflow e agenti/team CRUD/validazione, modalità di permesso stile DSH con auto-review, hardening sicurezza, gate di conformità OpenAPI e allineamento contratto A1); UI anteprima onesta con 26 test UI + 38 client API (B1: schema TS generato, ApiClient, auth, stato connessione); POC Tauri 2 con RPM in container e ADR-0022/0023; Android onboarding + layer Ktor (mock); collegamento UI live (B2/B3) e packaging reale non ancora |
 | 5–10 | **Pianificate** | sotto |
 | 11 — Computer use desktop | **Obiettivo ultimo, post-1.0** | [DeskDive v0.2.0](research/deskdive-v0.2.0.md); bridge MCP opzionale, solo sessione locale |
 
@@ -47,21 +47,25 @@ completa finché UI e backend non sono collegati e impacchettati.
 **Obiettivo:** un backend reale, un desktop Fedora collegato, chat e provider con
 più chiavi; un utente può usarlo ogni giorno per conversazioni e run semplici.
 
-**Stato al 21 dicembre 2026:** `myagentd` ha scheletro, DB, vault, auth/pairing,
+**Stato al 22 dicembre 2026:** `myagentd` ha scheletro, DB, vault, auth/pairing,
 step-up, provider adapter, pool multi-chiave, tool/policy/approvazioni, runtime,
 conversazioni/SSE, usage, Auto Prompting v2/loop annidati, Plan Review,
 checkpoint/rewind del workspace, subagenti read-only v1, chiarimenti `ask`,
 streaming token v1, verifier con evidenze reali, sandbox R2, tool di rete
-`http.fetch`, CRUD/validazione workflow e agenti/team, hardening di sicurezza
-(380 test). La UI ha 4 schermate in anteprima "strumento, non
-vetrina" (17 test): Home chat-first con composer inline, chat a colonna singola,
-Utilizzo e Provider come documenti, solo Inter, CSS 36 KB, nessuna dashboard
-finta; guardia `audit:css`; l'app Android ha onboarding e layer Ktor
-per health/pairing testati con mock (84 test JVM). Auto Prompting, Plan Review,
-checkpoint, subagenti, workflow/agenti/team CRUD e Android sono stati
-anticipati rispetto alla Fase 5/7/8. Restano motore workflow e runtime team
-(progettati), collegamento UI↔backend, Tauri, packaging e chiusura dei limiti
-di sicurezza dichiarati.
+`http.fetch`, CRUD/validazione workflow e agenti/team, hardening di sicurezza,
+contratto allineato e gate OpenAPI automatico (A1, 381 test). La UI ha 4
+schermate in anteprima "strumento, non vetrina" **onesta** (A4, 26 test UI):
+default vuoto/`Non collegato`, «Mostra esempi» con marker unico, stati vuoti e
+stati `loading/error/offline/permission` preparati, fixture generiche, target
+≥40px; il client TS generato con ApiClient/auth/stato connessione è in
+`apps/desktop/src/api/` (B1, 38 test, `api:check` in CI) ma le schermate non lo
+chiamano ancora. Il POC Tauri 2 compila in container Fedora 42 e produce un RPM
+POC; ADR-0022 decide il flusso auth desktop locale, ADR-0023 il gate Tauri e il
+servizio `systemd --user` con sidecar rinviato. L'app Android ha onboarding e
+layer Ktor per health/pairing testati con mock (84 test JVM). Restano motore
+workflow e runtime team (progettati), collegamento live B2/B3, Tauri reale
+(tray/notifiche/keyring), packaging Fedora con daemon e chiusura dei limiti di
+sicurezza dichiarati.
 
 | Attività | Stima | Dipendenze | Uscita |
 |---|---|---|---|

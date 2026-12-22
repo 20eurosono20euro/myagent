@@ -25,13 +25,21 @@ non ancora eseguito), profili agente e team (CRUD/validazione; runtime team da
 implementare), hardening di sicurezza (root di progetto, tool fs/git, redazione,
 cancel, limiti API), CI backend su Python 3.12/3.13 e un'app Android con
 onboarding e layer Ktor per health/pairing (testato con mock, non su dispositivo).
-Guscio Tauri, collegamento reale delle schermate e packaging non sono ancora
-implementati.
+Dopo l'allineamento del contratto API (A1), il percorso desktop ha il POC del
+guscio Tauri 2 (finestra, single-instance, RPM in container, ADR-0023), la
+decisione sul flusso di autenticazione locale (ADR-0022) e un client TypeScript
+generato da OpenAPI con ApiClient, auth e stato di connessione (B1); le
+schermate non sono ancora collegate al backend, ma la UI è onesta: default
+vuoto e `Non collegato`, fixture solo dietro «Mostra esempi» con un marker
+unico. Restano da fare il collegamento live (B2/B3), la chat in streaming, i
+run/approvazioni in UI, il packaging reale e il tray.
 Home, Conversazioni, Provider e chiavi e Impostazioni > Utilizzo sono
 un'anteprima React reale in stile "strumento, non vetrina": Home = nuova
 conversazione con composer inline, chat a colonna singola, Utilizzo e Provider
 come documenti, una sola tipografia (Inter), niente dashboard o azioni finte.
-I dati sono di esempio e dichiarati: nessun server è collegato.
+All'avvio le schermate mostrano stato vuoto e `Non collegato`; i dati di esempio
+si attivano solo con «Mostra esempi» (sessionStorage `myagent.esempio`) e sono
+segnalati dal marker `Modalità esempio: dati inventati.`.
 
 ![Anteprima della Home mYagent](docs/screenshots/01-dashboard-preview.png)
 
@@ -162,12 +170,14 @@ l'inventario delle schermate sono in
 Le fixture di esempio sono isolate in
 [`apps/desktop/src/preview/conversations.ts`](apps/desktop/src/preview/conversations.ts),
 [`apps/desktop/src/preview/usage.ts`](apps/desktop/src/preview/usage.ts) e
-[`apps/desktop/src/preview/providers.ts`](apps/desktop/src/preview/providers.ts).
-Nessun pulsante che richieda un backend finge di funzionare: l'invio mostra un
-avviso esplicito e Provider e chiavi è in sola lettura. L'anteprima è dichiarata
-nello stato `Non collegato` della sidebar, nelle "Conversazioni di esempio",
-nella nota del composer, in "Valori di esempio" (Utilizzo) e in "Dati di
-esempio" (Provider).
+[`apps/desktop/src/preview/providers.ts`](apps/desktop/src/preview/providers.ts)
+e compaiono solo in modalità esempio; la sorgente dati è
+[`src/config/dataSource.ts`](apps/desktop/src/config/dataSource.ts)
+(`vuoto`/`esempio`/`live`). Nessun pulsante che richieda un backend finge di
+funzionare: l'invio mostra un avviso esplicito e Provider e chiavi è in sola
+lettura. L'anteprima è dichiarata dallo stato `Non collegato`, dal switch
+«Mostra esempi» e dal marker della modalità esempio; i client API (B1) sono in
+[`apps/desktop/src/api/`](apps/desktop/src/api/README.md).
 
 ## Struttura del repository
 
@@ -195,13 +205,13 @@ repository; l'analisi e le raccomandazioni di riuso sono in
 |---|---|
 | Ricerca, requisiti, architettura, sicurezza, API, roadmap, ADR | Documenti prodotti e revisionabili |
 | Logo provvisorio, design token, componenti React | Implementati |
-| Home, Conversazioni, Provider e chiavi, Impostazioni > Utilizzo compilate con screenshot reali | Implementate (anteprima con dati di esempio) |
-| Test frontend, typecheck, build | Eseguiti (17 test Vitest, guardia `audit:css`, audit Playwright 320–1600 senza overflow; CSS 36 KB) |
-| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, pool multi-chiave, tool/policy/approvazioni, sandbox R2, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, verifier con evidenze reali, `http.fetch`, workflow CRUD/validazione, agenti/team CRUD/validazione, modalità di permesso e auto-review, hardening sicurezza, gate di conformità OpenAPI↔route e allineamento contratto API (A1); 380 test |
+| Home, Conversazioni, Provider e chiavi, Impostazioni > Utilizzo compilate con screenshot reali | Implementate (anteprima onesta: default vuoto, esempi solo dietro «Mostra esempi»; stato live non ancora collegato) |
+| Test frontend, typecheck, build | Eseguiti (64 test Vitest in 6 file: 26 UI + 38 client API; guardia `audit:css`, `api:check` di drift OpenAPI→TS; CSS ~40 KB) |
+| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, pool multi-chiave, tool/policy/approvazioni, sandbox R2, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, verifier con evidenze reali, `http.fetch`, workflow CRUD/validazione, agenti/team CRUD/validazione, modalità di permesso e auto-review, hardening sicurezza, gate di conformità OpenAPI↔route e allineamento contratto API (A1); 381 test |
 | App Android | Onboarding Kotlin/Compose + layer Ktor per health/pairing (`client_nonce`, `Idempotency-Key`, `pending_confirmation`), 84 test JVM, APK debug, permesso INTERNET; **flusso testato solo con mock/fake**, niente backend vivo né dispositivo |
-| Tauri, packaging, release installabile | **Non implementati** |
+| Tauri, packaging, release installabile | **POC funzionante** (`apps/desktop/src-tauri`, build in container Fedora 42, RPM POC, ADR-0023); tray/notifiche/keyring/packaging reale del daemon e della unità non ancora |
 | CI/CD multi-piattaforma, firme, SBOM | CI con job backend (3.12/3.13), frontend e docs; firme/SBOM da completare |
-| Collegamento UI ↔ backend reale | **Non ancora**: le schermate usano fixture demo |
+| Collegamento UI ↔ backend reale | **Parziale**: client TS generato + ApiClient/auth/stato connessione (B1, 38 test con fetch mock); le schermate non chiamano ancora il backend (B2/B3) |
 
 ## Licenza
 

@@ -1,11 +1,11 @@
 mYagent — RIPRESA DEL PROGETTO
 ================================
-Data: 21 dicembre 2026
+Data: 22 dicembre 2026
 Cartella: /home/neokov/MyAgent
 Branch: main — albero pulito
-Ultimo commit di codice/docs: A1 — "feat(api): align contract and add OpenAPI conformance gate" (vedi `git log -3`)
-Questo file: RIPRESA-PROGETTO.txt (aggiornato dopo A1 il 21/12/2026, committato subito dopo)
-Verifica finale eseguita il 21/12/2026: backend 380 pytest verdi, UI 17 test Vitest verdi + audit:css pulito, pnpm verify ok, OpenAPI valido con Redocly, 0 link markdown rotti.
+Ultimo commit di codice/docs: blocco post-A1 — A2/A3/A4/B1 (vedi `git log -4`)
+Questo file: RIPRESA-PROGETTO.txt (aggiornato dopo A2/A3/A4/B1 il 22/12/2026, committato subito dopo)
+Verifica finale eseguita il 22/12/2026: backend 381 pytest verdi, UI 64 test Vitest verdi + audit:css pulito + api:check ok, pnpm verify ok, OpenAPI valido con Redocly, 0 link markdown rotti.
 Gap analysis: 9 report in docs/planning/ (indice in docs/planning/README.md; piano in docs/planning/09-priorities.md).
 Ricerca modalità di permesso: 4 report in docs/research (dsh-permission-modes.md, permission-modes-alternatives.md, permission-modes-ux.md, myagent-permission-modes-design.md).
 Sintesi breve in COSA-CE-DA-FARE.txt (stesso contenuto di §0 in formato compatto).
@@ -18,15 +18,18 @@ collo di bottiglia non è il backend ma il percorso "installo → configuro una 
 chat → approvo un'azione", interrotto in tre punti: contratto/API, client/auth desktop,
 guscio/packaging. Dettaglio in docs/planning/09-priorities.md.
 
-Fatto: backend nucleo (380 test, incluso il gate di conformità API A1), UI anteprima 4 viste (17 test, fixture), Android
-onboarding + layer Ktor (84 test, mock), CRUD/validazione workflow e agenti/team,
-hardening sicurezza (F-01/02/03/07/08/11 chiusi).
+Fatto: backend nucleo (381 test, incluso il gate di conformità API A1), UI anteprima 4 viste
+onesta (A4: default vuoto, «Mostra esempi», 26 test UI), client TS generato con
+ApiClient/auth/connessione (B1, 38 test API), POC Tauri 2 compilato in container con RPM
+(ADR-0023), decisione flusso auth desktop locale (ADR-0022), Android onboarding + layer
+Ktor (84 test, mock), CRUD/validazione workflow e agenti/team, hardening sicurezza
+(F-01/02/03/07/08/11 chiusi).
 
 Manca / da fare, in ordine:
-  FATTO (A1, 21/12/2026)
+  FATTO (A1 il 21/12/2026; A2/A3/A4/B1 il 22/12/2026)
   A1  Gate conformità API + allineamento contratto: test automatico
-      OpenAPI↔route/JSON Schema (tests/test_openapi_conformance.py, 380 test
-      totali) su status/header/audience/schema; ticket 201, pause/resume/cancel
+      OpenAPI↔route/JSON Schema (tests/test_openapi_conformance.py, 381 test
+      totali, 5 nel gate) su status/header/audience/schema; ticket 201, pause/resume/cancel
       202, Location su run/retry, ETag su GET run e PATCH plan, Idempotency-Key
       obbligatoria su POST /runs e decisioni e opzionale su tutte le POST che la
       dichiarano, filtro since, schema Run/eventi, usage series + display name +
@@ -39,16 +42,34 @@ Manca / da fare, in ordine:
       team_id/workflow_id su POST messages; Model cost_hint/pricing_*; secrets
       provider-level; TraceNode wait/subagent; UsageEvent outcome/latency;
       documentazione 413/429/409 e X-RateLimit-*.
-  OGGI/DOMANI (dopo A1)
-  A2  POC Tauri + packaging + decisione sidecar/systemd: manca webkit2gtk4.1-devel
-      (root), niente src-tauri, niente rpmbuild; POC finestra+tray+RPM in container.
-  A3  Decisione flusso bootstrap/pairing/step-up desktop (senza terminale, admin solo
-      127.0.0.1:8766, token step-up su file 0600).
-  A4  Onestà UI: thread/modelli di esempio marker, un solo stato esempio, default
-      vuoto + "Mostra esempi" (opzionale), copy "Avvia/Invia", etc.
-  QUESTA SETTIMANA
-  B1  Client TS generato da OpenAPI + ApiClient/auth (bootstrap/pairing/claim/refresh,
-      token in memoria, switch 8765/8766, stato connesso/non collegato, Problem).
+  FATTO (A2/A3/A4/B1, 22/12/2026)
+  A2  POC Tauri + packaging + decisione sidecar/systemd: `apps/desktop/src-tauri/`
+      (Tauri 2.13.1, single-instance, capability minima), build `cargo build --release`
+      in container `fedora:42` (0 warning, binario 4,26 MiB, glibc >=2.39), RPM POC
+      1,47 MB (desktop file + icona + unità POC), smoke headless (finestra 208 ms,
+      RSS ~304 MB) e single-instance verificati; gate T-03/T-06 SUPERATO → Tauri 2,
+      servizio locale `systemd --user` (`myagentd.service`), sidecar PyInstaller
+      rinviato a non-Linux/later. Evidenza e limiti in `docs/adr/0023-...md`.
+  A3  Flusso auth desktop locale in `docs/adr/0022-desktop-local-auth.md` + contratto
+      §3.1 + `docs/03-security.md`: due base URL (8765/8766), bootstrap letto
+      nativamente dal guscio, pairing per desktop già registrato, step-up con
+      `admin-token.json` 0600 letto dal guscio, token in memoria (keyring in C4);
+      test runtime che ogni route admin-only risponde 404 sull'operatore.
+  A4  UI onesta: default `vuoto`/`Non collegato`, switch «Mostra esempi»
+      (`sessionStorage myagent.esempio`), marker unico `Modalità esempio: dati
+      inventati.` nella sidebar sticky (desktop+mobile), stati vuoti con causa+azione
+      e stati `loading/error/offline/permission` preparati (`ViewState`), fixture
+      generiche (niente id modello/risultati inventati), un solo verbo «Invia»,
+      target interattivi ≥40px, bozze/opzioni persistenti, select thread solo ≤760px.
+      26 test UI; docs/04 e apps/desktop/README aggiornati; screenshot rigenerati.
+  B1  Client TS: `apps/desktop/src/api/` con `schema.d.ts` generato da OpenAPI
+      (`openapi-typescript`; `pnpm api:generate`/`api:check`, gate in CI), `ApiClient`
+      (operator 8765 / admin 8766, `Idempotency-Key` automatica su POST, 401→refresh
+      single-flight→retry, timeout/abort), `TokenStore` solo in memoria, `AuthService`
+      (bootstrap/pairing/refresh/logout/step-up), `ConnectionMonitor` (`/health`→
+      `/status`), `ApiProblemError` con `trace_id`; 38 test con fetch mock; README in
+      `apps/desktop/src/api/README.md`.
+  OGGI/DOMANI (dopo B1)
   B2  Schermata pilota Conversazione: chat reale + SSE + stop + persistenza (E2E con
       daemon e provider fake; rimuovere fixture solo dopo E2E).
   B3  Provider e chiavi reali da UI (admin listener + step-up, mascheratura, If-Match).
@@ -87,15 +108,15 @@ Primo passo per riprendere:
   cd /home/neokov/MyAgent
   git status && git log --oneline -10
   less RIPRESA-PROGETTO.txt
-  cd services/myagentd && ./scripts/check.sh      # 380 test attesi (se manca .venv, vedi §6)
-  cd ../.. && pnpm verify                         # typecheck + 17 test + audit:css + build
+  cd services/myagentd && ./scripts/check.sh      # 381 test attesi (se manca .venv, vedi §6)
+  cd ../.. && pnpm verify                         # typecheck + 64 test + audit:css + build
 Poi leggere §0, docs/planning/09-priorities.md e §4: il prossimo blocco consigliato
 è chiudere l'MVP desktop (§4.0). Workflow/team F1 sono rimandati dopo l'MVP.
 
 
 2. COSA C'È E FUNZIONA (VERIFICATO)
 -----------------------------------
-Backend myagentd (services/myagentd, 380 pytest con ruff/format/mypy puliti):
+Backend myagentd (services/myagentd, 381 pytest con ruff/format/mypy puliti):
 - Settings, SQLite/Alembic, vault AES-GCM con keyring/passphrase, logging redatto.
 - Auth/pairing due listener (operatore 127.0.0.1:8765, admin solo loopback 127.0.0.1:8766),
   token opachi rotanti, refresh reuse revoca famiglia, step-up admin, scope read/write/approve.
@@ -136,7 +157,7 @@ Backend myagentd (services/myagentd, 380 pytest con ruff/format/mypy puliti):
   esente dalla review (scelta di costo, deviazione da DSH), nessun grant
   persistente, niente `PATCH /runs/{id}/permission`, `/permission` o catalogo,
   subagenti legacy (R0), UI: solo selettore d'anteprima in Opzioni avanzate.
-- Conformità API A1 (commit successivo a `fc94db3`): `Idempotency-Key` obbligatoria su
+- Conformità API A1 (commit `60fe0bf`): `Idempotency-Key` obbligatoria su
   `POST /runs` e `POST /approvals/{id}/decision`, opzionale su tutte le POST che la
   dichiarano con replay di status/body/`Location`/`ETag`; ticket SSE `201` +
   `Cache-Control: no-store`; pause/resume/cancel `202`; `Location` su run e retry;
@@ -147,21 +168,34 @@ Backend myagentd (services/myagentd, 380 pytest con ruff/format/mypy puliti):
   taggata admin; spec allineata per `ProviderKind fake`, `RiskClass` reali,
   `capabilities_cache`/`Message.usage` nullable e `Location` credenziali. Gate
   automatico in `tests/test_openapi_conformance.py` (route/audience/status + JSON Schema
-  runtime; dipendenza dev `jsonschema`). 22 test nuovi, 380 totali.
+  runtime; dipendenza dev `jsonschema`; 5 test incl. 404 runtime di tutte le route
+  admin-only). 22 test nuovi in A1, 381 totali dopo il test 404.
+- Desktop post-A1 (22/12/2026): POC Tauri 2 in `apps/desktop/src-tauri/` con ADR-0023
+  (gate superato, RPM POC, `systemd --user`, sidecar rinviato) e ADR-0022 (auth locale
+  del desktop); UI A4 onesta (default vuoto, «Mostra esempi», marker, stati preparati,
+  target ≥40px; 26 test UI); client TS B1 (`apps/desktop/src/api/`, schema generato +
+  ApiClient/auth/connessione, `pnpm api:check`, 38 test). Totale Vitest: 64 test.
 - CI: job backend (Python 3.12 e 3.13), frontend (typecheck/test/audit:css/build), docs
   (file chiave + OpenAPI + Redocly). Non coperti: Tauri, Android, screenshot, firme,
   SBOM/license policy, secret scan.
 
-UI desktop (apps/desktop, 17 test Vitest, CSS build 36,24 kB / JS 252,02 kB):
+UI desktop (apps/desktop, 64 test Vitest = 26 UI + 38 client API, CSS ~39,8 kB / JS ~261 kB):
 - Ondata 3 "strumento, non vetrina" (round 2 anti-AI-slop): Home = "Nuova
-  conversazione" con composer inline (opzioni avanzate chiuse), sidebar 208px con
-  "Conversazioni di esempio" (3 thread), Cerca/Ctrl K, Provider e chiavi, Impostazioni e
-  stato "Non collegato"; niente topbar, drawer, toast, card, run/approvazioni/budget/loop
-  inventati. 4 viste: Home, Conversazioni (chat a colonna singola: messaggi, tool call
-  `<details>`, composer; niente Dettagli/Budget/Pausa), Provider e chiavi (lista
-  read-only, 3 provider, 5 chiavi), Impostazioni > Utilizzo (documento: sintesi, filtri
-  7/30/90 giorni, tabella modelli). Rotte `#/`, `#/conversations/<id>`, `#/providers`,
+  conversazione" con composer inline (opzioni avanzate chiuse), Cerca/Ctrl K, Provider
+  e chiavi, Impostazioni e stato "Non collegato"; niente topbar, drawer, toast, card,
+  run/approvazioni/budget/loop inventati. 4 viste: Home, Conversazioni (chat a colonna
+  singola: messaggi, tool call `<details>`, composer), Provider e chiavi (lista
+  read-only), Impostazioni > Utilizzo (documento: sintesi, filtri 7/30/90 giorni,
+  tabella modelli). Rotte `#/`, `#/conversations/<id>`, `#/providers`,
   `#/settings/usage`.
+- Ondata 4 A4 (22/12/2026): default vuoto + `Non collegato`; esempi solo con il
+  switch «Mostra esempi» (persistenza di sessione `myagent.esempio`) e marker unico
+  `Modalità esempio: dati inventati.`; 3 thread/3 provider/5 chiavi/5 modelli solo
+  come esempi generici (`Modello di esempio N`, `Provider di esempio A/B/C`);
+  `ViewState` per loading/errore/offline/permesso con «Riprova»; sidebar mobile a
+  2 righe sticky (105px); bozze/opzioni persistono tra le viste
+  (`myagent.bozza.*`); `apps/desktop/src/config/dataSource.ts` (`vuoto|esempio|live`).
+  Il sorgente `live` non è ancora collegato (B2).
 - Tipografia: solo Inter (Newsreader rimosso da main/tokens/package.json/lock);
   JetBrains Mono per il codice. Palette neutra scura calda (#131211/#1a1815/#f1ece4,
   muted #a29a8d); lilla solo per focus/stati; primario crema (Avvia #e9dfcd, Invia
@@ -200,13 +234,17 @@ Documentazione e ricerca:
 
 3. COSA NON C'È (ATTENZIONE — NON È COLLEGATO / NON ESISTE)
 ----------------------------------------------------------
-- La UI desktop NON chiama il backend: tutte le fixture sono locali e dichiarate. Non
-  aggiungere pulsanti che fingano risultati reali.
+- La UI desktop NON chiama ancora il backend: il client TS esiste e ha i suoi test
+  (B1) ma le schermate non lo usano; le fixture sono locali e compaiono solo con
+  «Mostra esempi». Non aggiungere pulsanti che fingano risultati reali.
 - Nessun motore workflow: POST /workflows/{id}/runs e scheduler non esistono; i nodi
   team/parallel/loop/subworkflow sono rifiutati dalla validazione.
 - Nessun runtime team: niente run kind=team, task board, mailbox, coordinatore, spawn,
   eventi team.*; i profili/team sono solo definizioni.
-- Tauri: non esiste guscio desktop né packaging; webkit2gtk4.1-devel mancava sulla macchina.
+- Tauri: esiste solo il POC (`apps/desktop/src-tauri/`, finestra + single-instance,
+  compilato in container Fedora 42 con RPM POC). Mancano tray, notifiche, autostart,
+  keyring, deep-link, step-up nativo, packaging reale di daemon+unità, firma; sul host
+  mancano ancora le `-devel`.
 - Android: nessun test su dispositivo/emulatore, niente QR/fotocamera, polling conferma
   admin, Keystore/DataStore, refresh automatico in UI, logout, /auth/me, SSE, chat,
   approvazioni, notifiche, release firmata.
@@ -249,13 +287,15 @@ d'errore stabile o rimozione dal contratto/OpenAPI.
   1. [FATTO] A1 Gate conformità API + allineamento contratto (test automatico
      OpenAPI↔route/JSON Schema, idempotenza/status/header/schema Run/usage
      series/blocchi tool in tests/test_openapi_conformance.py).
-  2. A2 POC Tauri + packaging + decisione sidecar vs systemd (serve webkit2gtk4.1-devel
-     come root; niente packaging doppio).
-  3. A3 Decisione bootstrap/pairing/step-up desktop (admin solo loopback, helper locale
-     per token step-up 0600; test operatore→404 su route admin).
-  4. B1 Client TS generato + ApiClient/auth (token in memoria, refresh, due base URL,
-     stato connesso/non collegato, errori Problem).
-  5. B2 Conversazione pilota: chat + SSE + stop + persistenza contro daemon reale.
+  2. [FATTO] A2 POC Tauri 2 in container fedora:42 + RPM POC + gate T-03/T-06 e scelta
+     systemd --user (ADR-0023; sidecar rinviato).
+  3. [FATTO] A3 Flusso auth desktop locale (ADR-0022 + contratto §3.1) e verifica
+     runtime 404 di tutte le route admin-only sull'operatore.
+  4. [FATTO] A4 UI onesta (default vuoto, «Mostra esempi», marker, stati preparati,
+     target ≥40px, 26 test UI) e B1 client TS generato + ApiClient/auth/connessione
+     (38 test, `pnpm api:check` in CI).
+  5. B2 Conversazione pilota: chat + SSE + stop + persistenza contro daemon reale
+     (collegare le schermate al client B1, stato live, E2E con daemon+fake).
   6. B3 Provider e chiavi reali (admin listener + step-up).
   7. C1 Run/approvazioni/plan review/waiting_input/costo nel thread; C2 Utilizzo reale;
      C3 verifier indipendente; C4 Tauri+RPM+servizio; C5 QA/sicurezza/doc.
@@ -390,10 +430,18 @@ Ambiente verificato (21/12/2026):
 
 Comandi utili:
   # Backend (se .venv manca: python3 -m venv .venv && .venv/bin/python -m pip install -e ".[dev]")
-  cd services/myagentd && ./scripts/check.sh            # ruff + format + mypy + 380 pytest
+  cd services/myagentd && ./scripts/check.sh            # ruff + format + mypy + 381 pytest
+  pnpm api:check                                         # drift OpenAPI -> schema.d.ts TS
+  pnpm api:generate                                      # rigenera schema.d.ts dopo modifiche OpenAPI
+  # Tauri POC (serve un container con le -devel; dettagli in ADR-0023):
+  #   docker run -d --name myagent-tauri-poc -v /home/neokov/MyAgent:/workspace -w /workspace fedora:42 sleep infinity
+  #   dnf -y install webkit2gtk4.1-devel libsoup3-devel gtk3-devel libappindicator-gtk3-devel \
+  #     librsvg2-devel libxdo-devel openssl-devel rpm-build rust cargo gcc gcc-c++ make
+  #   CARGO_TARGET_DIR=/tmp/target CARGO_HOME=/tmp/cargo-home cargo build --release
   # UI
   pnpm install --frozen-lockfile
-  pnpm verify                                           # typecheck + 17 test + audit:css + build
+  pnpm verify                                           # typecheck + 64 test + audit:css + build
+  pnpm api:check                                        # schema.d.ts allineato a OpenAPI
   CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot            # home 1600×900
   CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot:usage      # 1600×1200
   CHROMIUM_PATH=/usr/bin/chromium-browser pnpm screenshot:conversation # 1600×1000
@@ -420,6 +468,9 @@ build) e docs. Non esegue Tauri/Android/screenshot/firme/SBOM/secret scan.
 - docs/research/security-audit.md — 16 finding e limiti (F-01..F-16).
 - docs/research/api-conformance.md — analisi storica (78/80); conteggio aggiornato in docs/planning/02-api-contract.md (88 implementate, 70 mancanti).
 - docs/research/dsh-permission-modes.md, permission-modes-alternatives.md, permission-modes-ux.md, myagent-permission-modes-design.md — modalità di permesso e auto-review.
+- docs/adr/0022-desktop-local-auth.md — flusso auth desktop locale (bootstrap/pairing/step-up); docs/adr/0023-tauri-poc-service-lifecycle.md — POC Tauri e ciclo di vita systemd --user.
+- apps/desktop/src/api/README.md — superficie del client TS B1 (ApiClient/auth/connessione) e uso.
+- apps/desktop/src/config/dataSource.ts, src/state/, src/components/ViewState.tsx, src/api/ — sorgente vuoto/esempio/live, stati UI e client API (A4/B1).
 - docs/planning/README.md + 01..09 — gap analysis 21/12/2026: backend, API, sicurezza, UI, Android, piattaforma/release, estensibilità, QA/doc, priorità. Ripartire da 09-priorities.md.
 - docs/research/ui-*.md — audit UI: storici (visual, copy, a11y, interazioni, deadcode, IA,
   finale, a11y-postfix) + ondata 3 (ui-round2-critique, ui-round2-ux, ui-round2-final).
@@ -447,7 +498,11 @@ Android: apps/android/app/src/main/kotlin/com/myagent/android/{onboarding,ui,api
 
 7. ULTIMI COMMIT (dal più recente)
 ----------------------------------
-A1      feat(api): align contract and add OpenAPI conformance gate (test 380; docs aggiornati)
+A1      feat(api): align contract and add OpenAPI conformance gate (test 381; docs aggiornati)
+7b92a9c feat(api): generated TypeScript client with auth, connection monitor and drift gate (B1)
+62e51de feat(ui): honest default empty state with explicit example mode (A4)
+49e6af4 feat(desktop): Tauri 2 POC, RPM in container and local auth ADRs (A2/A3)
+60fe0bf feat(api): align contract and add OpenAPI conformance gate (A1)
 fc94db3 feat(harness): add DSH-style permission modes with auto-review
 ce04695 docs(research): DSH permission modes, alternatives, UX and mYagent design
 50ae0a3 docs: add code-grounded gap analysis and fix stale status docs
@@ -476,11 +531,12 @@ git log -3 li mostra.)
 -------------------------------------------
 [ ] git status pulito; git log -3
 [ ] Leggere RIPRESA-PROGETTO.txt (soprattutto §0), docs/00, docs/planning/README.md e 09-priorities.md
-[ ] Eseguire ./scripts/check.sh (380 test) e pnpm verify (17 test + audit:css + build)
-[ ] A1 è fatto (vedi §0 e tests/test_openapi_conformance.py): non rifarlo, estenderlo se aggiungi route
-[ ] Primo task: A2 POC Tauri + dipendenze -devel (root) e A3 decisione auth/bootstrap/step-up
-[ ] In parallelo: A4 onestà UI (default vuoto + "Mostra esempi", marker esempio, target 40px)
-[ ] Poi: B1 client TS + auth → B2 Conversazione pilota (chat+SSE+stop) → B3 Provider reali
+[ ] Eseguire ./scripts/check.sh (381 test) e pnpm verify (64 test + audit:css + build) + pnpm api:check
+[ ] A1 è fatto (test_openapi_conformance.py): estenderlo se aggiungi route; non rifarlo
+[ ] A2/A3/A4/B1 sono fatti (ADR-0022/0023, UI A4, client TS in apps/desktop/src/api/): non rifarli
+[ ] Primo task: B2 Conversazione pilota (chat+SSE+stop+persistenza live con daemon fake) → B3 Provider reali
+[ ] In parallelo: C4 guscio Tauri reale (tray/notifiche/keyring/step-up nativo) + C3 verifier indipendente
+[ ] Se modifichi docs/api/openapi.yaml: rigenera `pnpm api:generate` e committa schema.d.ts
 [ ] Workflow/team F1, Android reale, MCP/memoria: NON prima dell'MVP desktop (vedi §0)
 [ ] Aggiornare contract/OpenAPI/README/roadmap/decision-brief/planning per ogni fetta
 [ ] Commit conventional; test e `check.sh` verdi; non dichiarare fatto ciò che non è verificato

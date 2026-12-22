@@ -1,6 +1,6 @@
 # mYagent — Decision brief
 
-> **Data:** 21 dicembre 2026 · **Fase:** 4 in corso · **Stato:** documenti, anteprima UI "strumento, non vetrina" (Home chat-first, Inter, CSS 36 KB, 17 test) e backend `myagentd` integrato e testato; Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only v1, chiarimenti `ask`, streaming token v1, verifier con evidenze reali, sandbox R2 (Linux/bubblewrap), tool di rete `http.fetch`, workflow e agenti/team (CRUD/validazione), modalità di permesso stile DeepSeek Harness (read-only, workspace-write, danger-full-access, auto-review), hardening di sicurezza e gate di conformità API (A1) implementati; Android con onboarding e layer Ktor per health/pairing (mock); desktop Tauri, collegamento UI↔API, motore workflow e runtime team non ancora.
+> **Data:** 22 dicembre 2026 · **Fase:** 4 in corso · **Stato:** documenti, UI "strumento, non vetrina" **onesta** (default vuoto + `Non collegato`, esempi solo con «Mostra esempi» + marker, 26 test UI) e backend `myagentd` integrato e testato (381 test); Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only v1, chiarimenti `ask`, streaming token v1, verifier con evidenze reali, sandbox R2, `http.fetch`, workflow e agenti/team CRUD/validazione, modalità di permesso stile DeepSeek Harness, hardening sicurezza, gate di conformità API (A1), client TS generato con ApiClient/auth/stato connessione (B1, 38 test), decisione auth desktop locale (ADR-0022) e POC Tauri 2 con RPM in container (A2, ADR-0023); Android con onboarding e layer Ktor per health/pairing (mock); collegamento UI↔backend live (B2/B3), motore workflow e runtime team non ancora.
 
 ## 1. Tesi di prodotto
 
@@ -98,7 +98,7 @@ cambiano le decisioni di progetto:
   validazione statica (DAG v1), profili agente e team con CRUD/validazione
   (M-01 parte 1), hardening sicurezza (root di progetto, tool fs/git, redazione,
   cancel/pausa, checkpoint, limiti API/scope).
-  `./scripts/check.sh`: ruff, format, mypy e **380 pytest** verdi (incluso il gate di conformità OpenAPI `test_openapi_conformance.py`); fake provider
+  `./scripts/check.sh`: ruff, format, mypy e **381 pytest** verdi (incluso il gate di conformità OpenAPI `test_openapi_conformance.py`, con verifica runtime che tutte le route admin-only rispondono 404 sull'operatore); fake provider
   deterministico, test isolati senza rete.
 - `apicluster` è un proxy multi-router OpenAI/Anthropic maturo, MIT, con 1.414
   test raccolti, console web e un modello di pool di chiavi molto curato. È un
@@ -107,22 +107,35 @@ cambiano le decisioni di progetto:
   `.env` e `apikeys.txt` sono ignorati; non sono stati letti né riportati.
 - UI React/Vite: Home (nuova conversazione con composer inline), Conversazioni
   (chat a colonna singola), Provider e chiavi (lista read-only) e Impostazioni >
-  Utilizzo (documento) sono build reali con dati di esempio dichiarati; **17
-  test Vitest**, typecheck, build e `audit:css` passano; audit Playwright
-  320–1600 senza overflow, 0 gradienti, testi ≥12px. Terza ondata "strumento,
-  non vetrina": rimossi dashboard finta, drawer, run/approvazioni/budget/loop
-  inventati e 191 regole CSS morte; solo Inter (Newsreader rimosso), CSS build
-  36,0 kB, sidebar con conversazioni di esempio e stato `Non collegato`. Le
-  schermate non sono ancora collegate al backend. Audit in
-  `docs/research/ui-*.md` e `docs/04-design-system.md`.
+  Utilizzo (documento). Quarta ondata (**A4 — onestà UI**): stato predefinito
+  vuoto e `Non collegato`, fixture solo con il switch «Mostra esempi»
+  (`sessionStorage` `myagent.esempio`) e marker unico `Modalità esempio: dati
+  inventati.` nella sidebar sticky; stati vuoti con causa+azione in tutte le
+  viste e stati `loading/error/offline/permission` preparati (`ViewState`);
+  fixture generiche senza id modello inventati; un solo verbo «Invia»; target
+  interattivi ≥40px; **64 test Vitest** (26 UI + 38 client API), typecheck,
+  build, `audit:css` e `api:check`. CSS build 39,8 kB / JS 261 kB. Le schermate
+  non sono ancora collegate al backend (B2/B3). Audit in `docs/research/ui-*.md`
+  e `docs/04-design-system.md`.
+- Client desktop (B1): `apps/desktop/src/api/` con `schema.d.ts` generato da
+  OpenAPI (`pnpm api:generate` / `api:check` in CI), `ApiClient` due base URL
+  (operatore 8765, admin 8766), `TokenStore` solo in memoria, `AuthService`
+  (bootstrap/pairing/refresh/logout/step-up), `ConnectionMonitor`
+  (`/health`→`/status`), errori `ApiProblemError` con `trace_id`. 38 test con
+  fetch mock. Persistenza keyring, comando nativo di step-up e refresh
+  all'avvio sono di C4.
 - App Android: onboarding Kotlin/Compose + layer Ktor (health, pairing
   complete/claim/cancel, refresh) con `network_security_config` (cleartext solo
   loopback), 84 test JVM, lint pulito, APK debug; flusso testato con mock/fake,
   non con backend vivo né su dispositivo; token solo in memoria.
 - CI: `.github/workflows/ci.yml` esegue backend (Python 3.12 e 3.13), frontend
   (typecheck/test/audit:css/build) e controlli docs.
-- L'ambiente non ha ancora `webkit2gtk4.1-devel`, quindi il guscio Tauri non è
-  stato compilato. Le verifiche sono build Vite in Chromium, non il packaging.
+- Tauri: POC in `apps/desktop/src-tauri/` (Tauri 2, single-instance,
+  capability `core:default`), compilato in container `fedora:42` con le
+  `-devel` (binario 4,26 MiB, RPM POC 1,47 MB, smoke headless 208 ms/304 MB);
+  gate T-03/T-06 superato e scelta `systemd --user` + sidecar rinviato in
+  ADR-0023. Sul host mancano ancora le `-devel`, quindi build/RPM reali con
+  daemon, tray, notifiche e keyring restano C4/Q-03.
 
 Dettagli: [`docs/research/apicluster-analysis.md`](research/apicluster-analysis.md).
 
@@ -182,8 +195,8 @@ sui client, "compatibilità Claude Code totale". Vedi
 | Ricerca panorama agenti, protocolli, piattaforme, provider | Completata | [`docs/research/`](research/README.md) |
 | Requisiti, architettura, sicurezza, API, design system, roadmap | Completata | [`docs/`](README.md) |
 | Logo e design token | Completati | [`apps/desktop/public/brand/mark.svg`](../apps/desktop/public/brand/mark.svg), [`docs/04-design-system.md`](04-design-system.md) |
-| Home, Conversazioni, Provider e chiavi, Impostazioni > Utilizzo (anteprima) | Completate, compilate e "strumento, non vetrina" | [`apps/desktop`](../apps/desktop), screenshot [`01-dashboard-preview.png`](screenshots/01-dashboard-preview.png), [`02-settings-usage-preview.png`](screenshots/02-settings-usage-preview.png), [`03-conversation-preview.png`](screenshots/03-conversation-preview.png), [`04-providers-preview.png`](screenshots/04-providers-preview.png) |
-| Backend `myagentd` — primo nucleo | In corso, integrato e testato | [`services/myagentd`](../services/myagentd); 380 test |
+| Home, Conversazioni, Provider e chiavi, Impostazioni > Utilizzo (anteprima) | Completate, compilate, "strumento, non vetrina" e oneste (A4: default vuoto, esempi opzionali) | [`apps/desktop`](../apps/desktop), screenshot [`01-dashboard-preview.png`](screenshots/01-dashboard-preview.png), [`02-settings-usage-preview.png`](screenshots/02-settings-usage-preview.png), [`03-conversation-preview.png`](screenshots/03-conversation-preview.png), [`04-providers-preview.png`](screenshots/04-providers-preview.png) |
+| Backend `myagentd` — primo nucleo | In corso, integrato e testato | [`services/myagentd`](../services/myagentd); 381 test |
 | Auto Prompting v2 + loop annidati | Implementati nel runtime (verifier modello) | `runtime/autoprompt.py`, test dedicati; task sequenziali, verifier non indipendente |
 | Plan Review | Implementato (senza esplorazione read-only) | `plan_review`, `PATCH /runs/{id}/plan`, `POST /runs/{id}/plan/approve`; 7 test dedicati |
 | Workspace checkpoint + rewind | Implementati (non annullano shell/rete/DB) | Store ombra, `GET /runs/{id}/checkpoints`, `POST /runs/{id}/rewind`; 9 test dedicati; esclusi `.env`/chiavi/oversize |
@@ -199,15 +212,18 @@ sui client, "compatibilità Claude Code totale". Vedi
 | Modalità di permesso + auto-review | Implementate (backend, API; UI selettore in anteprima) | `permission_mode` in `POST /runs`, 4 modalità, revisore fail-closed, 37 test dedicati; [design](research/myagent-permission-modes-design.md) |
 | App Android | Onboarding + layer Ktor health/pairing (mock) | [`apps/android`](../apps/android); 84 test JVM, APK debug, INTERNET, cleartext solo loopback; non verificato su dispositivo |
 | Motore workflow / runtime team | Progettati, non implementati | [`workflow-engine-design.md`](research/workflow-engine-design.md), [`team-design.md`](research/team-design.md) |
-| Tauri, packaging, collegamento UI↔backend | **Non iniziati** | Fase 4–8; nessuna funzionalità finta |
+| POC Tauri 2 + RPM + auth desktop | **POC riuscito** (A2/A3) | `apps/desktop/src-tauri/`, ADR-0022 (flusso auth desktop), ADR-0023 (Tauri + `systemd --user`); build in container, non su host |
+| Client API TS + drift gate | **Implementato** (B1) | `apps/desktop/src/api/` (schema generato, ApiClient, auth, connessione), `pnpm api:check` in CI; 38 test |
+| Collegamento UI↔backend live (B2/B3) e packaging reale (C4) | **Non ancora** | nessuna funzionalità finta; B2/B3 dopo B1 |
 | Repository Git mYagent (main) | Fatto | `apicluster` escluso; storia e licenza separate |
 
-**Regola di verità:** le schermate attuali mostrano **dati di esempio** e lo
-dicono nella home, nello stato in basso nella sidebar, nel composer e nella
-sezione Utilizzo.
+**Regola di verità:** le schermate partono con **stato vuoto** e `Non collegato`;
+i dati di esempio compaiono solo attivando «Mostra esempi» e sono dichiarati dal
+marker `Modalità esempio: dati inventati.`.
 Le azioni che richiedono il backend spiegano di non essere collegate. Nessun
 risultato di agente, provider o connessione è simulato. Il backend è testato in
-modo isolato con provider finto e test e2e; non è ancora chiamato dalle schermate.
+modo isolato con provider finto e test e2e; il client TS esiste e ha i suoi
+test, ma le schermate non lo chiamano ancora (B2/B3).
 
 ## 7. Prossimi passi immediati
 
@@ -218,14 +234,13 @@ modo isolato con provider finto e test e2e; non è ancora chiamato dalle scherma
    read-only v1, chiarimenti `ask`, streaming token v1, verifier con evidenze
    reali, sandbox R2, `http.fetch`, workflow CRUD/validazione, agenti/team
    CRUD/validazione e hardening di sicurezza sono già nel runtime.
-2. Generare i client TypeScript e Kotlin dal contratto e collegare Home,
-   Utilizzo, Conversazioni e Provider e chiavi agli endpoint reali (inclusi
-   auto_prompt, max_loop_rounds e plan_review), rimuovendo le fixture solo
-   quando il flusso è verificato. Eliminare il CSS legacy residuo e chiudere i
-   problemi noti di a11y (target, dettagli mobile).
-3. Aggiungere il guscio Tauri e un RPM Fedora di sviluppo con pairing,
-   bootstrap e keyring; completare Android (rete, pairing, chat, approvazioni,
-   notifiche) e verificarlo su dispositivo.
+2. Collegare Home, Conversazioni, Utilizzo e Provider e chiavi agli endpoint
+   reali con il client TS generato (B2/B3: chat + SSE + stop, poi provider e
+   chiavi via admin+step-up), rimuovendo le fixture solo quando il flusso è
+   verificato; generare il client Kotlin e completare Android.
+3. Guscio Tauri reale (tray, notifiche, keyring, step-up nativo) e RPM Fedora
+   di sviluppo con daemon e unità `systemd --user`; verificare su dispositivo
+   Android (rete, pairing, chat, approvazioni, notifiche).
 4. CI multipiattaforma (Tauri, Android, screenshot), firme, SBOM, pen test
    residui e release 0.1.
 
