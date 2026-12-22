@@ -482,6 +482,26 @@ class ModelRefreshRequest(BaseModel):
 
 
 # =========================================================================
+# Backup e ripristino (B-11)
+# =========================================================================
+class BackupCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    include_secrets: StrictBool
+    passphrase: str | None = Field(default=None, max_length=1024)
+    label: str | None = Field(default=None, max_length=200)
+
+
+class BackupRestoreRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirm: StrictBool
+    passphrase: str | None = Field(default=None, max_length=1024)
+    target: str | None = Field(default=None, max_length=4096)
+    verify_integrity: StrictBool = True
+
+
+# =========================================================================
 # Progetti, run, approvazioni (harness)
 __all__ = [
     "AgentBudgetInput",
@@ -489,6 +509,8 @@ __all__ = [
     "AgentProfileCreate",
     "AgentProfileUpdate",
     "ApprovalDecisionRequest",
+    "BackupCreateRequest",
+    "BackupRestoreRequest",
     "BootstrapRequest",
     "BudgetInput",
     "ConversationCreate",

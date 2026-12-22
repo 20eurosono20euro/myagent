@@ -23,6 +23,38 @@
 
 **Release e deploy.** Nessun workflow di release, upload, canale o ambiente protetto; nessun tag, changelog, note, checklist Q-06; nessuna procedura di rollback o test upgrade; chiavi di firma non definite. **Versioning incoerente**: Python `0.1.0.dev0`, root/desktop/Android `0.1.0-preview`; nessuna fonte unica né policy SemVer. **Backup/restore (B-11) assente**: nessun endpoint/CLI di backup o ripristino (grep su router e CLI), nessun test in directory pulita (criterio MVP 6 non soddisfatto). **Diagnostica**: `doctor`, `/health` e log JSON redatti esistono; A-11 (report diagnostico, metriche locali, export/support bundle) no. **Docs utente/installazione/runbook** assenti (README = anteprima dev). Q-05 (pen test) assente.
 
+### Aggiornamento C4 (22/12/2026) — guscio Tauri reale e RPM Fedora
+
+Lo stato sopra è quello dell'analisi del 21/12; dopo C4 il quadro è cambiato:
+
+- **Guscio Tauri 2 (F-01) — fatto in `apps/desktop/src-tauri/`**: tray con
+  stato servizio e avvio/arresto/riavvio via adapter allowlist
+  `systemctl --user` (doppio clic per fermare), chiusura finestra → tray,
+  single-instance, `--hidden` per autostart, notifiche (plugin notification),
+  autostart (plugin autostart) e comandi nativi `native_bootstrap`,
+  `native_step_up`, `native_refresh`, `keyring_save/load/clear_session`,
+  `native_notify`, `autostart_get/set`, `service_status`, `service_action`.
+  Capability `core:default`; CSP self + IPC + solo `127.0.0.1:8765/8766`;
+  `withGlobalTauri: true` (nessuna dipendenza npm aggiunta); updater spento
+  (su RPM l'aggiornamento resta `dnf`). Dettagli e contratto JS:
+  [ADR-0024](../adr/0024-tauri-shell-and-packaging.md) e
+  `apps/desktop/src-tauri/README.md`.
+- **RPM reale (`packaging/myagent-desktop.spec` + `packaging/build-rpm.sh`)**:
+  binario, desktop entry, icona, AppStream, unità `systemd --user`, launcher
+  `/usr/bin/myagentd`, installer `/usr/bin/myagentd-install-daemon` e sorgenti
+  del daemon in `/usr/lib/myagent/daemon`; venv per-utente in
+  `~/.local/share/myagent/venv` (niente sidecar PyInstaller, ADR-0023). Build
+  in container `fedora:42`; evidenza in ADR-0024. Firma RPM e repo non fatti.
+- **Restano aperti**: collegamento delle schermate della UI ai comandi nativi
+  (B2/F-02, lato UI/Muse), firma RPM, DEB/AppImage/Flatpak e updater (oltre
+  0.1). L'unità è funzionante ma lock single-writer e hardening aggiuntivo
+  restano di B-14. **Aggiornato dopo C4**: backup/ripristino (B-11) è
+  implementato (API admin + CLI, 9 test in directory pulita, vedi
+  `docs/api/contract.md` §8 e `services/myagentd/README.md`); job CI Tauri
+  aggiunto in `.github/workflows/ci.yml` (ubuntu-24.04: fmt/clippy/test/build
+  release con dist Vite); `httpx` è ora tra le dipendenze runtime in
+  `services/myagentd/pyproject.toml` (rimosso il workaround dall'installer).
+
 ## 3. Prerequisiti (prima dei pacchetti)
 
 1. Contratto stabile + client TS generato (T-05, chiusura drift in `api-conformance.md`); altrimenti il guscio si lega a un'API che cambia.

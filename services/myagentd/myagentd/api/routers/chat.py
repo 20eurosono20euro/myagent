@@ -21,7 +21,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from myagentd.api.deps import (
     assert_scope,
@@ -40,6 +40,7 @@ from myagentd.core.errors import AppError, unauthenticated, validation_error
 from myagentd.core.logging import iso_z
 from myagentd.core.version import API_PREFIX
 from myagentd.db.models import EventRecord
+from myagentd.db.repositories import EventRepository
 
 router = APIRouter(prefix=API_PREFIX, tags=["conversations"])
 
@@ -242,8 +243,10 @@ def create_events_ticket(request: Request, actor: AuthContext = Depends(require_
             action=f"Riprova tra {max(1, result.reset_after)} secondi.",
             headers=rate_limit_headers(result),
         )
-    ticket = container.chats.issue_stream_ticket(actor.workspace_id)
-    return JSONResponse(status_code=201, content=ticket, headers={"Cache-Control": "no-store"})
+    ticket = container.chats.issue_stream_ticket(actor.workspace_id, device_id=actor.device_id)
+    headers = rate_limit_headers(result)
+    headers["Cache-Control"] = "no-store"
+    return JSONResponse(status_code=201, content=ticket, headers=headers)
 
 
 def _event_envelope(event: EventRecord) -> dict[str, Any]:
@@ -299,11 +302,14 @@ async def stream_events(
             raise unauthenticated(
                 "Autenticazione richiesta: Bearer token oppure ticket SSE monouso (?ticket=...)."
             )
-        workspace_id = container.chats.consume_stream_ticket(ticket)
-        if workspace_id is None:
+        consumed = container.chats.consume_stream_ticket(ticket)
+        if consumed is None:
             raise unauthenticated("Ticket SSE non valido, scaduto o già utilizzato.")
-        # Il ticket è monouso e non porta il device: si limita per workspace.
-        stream_key = f"workspace:{workspace_id}"
+        workspace_id, ticket_device_id = consumed
+        # F-13: il ticket è legato al dispositivo che lo ha emesso, quindi il
+        # limite connessioni/rate resta per device anche senza Authorization;
+        # fallback per-workspace solo per ticket storici senza device.
+        stream_key = f"device:{ticket_device_id}" if ticket_device_id else f"workspace:{workspace_id}"
     cursor_raw = after if after is not None else last_event_id
     cursor = 0
     if cursor_raw is not None and cursor_raw != "":
@@ -314,8 +320,12 @@ async def stream_events(
         if cursor < 0:
             raise validation_error("`after`/`Last-Event-ID` non può essere negativo.")
     with container.db.session() as session:
-        latest = int(session.scalar(select(func.coalesce(func.max(EventRecord.seq), 0))) or 0)
-    if cursor > latest or latest - cursor > settings.event_stream_max_gap:
+        events_repo = EventRepository(session)
+        # F-13: cursore e gap calcolati sul solo workspace, non sul MAX(seq)
+        # globale (multi-workspace non espone conteggi/eventi altrui).
+        latest = events_repo.latest_seq(workspace_id)
+        newer = events_repo.count_after(workspace_id, cursor)
+    if cursor > latest or newer > settings.event_stream_max_gap:
         raise AppError(
             "event_cursor_expired",
             detail="Il cursore eventi è troppo vecchio o non valido: ricarica lo stato e riapri lo stream.",

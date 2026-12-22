@@ -2635,7 +2635,7 @@ export interface paths {
         put?: never;
         /**
          * Avvia il ripristino da un backup
-         * @description Avvia un ripristino asincrono da un backup: richiede `confirm=true`, verifica l'integrita' del backup (`verify_integrity`, default true) e, se il backup e' cifrato, la passphrase write-only; `target` e' opzionale. Operazione distruttiva/sensibile: sessione admin recente, audit e stato consultabile su `/restores/{restore_id}`. 409 con `code: restore_failed` se il ripristino non puo' partire o l'integrita' non e' verificata (dettaglio redatto); gli errori successivi sono nello stato del job. Da confermare: target e forma del job di ripristino.
+         * @description Avvia un ripristino asincrono da un backup: richiede `confirm=true`, verifica l'integrita' del backup (`verify_integrity`, default true) e, se il backup e' cifrato, la passphrase write-only; `target` e' opzionale. Operazione distruttiva/sensibile: sessione admin recente, audit e stato consultabile su `/restores/{restore_id}`. 409 con `code: restore_failed` se il ripristino non puo' partire o l'integrita' non e' verificata (dettaglio redatto); gli errori successivi sono nello stato del job. `target` e' la directory di destinazione del layout ripristinato (`<target>/<db-name>`, `<target>/config/...`, e con segreti `vault.json`/`server_identity.key`): l'API rifiuta con `409 restore_failed` la directory dati attiva e target non vuoti; il ripristino in-place sul daemon fermo si fa da CLI (`myagentd restore --force`). Job persistiti su disco; un job rimasto `queued`/`running` dopo un riavvio viene riconciliato a `failed`.
          */
         post: operations["restoreBackup"];
         delete?: never;
@@ -4003,7 +4003,7 @@ export interface components {
             mode: components["schemas"]["RunMode"];
             autonomy?: components["schemas"]["Autonomy"];
             /**
-             * @description Solo `mode="agent"`: abilita Auto Prompting v2 con loop annidati e verifier `model_self_review`. In `chat` e' rifiutato con 400.
+             * @description Solo `mode="agent"`: abilita Auto Prompting v2 con loop annidati e verifier modello (di default `model_self_review`; configurabile via `MYAGENTD_VERIFIER_*`; l'override per run `input.verifier` e' solo su `POST /runs`). In `chat` e' rifiutato con 400.
              * @default false
              */
             auto_prompt: boolean;
@@ -4120,9 +4120,9 @@ export interface components {
             /** @description Token totali massimi (ingress+egress). */
             max_tokens?: number;
             max_cost_usd?: components["schemas"]["DecimalString"];
-            /** @description Concorrenza massima (sub-run/tool in parallelo) consentita al run/team. */
+            /** @description Concorrenza massima (sub-run/tool in parallelo) consentita al run/team. Il runtime attuale e' seriale: accetta solo 1; valori maggiori -> 400 validation_error. */
             max_concurrency?: number;
-            /** @description Token massimi per singolo step. */
+            /** @description Token massimi per singola chiamata LLM (piano, task, verifier/ revisore): inviato al provider come max_tokens effettivo = min( max_tokens_per_step, token residui del run inclusi figli e stime degli stream interrotti). Valore 0 esaurisce il budget senza chiamate; il budget e' ricontrollato dopo la chiamata. */
             max_tokens_per_step?: number;
             /** @description Numero massimo di chiamate tool. */
             max_tool_calls?: number;
@@ -4209,12 +4209,12 @@ export interface components {
             /** @description Riferimento all'evidenza (es. nome test/comando); nessun path host del client. */
             reference?: string | null;
         };
-        /** @description Risultato della verifica con evidenze. In Auto Prompting v2 l'harness raccoglie prima evidenze reali (`file` dal checkpoint, `command` dallo step shell del round) e poi quelle del `model_self_review`. `verified` richiede verdetto verified, almeno una reviewer passed, almeno una reale passed e nessuna reale failed; un comando fallito forza `failed`. Senza evidenza reale il risultato e' `unverified`. Il verifier non e' indipendente. */
+        /** @description Risultato della verifica con evidenze. In Auto Prompting v2 l'harness raccoglie prima evidenze reali (`file` dal checkpoint, `command` dallo step shell del round) e poi quelle del reviewer, una chiamata LLM separata senza tool e in contesto pulito. `verifier` e' `model_self_review` quando provider e modello del revisore coincidono con quelli del generatore, `independent` quando differiscono davvero (configurazione `MYAGENTD_VERIFIER_*` o override del run), e `independent_unavailable` quando un revisore indipendente e' configurato o richiesto ma non disponibile o risolto sullo stesso target del generatore (fail-closed: stato `unverified`, solo evidenze reali, `feedback` esplicito, nessun fallback silenzioso). `verified` richiede verdetto verified, almeno una reviewer passed, almeno una reale passed e nessuna reale failed; un comando fallito forza `failed`. Senza evidenza reale il risultato e' `unverified`; un verifier non parsabile o fallito non produce mai `verified`. */
         Verification: {
             status: components["schemas"]["VerificationStatus"];
             /** @description Evidenze raccolte dalla verifica (puo' essere vuoto). */
             evidence: components["schemas"]["VerificationEvidence"][];
-            /** @description Verificatore (es. test-runner, lint, reviewer, agente). Con Auto Prompting v2 e' `model_self_review`: stessa famiglia di modello, senza tool, non e' una verifica indipendente. */
+            /** @description Verificatore (es. test-runner, lint, reviewer, agente). Con Auto Prompting v2 e' `model_self_review` (stesso provider/modello del generatore), `independent` (provider e/o modello del revisore differenti da quelli del generatore) oppure `independent_unavailable` (revisore indipendente configurato/richiesto ma non disponibile: stato `unverified`, fail-closed). L'etichetta riflette sempre il target realmente usato. */
             verifier: string | null;
             /** @description Round Auto Prompting che ha prodotto la verifica, se applicabile. */
             round?: number;
@@ -4396,9 +4396,17 @@ export interface components {
          *     incrociata). `idempotency` e' il campo citato dal contratto nel body;
          *     preferire l'header `Idempotency-Key` (la semantica del campo e' da
          *     confermare). `input.auto_prompt=true` abilita Auto Prompting v2 con loop
-         *     annidati (round -> task -> tool) e verifier `model_self_review`;
+         *     annidati (round -> task -> tool) e verifier configurabile (default
+         *     `model_self_review`);
          *     `input.plan_review=true` (richiede `auto_prompt=true`) ferma il run dopo
          *     il piano iniziale per la revisione.
+         *     `input.verifier` (solo con `auto_prompt=true`, altrimenti 400) e'
+         *     `{provider_id?, model?, require_independent?}`: chiavi sconosciute,
+         *     stringhe vuote o tipi errati -> 400 `validation_error`; precedenza
+         *     campo per campo: `input.verifier` > `MYAGENTD_VERIFIER_PROVIDER_ID` /
+         *     `MYAGENTD_VERIFIER_MODEL` / `MYAGENTD_VERIFIER_REQUIRE_INDEPENDENT`.
+         *     Un revisore configurato ma non disponibile fallisce in modo chiuso
+         *     (`verification.verifier=independent_unavailable`, stato `unverified`).
          *     `permission_mode` e' top-level (accanto ad `autonomy`); `input.permission_mode`
          *     e' rifiutato con 400. Precedenza: nessuno dei due -> default; solo
          *     `permission_mode` -> `autonomy` derivata per compatibilita'; solo
@@ -4737,7 +4745,7 @@ export interface components {
             status: components["schemas"]["VerificationStatus"];
             /** @description Numero di evidenze raccolte (il dettaglio e' in Run.verification). */
             evidence_count: number;
-            /** @description Verificatore (es. test-runner, reviewer); da confermare. */
+            /** @description Stesso valore di `Run.verification.verifier` (Auto Prompting v2: `model_self_review`, `independent`, `independent_unavailable`). */
             verifier: string | null;
             /** @description Round Auto Prompting che ha prodotto la verifica, se applicabile. */
             round?: number;
@@ -6077,12 +6085,15 @@ export interface components {
             started_at?: string | null;
             /** Format: date-time */
             finished_at?: string | null;
+            /** @description Etichetta opzionale fornita alla creazione (eco del campo `label` di `BackupCreateRequest`). */
+            label?: string | null;
             include_secrets: boolean;
             /** @description True se il backup e' cifrato (richiesto quando include segreti). */
             encrypted: boolean;
             size_bytes?: number | null;
             /** @description Checksum del backup per la verifica di integrita'. */
             sha256?: string | null;
+            /** @description Errore del job (solo se `status=failed`), redatto; per un backup fallito `code` e' `backup_failed` (ErrorSummary.code e' libero). */
             error?: components["schemas"]["ErrorSummary"] | null;
         };
         /** @description Avvio backup. Con `include_secrets=true` il backup e' cifrato e la `passphrase` e' obbligatoria (write-only, mai restituita o loggata). */
@@ -6094,7 +6105,7 @@ export interface components {
             include_secrets: boolean;
             /** @description Passphrase write-only per il backup cifrato; mai restituita, loggata o emessa negli eventi. */
             passphrase?: string | null;
-            /** @description Etichetta opzionale del backup (proposta; da confermare). */
+            /** @description Etichetta opzionale del backup (max 200 caratteri; restituita nel campo `label` di `Backup`). */
             label?: string | null;
         };
         BackupPage: components["schemas"]["PageInfo"] & {
@@ -6106,10 +6117,10 @@ export interface components {
             confirm: boolean;
             /** @description Passphrase del backup cifrato (write-only); richiesta se il backup e' cifrato. */
             passphrase?: string | null;
-            /** @description Target del ripristino (es. directory dati/workspace); default: directory dati del backend. Da confermare. */
+            /** @description Directory di destinazione del layout ripristinato (vuota o inesistente, fuori dallo store dei backup e diversa dalla directory dati attiva del daemon; altrimenti 409 restore_failed). Default: directory dati del backend (restore in-place sconsigliato a daemon vivo; la CLI supporta in-place con --force a daemon fermo). */
             target?: string | null;
             /**
-             * @description Verifica l'integrita' (checksum) del backup prima del ripristino.
+             * @description Verifica l'integrita' (checksum) del backup prima del ripristino; con false `RestoreJob.integrity_verified` resta null ma i controlli strutturali/manifest/SQLite integrita' vengono comunque eseguiti all'applicazione.
              * @default true
              */
             verify_integrity: boolean;

@@ -1,0 +1,43 @@
+#!/bin/sh
+# Installs/updates the per-user myagentd venv from the sources shipped in the
+# myagent-desktop RPM (/usr/lib/myagent/daemon). Needs network access for the
+# Python dependencies (PyPI); no root required. PyInstaller is NOT used: the
+# daemon runs as a systemd --user service from this venv (ADR-0023/ADR-0024).
+set -eu
+
+SRC="${MYAGENT_DAEMON_SRC:-/usr/lib/myagent/daemon}"
+VENV="${MYAGENT_DAEMON_VENV:-${XDG_DATA_HOME:-${HOME:-/nonexistent}/.local/share}/myagent/venv}"
+PYTHON="${PYTHON:-python3}"
+
+if ! command -v "$PYTHON" >/dev/null 2>&1; then
+    echo "myagentd-install-daemon: python3 non trovato (serve Python >= 3.12)." >&2
+    exit 1
+fi
+if ! "$PYTHON" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)'; then
+    echo "myagentd-install-daemon: serve Python >= 3.12 (trovato: $("$PYTHON" --version 2>&1))." >&2
+    exit 1
+fi
+if [ ! -f "$SRC/pyproject.toml" ]; then
+    echo "myagentd-install-daemon: sorgenti del daemon non trovati in $SRC." >&2
+    echo "Installa il pacchetto myagent-desktop (RPM) che li fornisce." >&2
+    exit 1
+fi
+
+if [ ! -x "$VENV/bin/python" ]; then
+    echo "Creo il venv per-utente in $VENV"
+    mkdir -p "$(dirname "$VENV")"
+    "$PYTHON" -m venv "$VENV"
+fi
+
+echo "Installo myagentd e le sue dipendenze (serve rete verso PyPI)..."
+"$VENV/bin/python" -m pip install --upgrade pip >/dev/null
+# Le dipendenze runtime (incluso httpx) sono dichiarate in pyproject.toml.
+"$VENV/bin/python" -m pip install --upgrade "$SRC"
+
+echo
+echo "myagentd installato in: $VENV"
+echo "Avvia e abilita il servizio utente:"
+echo "  systemctl --user daemon-reload"
+echo "  systemctl --user enable --now myagentd.service"
+echo "Stato:  systemctl --user status myagentd.service"
+echo "Primo avvio: apri mYagent dal menu (o lancia myagent-desktop)."

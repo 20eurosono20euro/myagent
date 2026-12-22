@@ -89,7 +89,48 @@ Questi limiti vanno comunicati chiaramente nella documentazione utente.
   valida viene rifiutato. Le ACL Tailscale sono una seconda barriera, non
   l'unica.
 
-**Stato implementato (21 dicembre 2026).**
+**Stato implementato (aggiornato al 22 dicembre 2026, C5).**
+
+> **Aggiornamento C5 (22/12/2026)** — chiusi o ridotti i residui dichiarati:
+> - **Redazione centralizzata (F-06/N-01):** `AuditRepository.append` redige da
+>   sé `details` (hash calcolato sul dato redatto; fallback su un redactor di
+>   processo impostato da `AuthService`/`RuntimeService`); note manuali di piano,
+>   `decision_note` e `approval_view` passano dal redactor. Test in
+>   `tests/test_security_residuals.py`. Residuo: righe DB legacy redatte solo in
+>   lettura.
+> - **Budget/token al provider (F-14):** il motore invia `max_tokens` derivato
+>   dal budget residuo (inclusi figli e token stimati di stream interrotti) e da
+>   `max_tokens_per_step`, con controllo post-chiamata; stream interrotti
+>   registrano token stimati in `checkpoint.interrupted_usage`/
+>   `step.output.estimated_usage`/audit `estimated_tokens` (nessun `UsageEvent`,
+>   costo sconosciuto); `max_tokens_per_step=0` esaurisce il budget senza
+>   chiamate; `max_concurrency>1` è rifiutato con `400 validation_error` (worker
+>   seriale). Residui: la chiamata finale di un subagente può superare il
+>   proprio residuo (il parent lo conta alla chiamata successiva); retry azzera
+>   il budget per-run; l'adapter fake ignora il cap.
+> - **Limiti (F-12):** `fs.read` fa `stat` e legge al massimo `max_bytes+1`;
+>   `input.task` limitato a 16.000 caratteri; DNS con timeout (thread) e
+>   deadline totale in `http.fetch`; `list_approvals` paga con `LIMIT
+>   page_size+1` e join per progetto. Residuo: `usage_summary` aggrega ancora in
+>   Python.
+> - **Ticket/cursore SSE (F-13):** il ticket porta il `device_id` che lo ha
+>   emesso (bucket limiter `device:{id}`), `POST /events/ticket` restituisce
+>   anche `X-RateLimit-*`; il gap del cursore è calcolato sugli eventi del
+>   workspace (`latest_seq(workspace_id)` + `count_after`) e non su `MAX(seq)`
+>   globale. Residui: ticket in query string (EventSource) con TTL breve, bearer
+>   se rubato; limiter in memoria.
+> - **Rewind (F-09):** le scritture usano dirfd/`O_DIRECTORY|O_NOFOLLOW` e file
+>   temporanei `O_EXCL|O_NOFOLLOW` con `os.replace` dirfd-relativo; un symlink
+>   che sostituisce una directory durante il restore fa saltare il file senza
+>   scrivere fuori root (test). Residuo: nessun lock di progetto (race tra
+>   processi locali).
+> - **Istruzioni di progetto (F-04):** `AGENTS.md`/`CLAUDE.md` sono passati al
+>   modello come contenuto non fidato del repository delimitato
+>   (`<project_file trust="untrusted">`), non più come system prompt; restano
+>   leggibili come dati e non hanno digest/conferma di approvazione.
+>
+> Dettaglio e criteri in `docs/planning/03-security.md` e
+> `services/myagentd/tests/test_security_residuals.py` (19 test).
 
 - **Root di progetto (F-01):** la root deve essere una directory dedicata con
   almeno due componenti; sono rifiutate `/`, le directory di primo livello di
@@ -111,8 +152,9 @@ Questi limiti vanno comunicati chiaramente nella documentazione utente.
   anche contenuti/errori dei messaggi finali, verifiche, note di approvazione
   scritte dal motore e payload audit del motore. Limiti: i frammenti di un
   segreto spezzato su più delta SSE possono comparire nei delta già emessi;
-  `runtime/service.py` (note manuali di piano e viste approvazione) e chiamate
-  dirette future ad `AuditRepository` non passano ancora tutte dal redactor.
+  dal 22/12/2026 (C5) note manuali, `decision_note`, `approval_view` e ogni
+  chiamata ad `AuditRepository` passano dal redactor (vedi aggiornamento C5
+  sopra).
 - **Cancel/pausa durante chiamata LLM (F-07):** lo stato del run viene
   ricontrollato dopo ogni chiamata LLM e prima di ogni tool; un cancel/pausa
   concorrente non esegue tool e non sovrascrive lo stato terminale.
@@ -120,10 +162,12 @@ Questi limiti vanno comunicati chiaramente nella documentazione utente.
   `id_rsa*`, `id_ed25519*`, `.netrc`, `.npmrc`, `.pypirc`, `.gitconfig`,
   `.git-credentials`, `credentials*`, `*.p12`, `*.pfx`, `*.kdbx`, `*.token`.
   Il rewind è rifiutato se un altro run dello stesso progetto è attivo e
-  rivalida i path prima di ogni scrittura; resta una finestra TOCTOU su
-  symlink (nessun `openat2`/dirfd in v1).
+  rivalida i path prima di ogni scrittura; dal 22/12/2026 (C5) le scritture
+  usano dirfd/`O_NOFOLLOW` (nessuna scrittura fuori root via symlink; resta
+  l'assenza di un lock di progetto tra processi locali).
 - **Rate limit e API (F-10..F-16):** refresh limitato per dispositivo, pairing
-  per sessione, ticket SSE per device/workspace, limite connessioni SSE,
+  per sessione, ticket SSE legato al dispositivo (dal 22/12/2026 C5; bucket
+  `device`), limite connessioni SSE,
   body limitato (`413 payload_too_large`), scope `read < write < approve`
   applicati alle route operatore. I limiter sono in memoria per processo;
   i token sconosciuti ricadono nel bucket del peer.

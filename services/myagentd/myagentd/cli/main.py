@@ -1,9 +1,13 @@
-"""Entry point CLI: `myagentd serve`, `myagentd doctor`, `myagentd version`.
+"""Entry point CLI: `myagentd serve`, `doctor`, `version`, `backup`, `restore`.
 
 La passphrase del vault può arrivare da `MYAGENTD_VAULT_PASSPHRASE` o da
 `--passphrase-file` (file con permessi non leggibili da altri: si avvisa se i
 permessi sono troppo aperti). Non viene mai accettata come argomento della
 riga di comando, dove sarebbe visibile in `ps`.
+
+`backup`/`restore` (B-11) funzionano anche senza daemon: la passphrase del
+backup cifrato arriva da `--passphrase-file` o da `MYAGENTD_BACKUP_PASSPHRASE`
+(mai in argv) e non viene mai stampata.
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ from myagentd.db.migrate import current_revision, head_revision
 EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_USAGE = 2
+BACKUP_PASSPHRASE_ENV = "MYAGENTD_BACKUP_PASSPHRASE"
 
 
 def read_passphrase_file(path: Path) -> str:
@@ -229,6 +234,124 @@ def cmd_bootstrap_token(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _path_overrides(args: argparse.Namespace) -> dict[str, Any]:
+    mapping = {
+        "data_dir": getattr(args, "data_dir", None),
+        "config_dir": getattr(args, "config_dir", None),
+        "runtime_dir": getattr(args, "runtime_dir", None),
+        "log_dir": getattr(args, "log_dir", None),
+        "db_path": getattr(args, "db_path", None),
+    }
+    return {key: value for key, value in mapping.items() if value is not None}
+
+
+def _backup_passphrase(args: argparse.Namespace, *, required: bool) -> str | None:
+    """Legge la passphrase write-only del backup (file 0600 oppure env)."""
+
+    path = getattr(args, "passphrase_file", None)
+    value: str | None
+    if path is not None:
+        value = read_passphrase_file(Path(path))
+    else:
+        raw = os.environ.get(BACKUP_PASSPHRASE_ENV)
+        value = raw.strip() if raw and raw.strip() else None
+    if required and not value:
+        raise ValueError(
+            "passphrase obbligatoria con --include-secrets: usa --passphrase-file "
+            f"oppure la variabile {BACKUP_PASSPHRASE_ENV}"
+        )
+    return value
+
+
+def cmd_backup(args: argparse.Namespace) -> int:
+    """Crea un backup consistente (DB + config non segrete, cifrato se include segreti)."""
+
+    try:
+        settings = build_settings(**_path_overrides(args))
+    except ValidationError as exc:
+        print(f"errore di configurazione: {_format_validation_error(exc)}", file=sys.stderr)
+        return EXIT_USAGE
+    try:
+        passphrase = _backup_passphrase(args, required=bool(args.include_secrets))
+    except ValueError as exc:
+        print(f"errore: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    if passphrase is not None and not args.include_secrets:
+        print(
+            "errore: la passphrase è ammessa solo con --include-secrets (backup cifrato).",
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
+    paths = settings.resolve_paths()
+    from myagentd.backup import BackupError, BackupService
+    from myagentd.core.errors import AppError
+    from myagentd.db.engine import Database
+
+    db: Database | None = None
+    if paths.db_path.exists():
+        db = Database(
+            paths.db_path,
+            busy_timeout_ms=settings.db_busy_timeout_ms,
+            synchronous=settings.db_synchronous,
+        )
+    service = BackupService(
+        settings=settings, paths=paths, db=db, audit_actor_type="cli", audit_actor_id="local"
+    )
+    try:
+        report = service.run_backup_sync(
+            include_secrets=bool(args.include_secrets),
+            passphrase=passphrase,
+            label=args.label,
+            output_dir=Path(args.output_dir) if args.output_dir else None,
+        )
+    except BackupError as exc:
+        print(f"errore: {exc.message}", file=sys.stderr)
+        return EXIT_ERROR
+    except AppError as exc:
+        print(f"errore: {exc.detail}", file=sys.stderr)
+        return EXIT_USAGE
+    finally:
+        if db is not None:
+            db.dispose()
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return EXIT_OK
+
+
+def cmd_restore(args: argparse.Namespace) -> int:
+    """Ripristina un backup (file o backup_id) in una directory pulita."""
+
+    try:
+        settings = build_settings(**_path_overrides(args))
+    except ValidationError as exc:
+        print(f"errore di configurazione: {_format_validation_error(exc)}", file=sys.stderr)
+        return EXIT_USAGE
+    try:
+        passphrase = _backup_passphrase(args, required=False)
+    except ValueError as exc:
+        print(f"errore: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    paths = settings.resolve_paths()
+    from myagentd.backup import BackupError, BackupService
+
+    service = BackupService(
+        settings=settings, paths=paths, db=None, audit_actor_type="cli", audit_actor_id="local"
+    )
+    target = Path(args.target) if args.target else paths.data_dir
+    try:
+        report = service.run_restore_sync(
+            source=args.source,
+            target=target,
+            passphrase=passphrase,
+            verify_integrity=not args.no_verify,
+            overwrite=bool(args.force),
+        )
+    except BackupError as exc:
+        print(f"errore: {exc.message}", file=sys.stderr)
+        return EXIT_ERROR
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return EXIT_OK
+
+
 def _format_validation_error(exc: ValidationError) -> str:
     parts: list[str] = []
     for error in exc.errors():
@@ -307,6 +430,62 @@ def build_parser() -> argparse.ArgumentParser:
     )
     boot.add_argument("--data-dir", default=None, help="directory dati")
     boot.set_defaults(func=cmd_bootstrap_token)
+
+    backup = sub.add_parser(
+        "backup",
+        help="crea un backup consistente (DB SQLite online + config non segrete; segreti solo se cifrati)",
+        allow_abbrev=False,
+    )
+    _add_path_args(backup)
+    backup.add_argument(
+        "--include-secrets",
+        action="store_true",
+        help="include i segreti in forma cifrata (richiede --passphrase-file o env)",
+    )
+    backup.add_argument(
+        "--passphrase-file",
+        default=None,
+        help=(f"file con la passphrase del backup (meglio se 0600; alternativa: {BACKUP_PASSPHRASE_ENV})"),
+    )
+    backup.add_argument("--label", default=None, help="etichetta opzionale del backup")
+    backup.add_argument(
+        "--output-dir",
+        default=None,
+        help="copia l'artefatto anche in questa directory (0600) per backup esterni",
+    )
+    backup.set_defaults(func=cmd_backup)
+
+    restore = sub.add_parser(
+        "restore",
+        help="ripristina un backup (file .myagentbackup o backup_id) in una directory pulita",
+        allow_abbrev=False,
+    )
+    _add_path_args(restore)
+    restore.add_argument("source", help="file .myagentbackup oppure backup_id nello store")
+    restore.add_argument(
+        "--target",
+        default=None,
+        help="directory di destinazione (default: directory dati del backend)",
+    )
+    restore.add_argument(
+        "--passphrase-file",
+        default=None,
+        help=(
+            "file con la passphrase del backup cifrato (meglio se 0600; alternativa: "
+            f"{BACKUP_PASSPHRASE_ENV})"
+        ),
+    )
+    restore.add_argument(
+        "--no-verify",
+        action="store_true",
+        help="salta la verifica dei checksum (sconsigliato)",
+    )
+    restore.add_argument(
+        "--force",
+        action="store_true",
+        help="sovrascrive i file del backup in un target non vuoto (daemon fermo)",
+    )
+    restore.set_defaults(func=cmd_restore)
     return parser
 
 
@@ -328,12 +507,15 @@ def main(argv: list[str] | None = None) -> int:
 _ = os
 
 __all__ = [
+    "BACKUP_PASSPHRASE_ENV",
     "EXIT_ERROR",
     "EXIT_OK",
     "EXIT_USAGE",
     "build_parser",
     "cmd_admin_token",
+    "cmd_backup",
     "cmd_bootstrap_token",
+    "cmd_restore",
     "main",
     "read_passphrase_file",
 ]

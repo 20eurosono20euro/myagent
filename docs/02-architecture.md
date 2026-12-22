@@ -695,9 +695,16 @@ dichiariamo numeri di performance finché non li misureremo sulla POC.
   provider, chiave, modello, run, latenza, esito, costo misurato o stimato.
   Stime dichiarate come tali; prezzi con snapshot e fonte.
 - **Trace**: `run → step → LLM/tool/child run`; UI timeline e export.
-- **Backup**: snapshot consistente DB + configurazioni non segrete; i segreti
-  richiedono un backup cifrato o vengono riesportati dal vault; test di
-  ripristino in CI/manuale.
+- **Backup (B-11, implementato il 22/12/2026)**: snapshot SQLite online
+  (WAL-safe) + configurazioni non segrete in
+  `<data_dir>/backups/<id>.myagentbackup` (0700/0600), manifest e checksum;
+  con `include_secrets=true` payload AES-256-GCM con chiave Argon2id (vault,
+  server identity e `credential_secrets` solo cifrati); con false i segreti
+  sono esclusi. API admin `/backup`, `/backups`, `/backups/{id}/restore`,
+  `/restores/{id}` + CLI `myagentd backup/restore`; test in directory pulita in
+  `tests/test_backup.py` (9). Rischio residuo: backup automatico
+  pre-migrazione (SVC-06) non ancora implementato; il ripristino in-place sul
+  daemon vivo va fatto da CLI col servizio fermo.
 - **Metriche**: locali, opt-in per export; nessuna telemetria remota obbligatoria.
 
 ## 15. Strategia di test

@@ -6,10 +6,11 @@ import hashlib
 import json
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from myagentd.core.ids import new_id
+from myagentd.core.redaction import Redactor, get_process_redactor
 from myagentd.db.base import utcnow
 from myagentd.db.models import (
     AuditEvent,
@@ -170,8 +171,13 @@ class AuditRepository:
 
     GENESIS_HASH = "0" * 64
 
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, redactor: Redactor | None = None) -> None:
         self.session = session
+        # Redazione centralizzata (F-06/N-01): nessun chiamante può persistere
+        # segreti in `details`, anche se dimentica di redigere. Il chiamante può
+        # passare il proprio Redactor; altrimenti si usa quello attivo del
+        # processo (lo stesso iniettato nel container) o `default_redactor`.
+        self.redactor = redactor or get_process_redactor()
 
     def _last_hash(self, workspace_id: str) -> str:
         stmt = (
@@ -195,6 +201,8 @@ class AuditRepository:
     ) -> AuditEvent:
         prev_hash = self._last_hash(workspace_id)
         event_id = new_id("aud")
+        redacted = self.redactor.redact(details or {})
+        safe_details: dict[str, Any] = redacted if isinstance(redacted, dict) else {}
         payload = json.dumps(
             {
                 "id": event_id,
@@ -204,7 +212,7 @@ class AuditRepository:
                 "action": action,
                 "target_type": target_type,
                 "target_id": target_id,
-                "details": details or {},
+                "details": safe_details,
             },
             sort_keys=True,
             separators=(",", ":"),
@@ -219,7 +227,7 @@ class AuditRepository:
             action=action,
             target_type=target_type,
             target_id=target_id,
-            details=details or {},
+            details=safe_details,
             prev_hash=prev_hash,
             hash=digest,
         )
@@ -260,8 +268,25 @@ class EventRepository:
         self.session.flush()
         return event
 
-    def latest_seq(self) -> int:
-        value = self.session.scalar(text("SELECT COALESCE(MAX(seq), 0) FROM events"))
+    def latest_seq(self, workspace_id: str | None = None) -> int:
+        if workspace_id is None:
+            value = self.session.scalar(text("SELECT COALESCE(MAX(seq), 0) FROM events"))
+            return int(value or 0)
+        value = self.session.scalar(
+            select(func.coalesce(func.max(EventRecord.seq), 0)).where(
+                EventRecord.workspace_id == workspace_id
+            )
+        )
+        return int(value or 0)
+
+    def count_after(self, workspace_id: str, cursor: int) -> int:
+        """Numero di eventi del workspace con `seq > cursor` (per il gap del cursore SSE)."""
+
+        value = self.session.scalar(
+            select(func.count())
+            .select_from(EventRecord)
+            .where(EventRecord.workspace_id == workspace_id, EventRecord.seq > cursor)
+        )
         return int(value or 0)
 
 

@@ -321,7 +321,7 @@ Regole:
 
 | Metodo e path | Descrizione |
 |---|---|
-| `POST /api/v1/runs` | Avvia un run non legato a un messaggio (es. workflow/agente). Body `{kind:"agent"|"team"|"workflow", project_id?, conversation_id?, agent_id?, team_id?, workflow_id?, input, autonomy?, permission_mode?, budget?, idempotency?}`. `input.auto_prompt=true` abilita Auto Prompting v2 (7.1.1); `permission_mode` è top-level e precede l'autonomia legacy (7.5). `202` con run, header `Location` e `Idempotency-Key` obbligatoria. |
+| `POST /api/v1/runs` | Avvia un run non legato a un messaggio (es. workflow/agente). Body `{kind:"agent"|"team"|"workflow", project_id?, conversation_id?, agent_id?, team_id?, workflow_id?, input, autonomy?, permission_mode?, budget?, idempotency?}`. `input.auto_prompt=true` abilita Auto Prompting v2 (7.1.1); con `auto_prompt=true` è ammesso anche `input.verifier = {provider_id?, model?, require_independent?}` (7.1.1). `permission_mode` è top-level e precede l'autonomia legacy (7.5). `202` con run, header `Location` e `Idempotency-Key` obbligatoria. |
 | `GET /api/v1/runs` | Elenco paginato con filtri `status`, `kind`, `project_id`, `conversation_id`, `since` (run creati o aggiornati dopo l'istante ISO 8601). |
 | `GET /api/v1/runs/{run_id}` | Stato, piano, budget, costi, contatori, step summary, errore/azione consigliata; header `ETag` (`"<plan_version>"`). |
 | `POST /api/v1/runs/{run_id}/pause` | Pausa cooperativa; `202` con il run; `409` se già in stato non pausabile. |
@@ -348,12 +348,22 @@ Un run ha: `id`, `kind`, `status`, `mode`, `autonomy`, `permission_mode`, `proje
 `usage` (`tokens_in`, `tokens_out`, `tokens_cache`, `cost_usd`, `estimated`),
 `plan_version` (`0` = nessun piano ancora; il primo piano creato è versione 1),
 `verification` (`status: verified|unverified|failed`,
-`evidence[]`, `verifier`, `checked_at` null se la verifica non è mai stata
-eseguita), `created_at`, `started_at`,
+`evidence[]`, `verifier` (`model_self_review` | `independent` |
+`independent_unavailable` in Auto Prompting v2, 7.1.1), `checked_at` null se la
+verifica non è mai stata eseguita), `created_at`, `started_at`,
 `finished_at`, `error?`, `trace_id`.
 
 `kind` è `chat|agent|team|workflow` per i run avviati dai client; `subagent` è
 riservato ai run figli creati dal tool `subagent` (7.1.4).
+
+Budget e cap (dal 22/12/2026, C5): `max_tokens_per_step` è il cap di token per
+singola chiamata LLM (piano, task, verifier/revisore) e viene inviato al
+provider come `max_tokens` effettivo = min(`max_tokens_per_step`, token residui
+del run inclusi figli e stime degli stream interrotti); un valore `0` esaurisce
+il budget senza effettuare chiamate. Il superamento del budget è ricontrollato
+dopo la chiamata. `max_concurrency` accetta solo `1` (worker seriale): valori
+maggiori sono rifiutati con `400 validation_error`. `input.task` è limitato a
+16.000 caratteri (`400 validation_error` oltre soglia).
 
 Stati: `queued`, `planning`, `running`, `waiting_approval`, `waiting_input`,
 `paused`, `verifying`, `interrupted`, `completed`, `failed`, `cancelled`,
@@ -381,13 +391,43 @@ Il piano è strutturato e versionato: `summary`, `assumptions[]`,
 permesso e non aggira policy o budget. Tutte le chiamate LLM (piano, task,
 verifier) consumano `max_iterations`, token, costo e tool call.
 
-Il verifier è una chiamata LLM separata **senza tool**, etichettata
-`verifier:"model_self_review"`: `verification.status` è `verified` solo con
-almeno un'evidenza avente `passed=true`; parse fallito, evidenza vuota o verdetto
-negativo danno `unverified`/`failed`. Il feedback viene conservato in
-`verification.feedback` quando rifiutato e usato per il replan. A fine round,
-senza round residui, il run può completare con verifica fallita/non verificata,
-non con un falso `verified`.
+Il verifier è una chiamata LLM separata **senza tool** e in contesto pulito
+(solo system+payload di verifica, nessun messaggio del generatore). L'etichetta
+`verification.verifier` riflette sempre il target realmente usato:
+`model_self_review` quando provider e modello del revisore coincidono con quelli
+del generatore; `independent` quando differiscono davvero; `independent_unavailable`
+quando un revisore indipendente è configurato o richiesto ma non disponibile o
+risolto sullo stesso target del generatore. Configurazione: `MYAGENTD_VERIFIER_PROVIDER_ID`,
+`MYAGENTD_VERIFIER_MODEL`, `MYAGENTD_VERIFIER_REQUIRE_INDEPENDENT`; override per
+run `input.verifier = {provider_id?, model?, require_independent?}` (solo con
+`auto_prompt=true`, altrimenti `400 validation_error`; chiavi sconosciute,
+stringhe vuote, lunghezza >200 o tipi errati → `400`; precedenza campo per
+campo: override > settings). Il provider pinnato usa una selezione separata dal
+pool (stesse regole enabled/cooldown/quarantena/lease/limiti/budget/quota group)
+e senza `model` esplicito usa il default del provider, non il modello del run.
+Fail-closed: se il revisore indipendente è configurato/richiesto ma non
+disponibile, `verification.status` è `unverified`, `verifier` è
+`independent_unavailable`, restano solo le evidenze reali, `feedback` spiega il
+motivo, `verification.updated` porta la stessa etichetta e l'audit registra
+`run.verifier.unavailable`; il run completa senza crash e senza fallback
+silenzioso a self-review. Usage, costo e iterazioni del revisore contano nel
+budget/usage del run e sono registrati sul provider/credenziale del revisore;
+streaming e `message.delta` non cambiano.
+
+**Istruzioni di progetto.** `AGENTS.md`/`CLAUDE.md` del repository della root
+vengono passati al modello come **contenuto non fidato del repository**,
+delimitato (`<project_file source="..." trust="untrusted">`), e non come
+system prompt: non hanno autorità di sistema; resta da aggiungere un
+digest/conferma esplicita delle modifiche (residuo F-04). `project.instructions`
+resta configurazione del dispositivo (creata dal dispositivo autorizzato).
+
+`verification.status` è `verified` solo con verdetto verified, almeno una
+evidenza reviewer `passed`, almeno una evidenza reale `passed=true` e nessuna
+reale failed; un comando fallito forza `failed`; parse fallito, evidenza vuota o
+verdetto negativo danno `unverified`/`failed` (mai un falso `verified`). Il
+feedback viene conservato in `verification.feedback` quando rifiutato e usato per
+il replan. A fine round, senza round residui, il run può completare con verifica
+fallita/non verificata, non con un falso `verified`.
 
 **Evidenze reali.** Prima del verifier l'harness raccoglie evidenze non
 modificabili dal modello: `kind:"file"` (diff tra checkpoint iniziale e ultimo
@@ -526,7 +566,11 @@ text/event-stream`.
   Failover solo prima del primo delta: dopo, l'errore è terminale per il
   tentativo (audit `run.stream_interrupted`), senza fallback silenzioso. Usage e
   costo sono registrati una volta a fine stream; nessun UsageEvent per stream
-  interrotti/falliti.
+  interrotti/falliti. I token di uno stream interrotto (dopo l'emissione del
+  primo delta, o per pausa/cancel) sono stimati (prompt/4, parziale/4) e
+  registrati in `step.output.estimated_usage`, `checkpoint.interrupted_usage` e
+  audit `estimated_tokens`; vengono conteggiati nel budget del run ma NON
+  producono `UsageEvent` né `usage.updated`; il costo resta sconosciuto (0).
 - **Limiti streaming v1**: run standalone, subagenti, plan/verify e task loop di
   Auto Prompting restano su `complete()` (nessun `message.delta` o un singolo
   delta finale in conversazione auto-prompt). Anthropic Messages usa lo
@@ -550,7 +594,7 @@ text/event-stream`.
 | `auto_review.failed` | `{run_id, tool_call_id, tool, error_code:"invalid_output"|"provider_error", reviewer_model?, provider_id?}` |
 | `usage.updated` | `{provider_id, credential_id?, model, tokens, cost, estimated}` |
 | `artifact.created` | `{artifact_id, run_id, step_id?, kind, name, size, sha256}` |
-| `verification.updated` | `{run_id, step_id?, status, evidence_count, verifier, round?}` |
+| `verification.updated` | `{run_id, step_id?, status, evidence_count, verifier, round?}`; `verifier` ha lo stesso valore veritiero di `Run.verification.verifier` (`model_self_review` \| `independent` \| `independent_unavailable`) |
 | `plan.updated` | `{run_id, plan_version, reason:"initial"|"replan"|"manual", task_count, summary?}`; `manual` dopo `PATCH /runs/{id}/plan` |
 | `plan.review.requested` | `{run_id, plan_version, task_count}` quando il run si ferma per Plan Review |
 | `plan.approved` | `{run_id, plan_version, approved_by}` dopo l'approvazione del piano |
@@ -582,8 +626,14 @@ data: {"id":"evt_01...","seq":482,"type":"message.delta","ts":"2026-12-20T12:00:
 - I delta non contengono provider key; il backend redige i campi sensibili.
 - Il client può usare SSE via `fetch` streaming con header Authorization
   (Tauri/Android) o, se serve `EventSource`, ottenere un ticket di stream
-  monouso a breve scadenza da `POST /api/v1/events/ticket` (da definire in
-  OpenAPI). Il ticket non sostituisce l'auth della sessione.
+  monouso a breve scadenza da `POST /api/v1/events/ticket` (`201`,
+  `Cache-Control: no-store`, header `X-RateLimit-Limit/Remaining/Reset`). Il
+  ticket è legato al dispositivo che lo ha emesso (bucket limiter `device:<id>`)
+  e ha TTL breve (60 s di default); resta un segreto bearer in query string (la
+  `EventSource` non consente header) e non sostituisce l'auth della sessione.
+- Il cursore/`event_cursor_expired` è calcolato sugli eventi del **workspace**
+  (`latest_seq(workspace_id)` e numero di eventi del workspace con `seq >
+  cursor` confrontato con `event_stream_max_gap`), non su `MAX(seq)` globale.
 
 ### 7.3 Approvazioni
 
@@ -651,8 +701,9 @@ a qualsiasi sessione valida; le route admin restano separate. Il body HTTP è
 limitato a `MYAGENTD_MAX_BODY_BYTES` (default 1 MiB; `413 payload_too_large`
 in `application/problem+json`, senza eco del contenuto; SSE in uscita non è
 interessato). Le connessioni SSE concorrenti sono limitate per dispositivo
-(`MYAGENTD_EVENT_MAX_CONNECTIONS_PER_DEVICE`, default 4; per i ticket
-EventSource il limite è per workspace); i ticket SSE sono rate-limited
+(`MYAGENTD_EVENT_MAX_CONNECTIONS_PER_DEVICE`, default 4; dal 22/12/2026 anche
+i ticket EventSource sono legati al dispositivo emittente, bucket
+`device:<device_id>`); i ticket SSE sono rate-limited
 (`MYAGENTD_RATE_LIMIT_EVENT_TICKET_PER_MINUTE`, default 30/min). I limiti sono
 in memoria, per processo.
 
@@ -828,8 +879,27 @@ permessi.
 | `GET /api/v1/usage/events` | Dettaglio paginato delle chiamate. |
 | `GET /api/v1/audit/events` | Audit paginato con filtri; export con verifica hash. |
 | `GET/PATCH /api/v1/settings` | Impostazioni generali/policy/notifiche/telemetria (opt-in) con ETag. |
-| `POST /api/v1/backup` / `GET /api/v1/backups` | Creazione/elenco backup (con passphrase se include segreti); operazioni asincrone con stato e integrità. |
-| `POST /api/v1/backups/{backup_id}/restore` | Ripristino asincrono con verifica integrità, target e stato; `409`/`restore_failed` con dettaglio redatto. |
+| `POST /api/v1/backup` / `GET /api/v1/backups` | Creazione/elenco backup asincroni (con passphrase write-only se `include_secrets=true`); `202` con `Backup`, `Idempotency-Key` opzionale, `Location` non previsto. Stato, `size_bytes`, `sha256`, `encrypted`, `label`, integrità; `error.code=backup_failed` se fallito. Solo listener admin. |
+| `POST /api/v1/backups/{backup_id}/restore` | Ripristino asincrono (`202` + `Location: /api/v1/restores/{id}`, `Idempotency-Key` opzionale): `confirm=true` obbligatorio, verifica integrità (`verify_integrity`), passphrase se cifrato, `target` = directory di destinazione (vuota/inesistente, fuori dallo store backup e diversa dalla directory dati attiva del daemon). Errori di validazione/integrità/passphrase/target prima dell'avvio: `409 restore_failed` (backup sconosciuto `404`); errori successivi nello stato del job. |
+| `GET /api/v1/restores/{restore_id}` | Stato del job di ripristino (durabile su disco; job interrotti dopo un riavvio vengono riconciliati a `failed`). |
+
+**Backup e ripristino (B-11, 22/12/2026).** Artifact singolo in
+`<data_dir>/backups/<backup_id>.myagentbackup` (dir `0700`, file `0600`; stato
+dei job in `<data_dir>/backups/restores/*.json` `0600`). Snapshot SQLite online
+(`sqlite3.Connection.backup`, WAL-safe). Con `include_secrets=false` il backup
+non contiene segreti (vault, server identity, `credential_secrets`,
+idempotency_keys, pairing_requests e file di config sensibili esclusi); con
+`include_secrets=true` la passphrase è obbligatoria e il payload è cifrato
+AES-256-GCM con chiave derivata Argon2id (parametri vault), AAD = id backup; la
+passphrase non è mai restituita, loggata o persistita. Limiti: DB 256 MiB,
+artifact 320 MiB, config 1 MiB/file (max 200 file / 8 MiB), vault/identity
+1 MiB; violazioni fail-closed. Audit: `backup.created/completed/failed`,
+`backup.restore.requested/completed/failed`. CLI headless: `myagentd backup
+[--include-secrets --passphrase-file FILE --label ... --output-dir DIR]` e
+`myagentd restore <file|backup_id> [--target DIR] [--passphrase-file FILE |
+MYAGENTD_BACKUP_PASSPHRASE] [--force] [--no-verify]` (in-place sul daemon
+fermo, `--force` se la directory non è vuota; la passphrase non si passa in
+argv).
 | `GET /api/v1/diagnostics` | Report versioni, DB, migrazioni, provider raggiungibili (senza segreti), log recenti redatti. |
 
 Non esiste un endpoint per leggere il valore completo di una chiave provider;

@@ -353,6 +353,16 @@ class CredentialPool:
             return "fake-chat"
         raise PoolUnavailable("model_required: indica `model` nel run o imposta `default_model` sul provider")
 
+    @staticmethod
+    def resolve_model(provider: Provider, run_input: Any = None) -> str:
+        """Modello risolto per il provider senza richiedere una credenziale.
+
+        Con `run_input` vuoto usa il default del provider (o `fake-chat` per
+        l'adapter fake), come la selezione pinnata del verifier.
+        """
+
+        return CredentialPool._model_for(provider, run_input if run_input is not None else {})
+
     def reveal_credential(self, session: Session, provider: Provider, credential: Credential) -> str:
         """Rivela il segreto di una credenziale specifica (per l'eredità del target del parent)."""
 
@@ -488,12 +498,33 @@ class CredentialPool:
         # priority (default): prima credenziale eleggibile nell'ordine priorità/creazione
         return candidates[0]
 
-    def select_target(self, session: Session, run: Any, *, excluded: set[str] | None = None) -> PoolTarget:
-        """Sceglie provider+credenziale+modello per il run (failover esclude le già fallite)."""
+    def select_target(
+        self,
+        session: Session,
+        run: Any,
+        *,
+        excluded: set[str] | None = None,
+        provider_id: str | None = None,
+        model: str | None = None,
+    ) -> PoolTarget:
+        """Sceglie provider+credenziale+modello per il run (failover esclude le già fallite).
+
+        `provider_id`/`model` sono override per una selezione mirata (es. il
+        verifier indipendente di Auto Prompting v2): quando il provider è
+        pinnato e `model` non è indicato si usa il default del provider, non il
+        modello del run del generatore. Le regole di eleggibilità (enabled,
+        cooldown, quarantena, lease, limiti, budget, quota group) restano le
+        stesse del pool.
+        """
 
         now = utc_now()
         excluded = set(excluded or ())
-        wanted_provider = run.input.get("provider_id") if isinstance(run.input, dict) else None
+        model_override = model.strip() if isinstance(model, str) and model.strip() else None
+        pinned_provider = bool(provider_id and str(provider_id).strip())
+        if pinned_provider:
+            wanted_provider: Any = str(provider_id).strip()
+        else:
+            wanted_provider = run.input.get("provider_id") if isinstance(run.input, dict) else None
         if wanted_provider:
             provider = session.get(Provider, str(wanted_provider))
             providers = (
@@ -516,7 +547,14 @@ class CredentialPool:
         last_reason = "provider_unavailable: nessun provider abilitato"
         for provider in providers:
             try:
-                model = self._model_for(provider, run.input)
+                if model_override is not None:
+                    chosen_model = model_override
+                elif pinned_provider:
+                    # Provider pinnato senza modello esplicito: default del
+                    # provider, non il modello eventualmente pinnato dal run.
+                    chosen_model = self._model_for(provider, {})
+                else:
+                    chosen_model = self._model_for(provider, run.input)
             except PoolUnavailable as exc:
                 last_reason = exc.reason
                 continue
@@ -534,7 +572,7 @@ class CredentialPool:
                     session,
                     provider=provider,
                     credential=cred,
-                    model=model,
+                    model=chosen_model,
                     holder=str(run.id),
                     excluded=excluded,
                     now=now,
@@ -554,7 +592,11 @@ class CredentialPool:
             with self._lock:
                 self._uses[chosen.id] = self._uses.get(chosen.id, 0) + 1
             return PoolTarget(
-                provider=provider, credential=chosen, secret=secret, model=model, lease_id=lease_id
+                provider=provider,
+                credential=chosen,
+                secret=secret,
+                model=chosen_model,
+                lease_id=lease_id,
             )
         raise PoolUnavailable(last_reason)
 

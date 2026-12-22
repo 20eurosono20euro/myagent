@@ -25,14 +25,22 @@ non ancora eseguito), profili agente e team (CRUD/validazione; runtime team da
 implementare), hardening di sicurezza (root di progetto, tool fs/git, redazione,
 cancel, limiti API), CI backend su Python 3.12/3.13 e un'app Android con
 onboarding e layer Ktor per health/pairing (testato con mock, non su dispositivo).
-Dopo l'allineamento del contratto API (A1), il percorso desktop ha il POC del
-guscio Tauri 2 (finestra, single-instance, RPM in container, ADR-0023), la
-decisione sul flusso di autenticazione locale (ADR-0022) e un client TypeScript
-generato da OpenAPI con ApiClient, auth e stato di connessione (B1); le
-schermate non sono ancora collegate al backend, ma la UI è onesta: default
-vuoto e `Non collegato`, fixture solo dietro «Mostra esempi» con un marker
-unico. Restano da fare il collegamento live (B2/B3), la chat in streaming, i
-run/approvazioni in UI, il packaging reale e il tray.
+Dopo l'allineamento del contratto API (A1), il percorso desktop ha: il
+**guscio Tauri 2 reale** (tray con stato e avvio/stop del servizio via
+`systemctl --user` allowlistato, notifiche, autostart, single-instance, comandi
+nativi di bootstrap/step-up/refresh/keyring, ADR-0024) e un **RPM Fedora**
+con daemon in venv per-utente e unità `systemd --user` (verificato in container,
+firma non ancora); la decisione sul flusso di autenticazione locale (ADR-0022);
+il **client TypeScript generato** da OpenAPI con ApiClient, auth e stato di
+connessione (B1); il **verifier indipendente configurabile** (C3); **backup e
+ripristino** con API admin + CLI e test in directory pulita (B-11); e la chiusura
+dei residui di sicurezza C5 (redazione audit/note/approvazioni, budget/token al
+provider, limiti, ticket/cursore SSE, rewind con dirfd). Le schermate della UI
+non sono ancora collegate al backend, ma la UI è onesta: default vuoto e
+`Non collegato`, fixture solo dietro «Mostra esempi» con un marker unico.
+Restano da fare il collegamento live della UI (B2/B3, B3/C1/C2 lato UI),
+l'ultima parte di B-14, la firma dell'RPM e la release 0.1.
+Installazione su Fedora: [`docs/user/fedora-install.md`](docs/user/fedora-install.md).
 Home, Conversazioni, Provider e chiavi e Impostazioni > Utilizzo sono
 un'anteprima React reale in stile "strumento, non vetrina": Home = nuova
 conversazione con composer inline, chat a colonna singola, Utilizzo e Provider
@@ -207,10 +215,11 @@ repository; l'analisi e le raccomandazioni di riuso sono in
 | Logo provvisorio, design token, componenti React | Implementati |
 | Home, Conversazioni, Provider e chiavi, Impostazioni > Utilizzo compilate con screenshot reali | Implementate (anteprima onesta: default vuoto, esempi solo dietro «Mostra esempi»; stato live non ancora collegato) |
 | Test frontend, typecheck, build | Eseguiti (64 test Vitest in 6 file: 26 UI + 38 client API; guardia `audit:css`, `api:check` di drift OpenAPI→TS; CSS ~40 KB) |
-| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, pool multi-chiave, tool/policy/approvazioni, sandbox R2, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, verifier con evidenze reali, `http.fetch`, workflow CRUD/validazione, agenti/team CRUD/validazione, modalità di permesso e auto-review, hardening sicurezza, gate di conformità OpenAPI↔route e allineamento contratto API (A1); 381 test |
+| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, pool multi-chiave, tool/policy/approvazioni, sandbox R2, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, verifier con evidenze reali, `http.fetch`, workflow CRUD/validazione, agenti/team CRUD/validazione, modalità di permesso e auto-review, hardening sicurezza, gate di conformità OpenAPI↔route e allineamento contratto API (A1), verifier indipendente configurabile (C3), backup/ripristino (B-11), chiusura residui C5; 423 test |
 | App Android | Onboarding Kotlin/Compose + layer Ktor per health/pairing (`client_nonce`, `Idempotency-Key`, `pending_confirmation`), 84 test JVM, APK debug, permesso INTERNET; **flusso testato solo con mock/fake**, niente backend vivo né dispositivo |
-| Tauri, packaging, release installabile | **POC funzionante** (`apps/desktop/src-tauri`, build in container Fedora 42, RPM POC, ADR-0023); tray/notifiche/keyring/packaging reale del daemon e della unità non ancora |
-| CI/CD multi-piattaforma, firme, SBOM | CI con job backend (3.12/3.13), frontend e docs; firme/SBOM da completare |
+| Tauri, packaging, release installabile | **Guscio Tauri 2 reale + RPM Fedora** (`apps/desktop/src-tauri`, tray/notifiche/autostart/keyring/comandi nativi, ADR-0024; build con `packaging/build-rpm.sh` in container `fedora:42`, venv per-utente per il daemon, unità `systemd --user`; firma RPM e repo non ancora; linking UI ai comandi nativi in B2/F-02) |
+| Backup e ripristino (B-11) | **Implementati**: API admin `/backup`, `/backups`, `/backups/{id}/restore`, `/restores/{id}`, CLI `myagentd backup/restore`, artefatto con checksum, segreti solo in backup cifrato (Argon2id + AES-256-GCM); 9 test in directory pulita |
+| CI/CD multi-piattaforma, firme, SBOM | CI con job backend (3.12/3.13), frontend (incluso `api:check`), **Tauri Linux** (fmt/clippy/test/build release), docs (OpenAPI, link-check Markdown, secret scan); Android/screenshot/SBOM/firme da completare |
 | Collegamento UI ↔ backend reale | **Parziale**: client TS generato + ApiClient/auth/stato connessione (B1, 38 test con fetch mock); le schermate non chiamano ancora il backend (B2/B3) |
 
 ## Licenza

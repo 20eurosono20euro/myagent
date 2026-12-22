@@ -54,7 +54,7 @@ from myagentd.core.ids import new_id
 from myagentd.core.logging import iso_z, utc_now
 from myagentd.core.pagination import clamp_limit, decode_cursor, encode_cursor
 from myagentd.core.paths import AppPaths
-from myagentd.core.redaction import Redactor, default_redactor
+from myagentd.core.redaction import Redactor, default_redactor, set_process_redactor
 from myagentd.core.settings import Settings
 from myagentd.db.models import Device, DeviceSession, PairingRequest, Workspace
 from myagentd.db.repositories import LOCAL_WORKSPACE_ID, AuditRepository, WorkspaceRepository
@@ -113,6 +113,9 @@ class AuthService:
         self.settings = settings
         self.paths = paths
         self.redactor = redactor or default_redactor
+        # Il Redactor attivo del processo serve ai repository (audit) anche
+        # quando un chiamante non lo passa esplicitamente (F-06/N-01).
+        set_process_redactor(self.redactor)
         self.rate_limiter = rate_limiter or RateLimiter()
         self.identity = identity or ServerIdentity(paths.data_dir)
         self.pairing_hasher = pairing_hasher or _PAIRING_HASHER
@@ -134,7 +137,7 @@ class AuthService:
         target_id: str | None = None,
         details: dict[str, Any] | None = None,
     ) -> None:
-        AuditRepository(session).append(
+        AuditRepository(session, redactor=self.redactor).append(
             workspace_id=workspace_id,
             actor_type=actor_type,
             actor_id=actor_id,

@@ -154,6 +154,17 @@ class Settings(BaseSettings):
     subagent_max_per_run: int = Field(default=3, ge=1, le=20)
     subagent_max_iterations: int = Field(default=4, ge=1, le=50)
 
+    # Verifier indipendente di Auto Prompting v2 (C3). Default: nessuna
+    # configurazione → self-review sul target del run (`model_self_review`).
+    # Se `verifier_provider_id`/`verifier_model` sono impostati, il revisore usa
+    # una selezione separata dal pool per quel provider/modello; se non è
+    # disponibile il run fallisce in modo chiuso (mai fallback silenzioso).
+    # `verifier_require_independent=true` richiede che il revisore effettivo
+    # differisca dal generatore (provider o modello).
+    verifier_provider_id: str | None = Field(default=None, max_length=200)
+    verifier_model: str | None = Field(default=None, max_length=200)
+    verifier_require_independent: bool = False
+
     # Checkpoint del workspace e rewind (CKPT-01..03)
     workspace_checkpoints_enabled: bool = True
     workspace_checkpoints_max_file_bytes: int = Field(default=2 * 1024 * 1024, ge=1, le=1024 * 1024 * 1024)
@@ -233,6 +244,14 @@ class Settings(BaseSettings):
     @classmethod
     def _strip_entries(cls, value: list[str]) -> list[str]:
         return [item.strip() for item in value if item and item.strip()]
+
+    @field_validator("verifier_provider_id", "verifier_model")
+    @classmethod
+    def _strip_optional_verifier(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
 
     @model_validator(mode="after")
     def _listeners_must_differ(self) -> Settings:

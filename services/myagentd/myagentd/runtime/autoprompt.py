@@ -14,9 +14,11 @@ Funzioni pure (testabili senza DB) usate dal loop annidato in `engine.py`:
   task precedenti, vincoli/budget, reminder di policy). È contesto, non policy:
   non concede permessi né aggira approvazioni/budget;
 - `verifier_messages(...)` + `parse_verification(...)`: revisione separata senza
-  tool, `verifier="model_self_review"`; `verified` **solo** con almeno
-  un'evidenza `passed=true`; parse fallito o evidenze vuote → `unverified`
-  (mai `verified`);
+  tool; etichetta `verifier="model_self_review"` quando il revisore coincide
+  con il generatore (provider+modello), `"independent"` quando la selezione è
+  davvero diversa (configurabile via `MYAGENTD_VERIFIER_*`); `verified`
+  **solo** con almeno un'evidenza `passed=true`; parse fallito o evidenze
+  vuote → `unverified` (mai `verified`);
 - `build_final_text(...)`: sintesi onesta finale (piano, esiti dei task,
   verifica).
 
@@ -37,6 +39,19 @@ MAX_PLAN_TASKS = 20
 REAL_EVIDENCE_KINDS = frozenset({"file", "command", "test", "lint", "schema"})
 PLAN_RISK_CLASSES = frozenset(member.value for member in RiskClass)
 MANUAL_TASK_STATUSES = ("pending", "running", "done", "blocked", "skipped", "failed")
+# Etichette del verifier di Auto Prompting v2. `model_self_review` è il default
+# storico (stesso provider+modello del generatore); `independent` solo quando il
+# target del revisore differisce davvero; `independent_unavailable` è il
+# fail-closed quando un verifier indipendente è configurato/richiesto ma non è
+# disponibile o si risolve sullo stesso target del generatore.
+VERIFIER_SELF_REVIEW = "model_self_review"
+VERIFIER_INDEPENDENT = "independent"
+VERIFIER_INDEPENDENT_UNAVAILABLE = "independent_unavailable"
+VERIFIER_LABELS = (
+    VERIFIER_SELF_REVIEW,
+    VERIFIER_INDEPENDENT,
+    VERIFIER_INDEPENDENT_UNAVAILABLE,
+)
 
 PLAN_SYSTEM_PROMPT = (
     "Sei il pianificatore di un harness agentico locale. Rispondi SOLO con un oggetto JSON valido, "
@@ -389,16 +404,42 @@ def verifier_messages(
     ]
 
 
-def parse_verification(text: str, *, round_no: int) -> dict[str, Any]:
-    """Parsing robusto dell'esito del verifier; mai `verified` senza evidenza passed=true."""
+def verifier_label(
+    *,
+    generator_provider_id: str | None,
+    generator_model: str | None,
+    verifier_provider_id: str | None,
+    verifier_model: str | None,
+) -> str:
+    """Etichetta onesta del revisore confrontando i target effettivi.
+
+    Ritorna `model_self_review` quando provider e modello del revisore coincidono
+    con quelli del generatore (o quando non è possibile dimostrare la diversità),
+    `independent` solo quando almeno uno dei due differisce davvero.
+    """
+
+    if not generator_provider_id or not generator_model or not verifier_provider_id or not verifier_model:
+        return VERIFIER_SELF_REVIEW
+    if generator_provider_id == verifier_provider_id and generator_model == verifier_model:
+        return VERIFIER_SELF_REVIEW
+    return VERIFIER_INDEPENDENT
+
+
+def parse_verification(text: str, *, round_no: int, verifier: str = VERIFIER_SELF_REVIEW) -> dict[str, Any]:
+    """Parsing robusto dell'esito del verifier; mai `verified` senza evidenza passed=true.
+
+    `verifier` è l'etichetta decisa dal runtime (default `model_self_review`); viene
+    riportata invariata nel risultato, anche nel caso di parse fallito.
+    """
 
     now = iso_z(utc_now())
+    label = verifier if verifier in VERIFIER_LABELS else VERIFIER_SELF_REVIEW
     parsed = _extract_json_object(text)
     if not isinstance(parsed, dict):
         return {
             "status": "unverified",
             "evidence": [],
-            "verifier": "model_self_review",
+            "verifier": label,
             "checked_at": now,
             "round": round_no,
             "summary": "Verifica non parsabile (output del verifier non JSON).",
@@ -438,7 +479,7 @@ def parse_verification(text: str, *, round_no: int) -> dict[str, Any]:
     result: dict[str, Any] = {
         "status": status,
         "evidence": evidence,
-        "verifier": "model_self_review",
+        "verifier": label,
         "checked_at": now,
         "round": round_no,
         "summary": str(
@@ -462,7 +503,9 @@ def apply_evidence_rules(
     - `verified` richiede: verdetto del verifier `verified` con almeno un'evidenza reviewer
       passed=true, almeno un'evidenza reale passed=true e nessuna evidenza reale failed;
     - piano fallback (`plan_source` non `model`/`manual`) → mai `verified`.
-    Le evidenze reali vengono messe per prime; il verifier resta `model_self_review`.
+    Le evidenze reali vengono messe per prime; l'etichetta `verifier` del
+    risultato resta quella decisa dal runtime (`model_self_review`, `independent`
+    o `independent_unavailable`).
     """
 
     result: dict[str, Any] = dict(verification)
@@ -631,6 +674,10 @@ __all__ = [
     "MAX_PLAN_TASKS",
     "PLAN_SYSTEM_PROMPT",
     "REAL_EVIDENCE_KINDS",
+    "VERIFIER_INDEPENDENT",
+    "VERIFIER_INDEPENDENT_UNAVAILABLE",
+    "VERIFIER_LABELS",
+    "VERIFIER_SELF_REVIEW",
     "VERIFIER_SYSTEM_PROMPT",
     "apply_evidence_rules",
     "build_final_text",
@@ -642,5 +689,6 @@ __all__ = [
     "plan_prompt",
     "task_prompt",
     "validate_manual_plan",
+    "verifier_label",
     "verifier_messages",
 ]

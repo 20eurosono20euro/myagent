@@ -162,7 +162,7 @@ class ProviderAdminService:
         target_id: str,
         details: dict[str, Any] | None = None,
     ) -> None:
-        AuditRepository(session).append(
+        AuditRepository(session, redactor=self.redactor).append(
             workspace_id=actor.workspace_id,
             actor_type="device",
             actor_id=actor.device_id,
