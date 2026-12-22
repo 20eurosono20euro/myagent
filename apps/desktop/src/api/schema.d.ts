@@ -4003,7 +4003,7 @@ export interface components {
             mode: components["schemas"]["RunMode"];
             autonomy?: components["schemas"]["Autonomy"];
             /**
-             * @description Solo `mode="agent"`: abilita Auto Prompting v2 con loop annidati e verifier `model_self_review`. In `chat` e' rifiutato con 400.
+             * @description Solo `mode="agent"`: abilita Auto Prompting v2 con loop annidati e verifier modello (di default `model_self_review`; configurabile via `MYAGENTD_VERIFIER_*`; l'override per run `input.verifier` e' solo su `POST /runs`). In `chat` e' rifiutato con 400.
              * @default false
              */
             auto_prompt: boolean;
@@ -4209,12 +4209,12 @@ export interface components {
             /** @description Riferimento all'evidenza (es. nome test/comando); nessun path host del client. */
             reference?: string | null;
         };
-        /** @description Risultato della verifica con evidenze. In Auto Prompting v2 l'harness raccoglie prima evidenze reali (`file` dal checkpoint, `command` dallo step shell del round) e poi quelle del `model_self_review`. `verified` richiede verdetto verified, almeno una reviewer passed, almeno una reale passed e nessuna reale failed; un comando fallito forza `failed`. Senza evidenza reale il risultato e' `unverified`. Il verifier non e' indipendente. */
+        /** @description Risultato della verifica con evidenze. In Auto Prompting v2 l'harness raccoglie prima evidenze reali (`file` dal checkpoint, `command` dallo step shell del round) e poi quelle del reviewer, una chiamata LLM separata senza tool e in contesto pulito. `verifier` e' `model_self_review` quando provider e modello del revisore coincidono con quelli del generatore, `independent` quando differiscono davvero (configurazione `MYAGENTD_VERIFIER_*` o override del run), e `independent_unavailable` quando un revisore indipendente e' configurato o richiesto ma non disponibile o risolto sullo stesso target del generatore (fail-closed: stato `unverified`, solo evidenze reali, `feedback` esplicito, nessun fallback silenzioso). `verified` richiede verdetto verified, almeno una reviewer passed, almeno una reale passed e nessuna reale failed; un comando fallito forza `failed`. Senza evidenza reale il risultato e' `unverified`; un verifier non parsabile o fallito non produce mai `verified`. */
         Verification: {
             status: components["schemas"]["VerificationStatus"];
             /** @description Evidenze raccolte dalla verifica (puo' essere vuoto). */
             evidence: components["schemas"]["VerificationEvidence"][];
-            /** @description Verificatore (es. test-runner, lint, reviewer, agente). Con Auto Prompting v2 e' `model_self_review`: stessa famiglia di modello, senza tool, non e' una verifica indipendente. */
+            /** @description Verificatore (es. test-runner, lint, reviewer, agente). Con Auto Prompting v2 e' `model_self_review` (stesso provider/modello del generatore), `independent` (provider e/o modello del revisore differenti da quelli del generatore) oppure `independent_unavailable` (revisore indipendente configurato/richiesto ma non disponibile: stato `unverified`, fail-closed). L'etichetta riflette sempre il target realmente usato. */
             verifier: string | null;
             /** @description Round Auto Prompting che ha prodotto la verifica, se applicabile. */
             round?: number;
@@ -4396,9 +4396,17 @@ export interface components {
          *     incrociata). `idempotency` e' il campo citato dal contratto nel body;
          *     preferire l'header `Idempotency-Key` (la semantica del campo e' da
          *     confermare). `input.auto_prompt=true` abilita Auto Prompting v2 con loop
-         *     annidati (round -> task -> tool) e verifier `model_self_review`;
+         *     annidati (round -> task -> tool) e verifier configurabile (default
+         *     `model_self_review`);
          *     `input.plan_review=true` (richiede `auto_prompt=true`) ferma il run dopo
          *     il piano iniziale per la revisione.
+         *     `input.verifier` (solo con `auto_prompt=true`, altrimenti 400) e'
+         *     `{provider_id?, model?, require_independent?}`: chiavi sconosciute,
+         *     stringhe vuote o tipi errati -> 400 `validation_error`; precedenza
+         *     campo per campo: `input.verifier` > `MYAGENTD_VERIFIER_PROVIDER_ID` /
+         *     `MYAGENTD_VERIFIER_MODEL` / `MYAGENTD_VERIFIER_REQUIRE_INDEPENDENT`.
+         *     Un revisore configurato ma non disponibile fallisce in modo chiuso
+         *     (`verification.verifier=independent_unavailable`, stato `unverified`).
          *     `permission_mode` e' top-level (accanto ad `autonomy`); `input.permission_mode`
          *     e' rifiutato con 400. Precedenza: nessuno dei due -> default; solo
          *     `permission_mode` -> `autonomy` derivata per compatibilita'; solo
@@ -4737,7 +4745,7 @@ export interface components {
             status: components["schemas"]["VerificationStatus"];
             /** @description Numero di evidenze raccolte (il dettaglio e' in Run.verification). */
             evidence_count: number;
-            /** @description Verificatore (es. test-runner, reviewer); da confermare. */
+            /** @description Stesso valore di `Run.verification.verifier` (Auto Prompting v2: `model_self_review`, `independent`, `independent_unavailable`). */
             verifier: string | null;
             /** @description Round Auto Prompting che ha prodotto la verifica, se applicabile. */
             round?: number;

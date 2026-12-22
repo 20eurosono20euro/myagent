@@ -321,7 +321,7 @@ Regole:
 
 | Metodo e path | Descrizione |
 |---|---|
-| `POST /api/v1/runs` | Avvia un run non legato a un messaggio (es. workflow/agente). Body `{kind:"agent"|"team"|"workflow", project_id?, conversation_id?, agent_id?, team_id?, workflow_id?, input, autonomy?, permission_mode?, budget?, idempotency?}`. `input.auto_prompt=true` abilita Auto Prompting v2 (7.1.1); `permission_mode` è top-level e precede l'autonomia legacy (7.5). `202` con run, header `Location` e `Idempotency-Key` obbligatoria. |
+| `POST /api/v1/runs` | Avvia un run non legato a un messaggio (es. workflow/agente). Body `{kind:"agent"|"team"|"workflow", project_id?, conversation_id?, agent_id?, team_id?, workflow_id?, input, autonomy?, permission_mode?, budget?, idempotency?}`. `input.auto_prompt=true` abilita Auto Prompting v2 (7.1.1); con `auto_prompt=true` è ammesso anche `input.verifier = {provider_id?, model?, require_independent?}` (7.1.1). `permission_mode` è top-level e precede l'autonomia legacy (7.5). `202` con run, header `Location` e `Idempotency-Key` obbligatoria. |
 | `GET /api/v1/runs` | Elenco paginato con filtri `status`, `kind`, `project_id`, `conversation_id`, `since` (run creati o aggiornati dopo l'istante ISO 8601). |
 | `GET /api/v1/runs/{run_id}` | Stato, piano, budget, costi, contatori, step summary, errore/azione consigliata; header `ETag` (`"<plan_version>"`). |
 | `POST /api/v1/runs/{run_id}/pause` | Pausa cooperativa; `202` con il run; `409` se già in stato non pausabile. |
@@ -348,8 +348,9 @@ Un run ha: `id`, `kind`, `status`, `mode`, `autonomy`, `permission_mode`, `proje
 `usage` (`tokens_in`, `tokens_out`, `tokens_cache`, `cost_usd`, `estimated`),
 `plan_version` (`0` = nessun piano ancora; il primo piano creato è versione 1),
 `verification` (`status: verified|unverified|failed`,
-`evidence[]`, `verifier`, `checked_at` null se la verifica non è mai stata
-eseguita), `created_at`, `started_at`,
+`evidence[]`, `verifier` (`model_self_review` | `independent` |
+`independent_unavailable` in Auto Prompting v2, 7.1.1), `checked_at` null se la
+verifica non è mai stata eseguita), `created_at`, `started_at`,
 `finished_at`, `error?`, `trace_id`.
 
 `kind` è `chat|agent|team|workflow` per i run avviati dai client; `subagent` è
@@ -381,13 +382,36 @@ Il piano è strutturato e versionato: `summary`, `assumptions[]`,
 permesso e non aggira policy o budget. Tutte le chiamate LLM (piano, task,
 verifier) consumano `max_iterations`, token, costo e tool call.
 
-Il verifier è una chiamata LLM separata **senza tool**, etichettata
-`verifier:"model_self_review"`: `verification.status` è `verified` solo con
-almeno un'evidenza avente `passed=true`; parse fallito, evidenza vuota o verdetto
-negativo danno `unverified`/`failed`. Il feedback viene conservato in
-`verification.feedback` quando rifiutato e usato per il replan. A fine round,
-senza round residui, il run può completare con verifica fallita/non verificata,
-non con un falso `verified`.
+Il verifier è una chiamata LLM separata **senza tool** e in contesto pulito
+(solo system+payload di verifica, nessun messaggio del generatore). L'etichetta
+`verification.verifier` riflette sempre il target realmente usato:
+`model_self_review` quando provider e modello del revisore coincidono con quelli
+del generatore; `independent` quando differiscono davvero; `independent_unavailable`
+quando un revisore indipendente è configurato o richiesto ma non disponibile o
+risolto sullo stesso target del generatore. Configurazione: `MYAGENTD_VERIFIER_PROVIDER_ID`,
+`MYAGENTD_VERIFIER_MODEL`, `MYAGENTD_VERIFIER_REQUIRE_INDEPENDENT`; override per
+run `input.verifier = {provider_id?, model?, require_independent?}` (solo con
+`auto_prompt=true`, altrimenti `400 validation_error`; chiavi sconosciute,
+stringhe vuote, lunghezza >200 o tipi errati → `400`; precedenza campo per
+campo: override > settings). Il provider pinnato usa una selezione separata dal
+pool (stesse regole enabled/cooldown/quarantena/lease/limiti/budget/quota group)
+e senza `model` esplicito usa il default del provider, non il modello del run.
+Fail-closed: se il revisore indipendente è configurato/richiesto ma non
+disponibile, `verification.status` è `unverified`, `verifier` è
+`independent_unavailable`, restano solo le evidenze reali, `feedback` spiega il
+motivo, `verification.updated` porta la stessa etichetta e l'audit registra
+`run.verifier.unavailable`; il run completa senza crash e senza fallback
+silenzioso a self-review. Usage, costo e iterazioni del revisore contano nel
+budget/usage del run e sono registrati sul provider/credenziale del revisore;
+streaming e `message.delta` non cambiano.
+
+`verification.status` è `verified` solo con verdetto verified, almeno una
+evidenza reviewer `passed`, almeno una evidenza reale `passed=true` e nessuna
+reale failed; un comando fallito forza `failed`; parse fallito, evidenza vuota o
+verdetto negativo danno `unverified`/`failed` (mai un falso `verified`). Il
+feedback viene conservato in `verification.feedback` quando rifiutato e usato per
+il replan. A fine round, senza round residui, il run può completare con verifica
+fallita/non verificata, non con un falso `verified`.
 
 **Evidenze reali.** Prima del verifier l'harness raccoglie evidenze non
 modificabili dal modello: `kind:"file"` (diff tra checkpoint iniziale e ultimo
@@ -550,7 +574,7 @@ text/event-stream`.
 | `auto_review.failed` | `{run_id, tool_call_id, tool, error_code:"invalid_output"|"provider_error", reviewer_model?, provider_id?}` |
 | `usage.updated` | `{provider_id, credential_id?, model, tokens, cost, estimated}` |
 | `artifact.created` | `{artifact_id, run_id, step_id?, kind, name, size, sha256}` |
-| `verification.updated` | `{run_id, step_id?, status, evidence_count, verifier, round?}` |
+| `verification.updated` | `{run_id, step_id?, status, evidence_count, verifier, round?}`; `verifier` ha lo stesso valore veritiero di `Run.verification.verifier` (`model_self_review` \| `independent` \| `independent_unavailable`) |
 | `plan.updated` | `{run_id, plan_version, reason:"initial"|"replan"|"manual", task_count, summary?}`; `manual` dopo `PATCH /runs/{id}/plan` |
 | `plan.review.requested` | `{run_id, plan_version, task_count}` quando il run si ferma per Plan Review |
 | `plan.approved` | `{run_id, plan_version, approved_by}` dopo l'approvazione del piano |

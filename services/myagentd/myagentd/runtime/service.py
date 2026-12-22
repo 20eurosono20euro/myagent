@@ -500,6 +500,33 @@ class RuntimeService:
             raise validation_error("`input.plan_review` deve essere booleano.")
         if plan_review_raw is True and not auto_prompt:
             raise validation_error("`input.plan_review` richiede `input.auto_prompt=true`.")
+        verifier_raw = input_data.get("verifier")
+        if verifier_raw is not None:
+            if not auto_prompt:
+                raise validation_error("`input.verifier` richiede `input.auto_prompt=true`.")
+            if not isinstance(verifier_raw, Mapping):
+                raise validation_error("`input.verifier` deve essere un oggetto.")
+            unknown_keys = set(verifier_raw) - {"provider_id", "model", "require_independent"}
+            if unknown_keys:
+                raise validation_error(
+                    "`input.verifier` ammette solo `provider_id`, `model` e `require_independent`."
+                )
+            verifier_clean: dict[str, Any] = {}
+            for key in ("provider_id", "model"):
+                value = verifier_raw.get(key)
+                if value is None:
+                    continue
+                if not isinstance(value, str) or not value.strip() or len(value.strip()) > 200:
+                    raise validation_error(
+                        f"`input.verifier.{key}` deve essere una stringa non vuota (max 200)."
+                    )
+                verifier_clean[key] = value.strip()
+            require_independent_raw = verifier_raw.get("require_independent")
+            if require_independent_raw is not None and not isinstance(require_independent_raw, bool):
+                raise validation_error("`input.verifier.require_independent` deve essere booleano.")
+            if require_independent_raw is not None:
+                verifier_clean["require_independent"] = require_independent_raw
+            input_data["verifier"] = verifier_clean
         project_id = data.get("project_id")
         if not isinstance(project_id, str) or not project_id:
             raise validation_error(

@@ -82,12 +82,16 @@ from myagentd.providers.types import (
 )
 from myagentd.runtime.autoprompt import (
     PLAN_SYSTEM_PROMPT,
+    VERIFIER_INDEPENDENT,
+    VERIFIER_INDEPENDENT_UNAVAILABLE,
+    VERIFIER_SELF_REVIEW,
     apply_evidence_rules,
     build_final_text,
     parse_plan,
     parse_verification,
     plan_prompt,
     task_prompt,
+    verifier_label,
     verifier_messages,
 )
 from myagentd.runtime.autoreview import (
@@ -164,6 +168,19 @@ class _Target:
     secret: str
     model: str
     lease_id: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class _VerifierConfig:
+    """Configurazione efficace del verifier di Auto Prompting v2."""
+
+    provider_id: str | None
+    model: str | None
+    require_independent: bool
+
+    @property
+    def pinned(self) -> bool:
+        return bool(self.provider_id or self.model)
 
 
 @dataclass(slots=True)
@@ -304,12 +321,23 @@ class RunEngine:
     # (priorità, round-robin/weighted/least-used/sticky, lease, cooldown,
     # quarantena, quota group, budget).
     # =====================================================================
-    def _select_target(self, session: Session, run: Run, *, excluded: set[str] | None = None) -> _Target:
+    def _select_target(
+        self,
+        session: Session,
+        run: Run,
+        *,
+        excluded: set[str] | None = None,
+        provider_id: str | None = None,
+        model: str | None = None,
+    ) -> _Target:
         if self.pool is None:
             raise _RunFailure("provider_unavailable", "Pool delle credenziali non configurato nel runtime.")
         # I subagenti ereditano il target corrente del parent (provider/credenziale/modello);
         # se non è più eleggibile si ricade sulla selezione normale del pool.
-        if run.parent_run_id:
+        # La selezione mirata del verifier indipendente (provider/modello pinnati)
+        # non eredita il target del parent: usa il pool con l'override.
+        pinned = bool(provider_id or model)
+        if run.parent_run_id and not pinned:
             parent = session.get(Run, run.parent_run_id)
             parent_checkpoint = (
                 parent.checkpoint if parent is not None and isinstance(parent.checkpoint, dict) else {}
@@ -349,7 +377,9 @@ class RunEngine:
                             lease_id=lease_id,
                         )
         try:
-            chosen = self.pool.select_target(session, run, excluded=excluded)
+            chosen = self.pool.select_target(
+                session, run, excluded=excluded, provider_id=provider_id, model=model
+            )
         except PoolUnavailable as exc:
             reason = exc.reason
             if reason.startswith("model_required"):
@@ -975,6 +1005,9 @@ class RunEngine:
         checkpoint: dict[str, Any] | None,
         limits: dict[str, Any] | None,
         allow_stream: bool = False,
+        provider_id: str | None = None,
+        model: str | None = None,
+        track_target: bool = True,
     ) -> tuple[str, tuple[ToolCall, ...], RunStep, Any]:
         """Chiama il modello con failover tra credenziali/provider (solo prima del primo delta).
 
@@ -988,6 +1021,9 @@ class RunEngine:
         durante lo stream fermano il run al boundary successivo (`_RunInterrupted`),
         con il parziale già persistito. Ogni tentativo crea il proprio step;
         `iteration` conta i tentativi; l'usage si registra una sola volta a fine stream.
+        `track_target=False` (verifier) aggiorna solo `iteration`: il target del
+        generatore in `checkpoint.provider_id/credential_id/model` non viene
+        sovrascritto dalla chiamata di verifica.
         """
 
         attempts = max(1, self.settings.pool_max_attempts)
@@ -1000,7 +1036,9 @@ class RunEngine:
             if checkpoint is not None and limits is not None:
                 self._guard_budget(session, run, checkpoint, limits)
             try:
-                target = self._select_target(session, run, excluded=excluded)
+                target = self._select_target(
+                    session, run, excluded=excluded, provider_id=provider_id, model=model
+                )
             except _RunFailure:
                 if last_error is None:
                     raise
@@ -1074,9 +1112,10 @@ class RunEngine:
                 if checkpoint is not None:
                     step_output.update({"purpose": purpose, "round": round_no or 1})
                     checkpoint["iteration"] = int(checkpoint.get("iteration") or 0) + 1
-                    checkpoint["provider_id"] = target.provider.id
-                    checkpoint["credential_id"] = target.credential.id
-                    checkpoint["model"] = target.model
+                    if track_target:
+                        checkpoint["provider_id"] = target.provider.id
+                        checkpoint["credential_id"] = target.credential.id
+                        checkpoint["model"] = target.model
                     run.checkpoint = copy.deepcopy(checkpoint)
                 step.output = step_output
                 step.finished_at = utc_now()
@@ -1217,9 +1256,10 @@ class RunEngine:
             )
             if checkpoint is not None:
                 checkpoint["iteration"] = int(checkpoint.get("iteration") or 0) + 1
-                checkpoint["provider_id"] = target.provider.id
-                checkpoint["credential_id"] = target.credential.id
-                checkpoint["model"] = target.model
+                if track_target:
+                    checkpoint["provider_id"] = target.provider.id
+                    checkpoint["credential_id"] = target.credential.id
+                    checkpoint["model"] = target.model
                 run.checkpoint = copy.deepcopy(checkpoint)
             session.flush()
             # Il testo del modello non deve mai raggiungere messaggi/eventi/API con
@@ -1416,8 +1456,15 @@ class RunEngine:
         round_no: int,
         limits: dict[str, Any],
         tools: tuple[Any, ...] = (),
+        provider_id: str | None = None,
+        model: str | None = None,
+        track_target: bool = True,
     ) -> tuple[str, tuple[ToolCall, ...], RunStep, Any]:
-        """Una chiamata LLM del loop Auto Prompting (plan/task/verify) con failover."""
+        """Una chiamata LLM del loop Auto Prompting (plan/task/verify) con failover.
+
+        `provider_id`/`model` pinnano la selezione del pool (usati dal verifier
+        indipendente); senza override la selezione resta quella del run.
+        """
 
         return self._complete_with_failover(
             session,
@@ -1429,6 +1476,38 @@ class RunEngine:
             tools=tools,
             checkpoint=checkpoint,
             limits=limits,
+            provider_id=provider_id,
+            model=model,
+            track_target=track_target,
+        )
+
+    def _verifier_config(self, run: Run) -> _VerifierConfig:
+        """Configurazione efficace del verifier: override del run sopra le settings.
+
+        Precedenza campo per campo: `input.verifier.{provider_id,model,require_independent}`
+        > `MYAGENTD_VERIFIER_*`. Un override assente/`null` eredita la settings.
+        """
+
+        provider_id = self.settings.verifier_provider_id
+        model = self.settings.verifier_model
+        require_independent = bool(self.settings.verifier_require_independent)
+        raw = run.input.get("verifier") if isinstance(run.input, Mapping) else None
+        if isinstance(raw, Mapping):
+            raw_provider = raw.get("provider_id")
+            if isinstance(raw_provider, str) and raw_provider.strip():
+                provider_id = raw_provider.strip()
+            raw_model = raw.get("model")
+            if isinstance(raw_model, str) and raw_model.strip():
+                model = raw_model.strip()
+            raw_require = raw.get("require_independent")
+            if isinstance(raw_require, bool):
+                require_independent = raw_require
+        return _VerifierConfig(
+            provider_id=(
+                provider_id.strip() if isinstance(provider_id, str) and provider_id.strip() else None
+            ),
+            model=model.strip() if isinstance(model, str) and model.strip() else None,
+            require_independent=require_independent,
         )
 
     # =====================================================================
@@ -3389,57 +3468,192 @@ class RunEngine:
                     round_no=round_no,
                     real_evidence=real_evidence,
                 )
+                verifier_config = self._verifier_config(run)
+                plan_source = checkpoint.get("plan_source")
+                generator_provider_id = str(checkpoint.get("provider_id") or "") or None
+                generator_model = str(checkpoint.get("model") or "") or None
                 verifier_error: str | None = None
-                try:
-                    vtext, _vtc, _vstep, _vres = self._auto_llm(
-                        session,
-                        run,
-                        checkpoint,
-                        verify_messages,
-                        kind="verify",
-                        purpose="verify",
-                        round_no=round_no,
-                        limits=limits,
+                unavailable_details: dict[str, Any] | None = None
+                label = VERIFIER_SELF_REVIEW
+                precheck_reason: str | None = None
+                effective_verifier_model = verifier_config.model
+                if (
+                    effective_verifier_model is None
+                    and verifier_config.provider_id
+                    and verifier_config.provider_id == generator_provider_id
+                    and self.pool is not None
+                ):
+                    pinned_provider = session.get(Provider, verifier_config.provider_id)
+                    if pinned_provider is not None:
+                        try:
+                            effective_verifier_model = self.pool.resolve_model(pinned_provider)
+                        except PoolUnavailable:
+                            effective_verifier_model = None
+                if verifier_config.require_independent and not verifier_config.pinned:
+                    precheck_reason = (
+                        "verifier indipendente richiesto ma non configurato: imposta "
+                        "MYAGENTD_VERIFIER_PROVIDER_ID/MODEL o input.verifier.provider_id/model"
                     )
-                except _RunFailure as failure:
-                    if failure.status == "budget_exhausted":
-                        self._emit_round_finished(
-                            session, run, checkpoint, round_no=round_no, outcome="budget"
-                        )
-                        session.flush()
-                        raise
-                    if failure.code != "provider_error":
-                        raise
-                    verifier_error = failure.message
+                elif (
+                    verifier_config.require_independent
+                    and verifier_config.provider_id
+                    and verifier_config.provider_id == generator_provider_id
+                    and effective_verifier_model
+                    and effective_verifier_model == generator_model
+                ):
+                    precheck_reason = (
+                        "verifier configurato sul provider/modello del generatore: "
+                        "indipendenza richiesta ma non garantita"
+                    )
+                if precheck_reason is not None:
+                    # Fail-closed: nessuna chiamata, nessun fallback a self-review.
+                    verifier_error = precheck_reason
+                    label = VERIFIER_INDEPENDENT_UNAVAILABLE
+                    unavailable_details = {
+                        "reason": (
+                            "verifier_not_independent"
+                            if verifier_config.pinned
+                            else "verifier_not_configured"
+                        ),
+                        "provider_id": verifier_config.provider_id,
+                        "model": verifier_config.model,
+                        "generator_provider_id": generator_provider_id,
+                        "generator_model": generator_model,
+                        "verifier_provider_id": verifier_config.provider_id,
+                        "verifier_model": verifier_config.model,
+                    }
                     verification = apply_evidence_rules(
                         {
                             "status": "unverified",
                             "evidence": [],
-                            "verifier": "model_self_review",
+                            "verifier": label,
                             "checked_at": iso_z(utc_now()),
                             "round": round_no,
-                            "summary": "Verifica non riuscita (errore del verifier).",
-                            "feedback": f"verifier error: {self.redactor.redact_text(failure.message)[:400]}",
+                            "summary": "Verifica indipendente non disponibile.",
+                            "feedback": precheck_reason,
                         },
                         real_evidence,
-                        plan_source=checkpoint.get("plan_source"),
+                        plan_source=plan_source,
                     )
                 else:
-                    if self._stopped_status(session, run) is not None:
-                        # Cancel/pausa durante la verifica: non scrivere `verification` né
-                        # avanzare di fase; lo stato terminale deciso dall'API resta.
-                        return
-                    verification = apply_evidence_rules(
-                        parse_verification(vtext, round_no=round_no),
-                        real_evidence,
-                        plan_source=checkpoint.get("plan_source"),
-                    )
+                    try:
+                        vtext, _vtc, _vstep, _vres = self._auto_llm(
+                            session,
+                            run,
+                            checkpoint,
+                            verify_messages,
+                            kind="verify",
+                            purpose="verify",
+                            round_no=round_no,
+                            limits=limits,
+                            provider_id=verifier_config.provider_id,
+                            model=verifier_config.model,
+                            track_target=False,
+                        )
+                    except _RunFailure as failure:
+                        if failure.status == "budget_exhausted":
+                            self._emit_round_finished(
+                                session, run, checkpoint, round_no=round_no, outcome="budget"
+                            )
+                            session.flush()
+                            raise
+                        independent_configured = verifier_config.pinned or verifier_config.require_independent
+                        if failure.code != "provider_error" and not independent_configured:
+                            raise
+                        verifier_error = failure.message
+                        if independent_configured:
+                            # Fail-closed: il verifier indipendente non è
+                            # disponibile, niente fallback silenzioso a self-review.
+                            label = VERIFIER_INDEPENDENT_UNAVAILABLE
+                            summary = "Verifica indipendente non disponibile (errore del verifier)."
+                            feedback = (
+                                "verifier indipendente non disponibile: "
+                                + self.redactor.redact_text(failure.message)[:400]
+                            )
+                            unavailable_details = {
+                                "reason": "verifier_unavailable",
+                                "code": failure.code,
+                                "provider_id": verifier_config.provider_id,
+                                "model": verifier_config.model,
+                            }
+                        else:
+                            label = VERIFIER_SELF_REVIEW
+                            summary = "Verifica non riuscita (errore del verifier)."
+                            feedback = "verifier error: " + self.redactor.redact_text(failure.message)[:400]
+                        verification = apply_evidence_rules(
+                            {
+                                "status": "unverified",
+                                "evidence": [],
+                                "verifier": label,
+                                "checked_at": iso_z(utc_now()),
+                                "round": round_no,
+                                "summary": summary,
+                                "feedback": feedback,
+                            },
+                            real_evidence,
+                            plan_source=plan_source,
+                        )
+                    else:
+                        if self._stopped_status(session, run) is not None:
+                            # Cancel/pausa durante la verifica: non scrivere `verification` né
+                            # avanzare di fase; lo stato terminale deciso dall'API resta.
+                            return
+                        # Target effettivo della chiamata di verifica (il checkpoint
+                        # resta quello del generatore: track_target=False).
+                        verify_step_input = _vstep.input if isinstance(_vstep.input, Mapping) else {}
+                        verifier_provider_id = str(verify_step_input.get("provider_id") or "") or None
+                        verifier_model = str(verify_step_input.get("model") or "") or None
+                        actual_label = verifier_label(
+                            generator_provider_id=generator_provider_id,
+                            generator_model=generator_model,
+                            verifier_provider_id=verifier_provider_id,
+                            verifier_model=verifier_model,
+                        )
+                        if verifier_config.require_independent and actual_label != VERIFIER_INDEPENDENT:
+                            # La selezione effettiva coincide col generatore:
+                            # l'etichetta non può dichiarare indipendenza.
+                            reason = (
+                                "verifier risolto sullo stesso provider/modello del generatore: "
+                                "indipendenza richiesta ma non garantita"
+                            )
+                            verifier_error = reason
+                            label = VERIFIER_INDEPENDENT_UNAVAILABLE
+                            unavailable_details = {
+                                "reason": "verifier_not_independent",
+                                "provider_id": verifier_config.provider_id,
+                                "model": verifier_config.model,
+                                "generator_provider_id": generator_provider_id,
+                                "generator_model": generator_model,
+                                "verifier_provider_id": verifier_provider_id,
+                                "verifier_model": verifier_model,
+                            }
+                            verification = apply_evidence_rules(
+                                {
+                                    "status": "unverified",
+                                    "evidence": [],
+                                    "verifier": label,
+                                    "checked_at": iso_z(utc_now()),
+                                    "round": round_no,
+                                    "summary": "Verifica indipendente non disponibile.",
+                                    "feedback": reason,
+                                },
+                                real_evidence,
+                                plan_source=plan_source,
+                            )
+                        else:
+                            label = actual_label
+                            verification = apply_evidence_rules(
+                                parse_verification(vtext, round_no=round_no, verifier=label),
+                                real_evidence,
+                                plan_source=plan_source,
+                            )
                 if self._stopped_status(session, run) is not None:
                     # Cancel/pausa durante la verifica: non scrivere `verification` né
                     # avanzare di fase; lo stato terminale deciso dall'API resta.
                     return
                 verification = self.redactor.redact(verification)
                 run.verification = copy.deepcopy(verification)
+                label = str(verification.get("verifier") or label)
                 verified = verification["status"] == "verified"
                 outcome = "verified" if verified else ("error" if verifier_error else "needs_work")
                 self.emit(
@@ -3451,7 +3665,7 @@ class RunEngine:
                         "run_id": run.id,
                         "status": verification["status"],
                         "evidence_count": len(verification.get("evidence") or []),
-                        "verifier": "model_self_review",
+                        "verifier": label,
                         "round": round_no,
                     },
                 )
@@ -3467,9 +3681,25 @@ class RunEngine:
                         "round": round_no,
                         "status": verification["status"],
                         "evidence_count": len(verification.get("evidence") or []),
-                        "verifier": "model_self_review",
+                        "verifier": label,
                     },
                 )
+                if unavailable_details is not None:
+                    self.audit(
+                        session,
+                        workspace_id=run.workspace_id,
+                        actor_type="runtime",
+                        actor_id="runtime",
+                        action="run.verifier.unavailable",
+                        target_type="run",
+                        target_id=run.id,
+                        details={
+                            "round": round_no,
+                            **unavailable_details,
+                            "verifier": label,
+                            "status": verification["status"],
+                        },
+                    )
                 self._emit_round_finished(session, run, checkpoint, round_no=round_no, outcome=outcome)
                 checkpoint["last_verification"] = verification
                 run.checkpoint = copy.deepcopy(checkpoint)
