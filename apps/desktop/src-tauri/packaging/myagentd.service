@@ -1,0 +1,15 @@
+# POC unit installed by the T-03 RPM. The final unit (hardening, paths, B-14
+# CLI lifecycle) is owned by task B-14 / Q-03.
+[Unit]
+Description=mYagent daemon
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/myagentd serve
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

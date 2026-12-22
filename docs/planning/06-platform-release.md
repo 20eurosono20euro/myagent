@@ -53,7 +53,7 @@
 
 ## 5. Rischi
 
-- **WebKitGTK su Fedora**: runtime 2.54.2 ok ma `-devel` assente; resa tray/notifiche dipende da `libappindicator`; build su base troppo nuova alza la glibc minima (usare container Ubuntu 22.04/Debian 12); su Fedora l'updater Tauri non copre l'RPM (resta `dnf`). Mitigazione: gate #1 time-boxed, fallback Electron già previsto da ADR-0001.
+- **WebKitGTK su Fedora**: runtime 2.54.2 ok ma `-devel` assente; resa tray/notifiche dipende da `libappindicator`; build su base troppo nuova alza la glibc minima (usare container Ubuntu 22.04/Debian 12); su Fedora l'updater Tauri non copre l'RPM (resta `dnf`). Mitigazione: gate #1 time-boxed, fallback Electron già previsto da ADR-0001. **Esito gate (22/12, ADR-0023):** build Tauri 2.13.1 + RPM POC riusciti in container `fedora:42` (binario 4,26 MiB, 0 warning, smoke headless e single-instance ok), glibc minima 2.39; tray/notifiche non ancora verificati; si procede con Tauri 2.
 - **Sidecar Python**: peso (decine di MB), avvio a freddo, falsi positivi AV, firma per OS, doppio runtime e drift di versione (CI 3.12/3.13, host 3.14); decidere presto sidecar vs unità systemd per non duplicare pacchetti.
 - **Cross-OS**: questa macchina non può produrre MSI/DMG né firmare; niente `gh`, runner hosted assenti; certificati con lead time lungo → 0.1 Fedora-first, il resto dopo.
 - **Risorse CI**: build Rust + Gradle pesanti; serve cache e timeout; runner Ubuntu non hanno webkit2gtk4.1 di default (apt + licenze SDK Android); screenshot Chromium ≠ resa WebKitGTK (baseline separate).

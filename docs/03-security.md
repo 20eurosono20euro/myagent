@@ -170,6 +170,14 @@ Questi limiti vanno comunicati chiaramente nella documentazione utente.
   sessione admin valida. Nessun endpoint remoto di step-up.
 - L'ultimo dispositivo admin attivo non può essere revocato via API: si evita
   l'auto-lockout dal desktop; il recupero resta locale via CLI.
+- **Flusso desktop locale (ADR-0022, deciso il 21/12/2026):** il guscio Tauri
+  legge nativamente `bootstrap.json` e `admin-token.json` (0600 nella runtime
+  dir dell'utente) e chiama l'admin listener per bootstrap e step-up; segreti e
+  token di ri-autenticazione non entrano mai nella WebView. Access/refresh
+  restano in memoria nel client TS finché C4 non aggiunge il keyring OS. Le
+  route admin restano `404` sul listener operatore e nessuno step-up remoto
+  esiste. Stato: decisione accettata; il comando nativo di step-up e il
+  keyring si implementano con il guscio C4.
 
 ### 3.3 Sessione e revoca
 

@@ -19,6 +19,7 @@ comportamento. I test usano solo loopback, directory temporanee e provider fake.
 
 from __future__ import annotations
 
+import re
 import uuid
 from pathlib import Path
 from typing import Any
@@ -145,6 +146,27 @@ def test_route_success_status_codes_match_openapi(operator_app: FastAPI, admin_a
                 assert str(declared) in documented, (
                     f"{method} {path}: la route dichiara {declared}, OpenAPI documenta {sorted(documented)}"
                 )
+
+
+def test_admin_operations_return_404_on_operator_listener(
+    operator_client: TestClient, operator_app: FastAPI, admin_app: FastAPI
+) -> None:
+    """Tutte le route admin-only implementate non esistono sul listener operatore."""
+
+    operator_ops = _route_operations(operator_app)
+    admin_only = _route_operations(admin_app) - operator_ops
+    assert admin_only, "attese route solo admin"
+    for method, path in sorted(admin_only):
+        concrete = re.sub(r"\{[^}]+\}", "x_inesistente", path)
+        response = operator_client.request(
+            method,
+            f"{API_PREFIX}{concrete}",
+            json={} if method in ("POST", "PUT", "PATCH") else None,
+        )
+        assert response.status_code == 404, (
+            f"{method} {path} raggiungibile sul listener operatore: {response.status_code}"
+        )
+        assert response.json().get("code") == "not_found"
 
 
 # =========================================================================

@@ -177,6 +177,32 @@ verificare l'identità del server prima di inviare il codice. Non inserire mai
 provider key nel QR. La conferma admin è obbligatoria di default perché il
 possesso del codice da solo non basta ad aggiungere un dispositivo.
 
+### 3.1 Desktop locale: bootstrap, pairing e step-up (ADR-0022)
+
+Il guscio desktop (Tauri 2) parla con due base URL: operatore
+`http://127.0.0.1:8765/api/v1` e admin `http://127.0.0.1:8766/api/v1`
+(sovrascrivibili dalla configurazione del guscio); l'admin resta loopback e le
+route admin rispondono `404` sul listener operatore.
+
+- **Primo avvio (nessun dispositivo):** il daemon scrive il segreto di bootstrap
+  in `$XDG_RUNTIME_DIR/myagentd/bootstrap.json` (0600, TTL 600 s). Il guscio,
+  stesso utente del daemon, legge il file e chiama `POST /auth/bootstrap` sul
+  listener admin; segreto e token non entrano nella WebView né nei log. La CLI
+  `myagentd bootstrap-token` resta per headless/recupero.
+- **Desktop non ancora registrato (esistono dispositivi):** pairing del
+  contratto §3 — un admin locale avvia `POST /auth/pairing/start`
+  (`Idempotency-Key`), il desktop esegue `complete` sull'operatore, l'admin
+  conferma con `confirm`, il desktop ritira i token con `claim` sull'operatore.
+- **Token:** access e refresh in memoria nel client TS (B1/POC); la persistenza
+  nel keyring OS e il refresh automatico all'avvio sono di C4. Mai
+  `localStorage`, file in chiaro o log.
+- **Step-up:** dopo un `403 forbidden` per sessione admin non più recente, il
+  guscio legge `$XDG_RUNTIME_DIR/myagentd/admin-token.json` (0600) e chiama
+  `POST /auth/step-up` sul listener admin con l'access token admin corrente;
+  al JS restituisce solo l'esito. Un browser senza guscio non può fare step-up:
+  il client segnala la capacità come non disponibile e la UI rimanda all'app
+  desktop locale o a `myagentd admin-token`.
+
 ## 4. Workspace e progetti
 
 | Metodo e path | Auth | Descrizione |

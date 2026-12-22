@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=mYagent
+Comment=mYagent local-first agent harness
+Exec=myagent-desktop
+Icon=myagent
+Terminal=false
+Categories=Development;
+StartupWMClass=myagent-desktop

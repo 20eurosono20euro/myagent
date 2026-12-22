@@ -130,6 +130,11 @@ tailnet; i client remoti usano il listener operatore. Vedi
 2. Primo avvio del desktop/servizio → wizard: nome workspace, provider (opzionale),
    autonomia default, eventuale autostart. Nessuna telemetria e nessuna provider
    key obbligatoria: si può partire con un provider locale.
+   Il collegamento del desktop locale segue ADR-0022: al primo avvio (nessun
+   dispositivo) il guscio legge il segreto di bootstrap 0600 dalla runtime dir
+   e chiama l'admin listener in loopback; con dispositivi già esistenti si usa
+   il pairing con conferma admin. Lo step-up admin passa dallo stesso guscio
+   nativo; nessun segreto entra nella WebView.
 3. Migrazioni Alembic all'avvio, con backup automatico e blocco su versione schema
    più nuova del software.
 4. Aggiornamento pacchetto:
