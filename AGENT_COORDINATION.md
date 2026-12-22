@@ -1,6 +1,6 @@
 # AGENT_COORDINATION — mYagent (lead ↔ Muse)
 
-> Ultimo aggiornamento: **2026-12-22 13:45 Europe/San_Marino** (lead, branch `infra/backend-mvp`)
+> Ultimo aggiornamento: **2026-12-22 14:00 Europe/San_Marino** (lead, branch `infra/backend-mvp`)
 >
 > Repository GitHub: **https://github.com/20eurosono20euro/myagent**
 > Branch principale verificato: **`main`**
@@ -177,6 +177,11 @@ pnpm --filter @myagent/desktop preview --host 127.0.0.1 --port 4173
 
 ## Ultime modifiche a questo file
 
+- 2026-12-22 14:00 — repository GitHub creata e pushata (`main`,
+  `infra/backend-mvp`, `wip/b2-live-conversation`); CI su `main` verde
+  (backend 3.12/3.13, frontend con `api:check`, docs/Redocly); CI su
+  `infra/backend-mvp` avviata a mano (`workflow_dispatch`). `PROMPT.md` presente
+  in `main`. C3 committato su `infra/backend-mvp` (`d9cf918`).
 - 2026-12-22 13:45 — creato: stato A1/A2/A3/A4/B1 in `main`, C3 in corso su
   `infra/backend-mvp`, B2 parcheggiato su `wip/b2-live-conversation`, regole di
   coordinamento e confine file lead/Muse.
