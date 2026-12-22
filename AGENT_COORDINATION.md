@@ -193,6 +193,14 @@ pnpm --filter @myagent/desktop preview --host 127.0.0.1 --port 4173
 
 ## Ultime modifiche a questo file
 
+- 2026-12-22 18:30 — **CI GitHub Actions verde su `infra/backend-mvp` (`6411053`)**:
+  backend 3.12/3.13, frontend (`api:check` + test + audit:css + build), **Tauri
+  Linux** (fmt/clippy/test/build release), docs (Redocly + link-check + secret
+  scan). Correzione: `secret-scan` ignora PEM/`sk-` sintetici nei file di test
+  (il fixture `-----BEGIN PRIVATE KEY-----` di `test_backup.py`). `main` è
+  allineato a `infra/backend-mvp` (merge fast-forward): le modifiche sono solo
+  backend/contratto/Tauri/CI/docs, **nessun file UI toccato**. Container
+  docker di build rimossi; nessun artefatto nel repo.
 - 2026-12-22 16:30 — B-11, C5, C4, CI Tauri/link-check/secret scan e fix httpx
   su `infra/backend-mvp`; aggiornati `README`, `docs/00`, `docs/05`, planning,
   `RIPRESA`, `COSA-CE-DA-FARE`; 423 pytest, 64 Vitest, `api:check` ok; CI su
