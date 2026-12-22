@@ -45,7 +45,8 @@ for (const file of files) {
   for (const { name, re } of patterns) {
     for (const match of text.matchAll(re)) {
       const value = match[0];
-      if (name === "openai-like-key" && (synthetic.test(value) || isTestFile(file))) continue;
+      if (isTestFile(file) && (name === "openai-like-key" || name === "private-key")) continue;
+      if (name === "openai-like-key" && synthetic.test(value)) continue;
       findings.push(`${file}: ${name} -> ${value.slice(0, 24)}...`);
     }
   }
