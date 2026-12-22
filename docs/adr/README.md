@@ -28,6 +28,7 @@ vivono qui. Formato: contesto → decisione → conseguenze → alternative.
 | [0021](0021-agents-teams-definitions.md) | Agenti e team: definizioni validate prima del runtime | Accettato |
 | [0022](0022-desktop-local-auth.md) | Desktop locale: bootstrap, pairing e step-up senza terminale (guscio nativo, admin solo loopback) | Accettato |
 | [0023](0023-tauri-poc-service-lifecycle.md) | POC Tauri 2 superato il gate; servizio locale via `systemd --user`, sidecar PyInstaller rimandato | Accettato |
+| [0024](0024-tauri-shell-and-packaging.md) | Guscio Tauri 2 MVP: tray/servizio, auth nativa (bootstrap/step-up/refresh/keyring), notifiche/autostart, RPM Fedora con daemon in venv per-utente | Accettato |
 
 ## Stato delle decisioni
 

@@ -1,7 +1,10 @@
-# POC unit installed by the T-03 RPM. The final unit (hardening, paths, B-14
-# CLI lifecycle) is owned by task B-14 / Q-03.
+# systemd --user unit shipped by the myagent-desktop RPM (ADR-0023/ADR-0024).
+# The Python daemon lives in a per-user venv created by
+# `myagentd-install-daemon`; /usr/bin/myagentd is the launcher wrapper.
+# L'utente decide se abilitarla: `systemctl --user enable --now myagentd.service`.
+# Lock single-writer e hardening aggiuntivo dell'unità restano di B-14.
 [Unit]
-Description=mYagent daemon
+Description=mYagent daemon (local-first agent harness)
 After=network.target
 
 [Service]
@@ -9,6 +12,8 @@ Type=simple
 ExecStart=/usr/bin/myagentd serve
 Restart=on-failure
 RestartSec=2
+TimeoutStopSec=20
+Environment=PYTHONUNBUFFERED=1
 NoNewPrivileges=true
 
 [Install]

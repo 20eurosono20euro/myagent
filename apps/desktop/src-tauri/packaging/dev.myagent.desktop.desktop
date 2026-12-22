@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=mYagent
+GenericName=Agent workbench
+Comment=Local-first, multi-provider, multi-agent workspace
+Exec=myagent-desktop %U
+TryExec=myagent-desktop
+Icon=dev.myagent.desktop
+Terminal=false
+Categories=Development;
+Keywords=agent;ai;llm;chat;local-first;
+StartupNotify=true
+StartupWMClass=myagent-desktop

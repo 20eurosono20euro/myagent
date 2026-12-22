@@ -1,0 +1,20 @@
+#!/bin/sh
+# myagentd launcher installed by the myagent-desktop RPM.
+#
+# The Python daemon is installed per-user in a dedicated venv
+# (default: ${XDG_DATA_HOME:-$HOME/.local/share}/myagent/venv) by
+# `myagentd-install-daemon`, from the sources shipped under
+# /usr/lib/myagent/daemon. No PyInstaller sidecar is used (ADR-0023).
+set -eu
+
+VENV="${MYAGENT_DAEMON_VENV:-${XDG_DATA_HOME:-${HOME:-/nonexistent}/.local/share}/myagent/venv}"
+BIN="$VENV/bin/myagentd"
+
+if [ ! -x "$BIN" ]; then
+    echo "myagentd: daemon Python non installato per questo utente." >&2
+    echo "Esegui una volta:  myagentd-install-daemon" >&2
+    echo "Poi abilita il servizio:  systemctl --user daemon-reload && systemctl --user enable --now myagentd.service" >&2
+    exit 127
+fi
+
+exec "$BIN" "$@"
