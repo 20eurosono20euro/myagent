@@ -2,10 +2,12 @@ mYagent — RIPRESA DEL PROGETTO
 ================================
 Data: 22 dicembre 2026
 Cartella: /home/neokov/MyAgent
-Branch: main — albero pulito
-Ultimo commit di codice/docs: blocco post-A1 — A2/A3/A4/B1 (vedi `git log -4`)
+Repository: https://github.com/20eurosono20euro/myagent
+Branch attivo: `infra/backend-mvp` (lead); `main` = base stabile; `wip/b2-live-conversation` = B2 parcheggiato
+Coordinatori: vedi `AGENT_COORDINATION.md`; brief originale: `PROMPT.md`
+Ultimo commit di codice/docs: `infra/backend-mvp` = C3 (`d9cf918` + sync coordinamento); `main` = 057275b + sync
 Questo file: RIPRESA-PROGETTO.txt (aggiornato dopo A2/A3/A4/B1 il 22/12/2026, committato subito dopo)
-Verifica finale eseguita il 22/12/2026: backend 381 pytest verdi, UI 64 test Vitest verdi + audit:css pulito + api:check ok, pnpm verify ok, OpenAPI valido con Redocly, 0 link markdown rotti.
+Verifica finale eseguita il 22/12/2026: backend 395 pytest verdi su infra (381 su main), UI 64 test Vitest verdi + audit:css pulito + api:check ok, OpenAPI valido con Redocly; CI GitHub Actions verde su main e infra; `pnpm e2e:live` verde sul branch wip/b2.
 Gap analysis: 9 report in docs/planning/ (indice in docs/planning/README.md; piano in docs/planning/09-priorities.md).
 Ricerca modalità di permesso: 4 report in docs/research (dsh-permission-modes.md, permission-modes-alternatives.md, permission-modes-ux.md, myagent-permission-modes-design.md).
 Sintesi breve in COSA-CE-DA-FARE.txt (stesso contenuto di §0 in formato compatto).
@@ -69,10 +71,24 @@ Manca / da fare, in ordine:
       (bootstrap/pairing/refresh/logout/step-up), `ConnectionMonitor` (`/health`→
       `/status`), `ApiProblemError` con `trace_id`; 38 test con fetch mock; README in
       `apps/desktop/src/api/README.md`.
-  OGGI/DOMANI (dopo B1)
-  B2  Schermata pilota Conversazione: chat reale + SSE + stop + persistenza (E2E con
-      daemon e provider fake; rimuovere fixture solo dopo E2E).
-  B3  Provider e chiavi reali da UI (admin listener + step-up, mascheratura, If-Match).
+  FATTO (C3, 22/12/2026 — branch infra/backend-mvp)
+  C3  Verifier indipendente: `MYAGENTD_VERIFIER_PROVIDER_ID/MODEL/REQUIRE_INDEPENDENT` +
+      override `input.verifier` (solo con auto_prompt), etichette veritiere
+      `model_self_review`/`independent`/`independent_unavailable`, fail-closed senza
+      fallback silenzioso, regole su evidenze reali invariate, usage/budget contati;
+      14 test, 395 pytest; docs/OpenAPI/ADR-0016 aggiornati; schema.d.ts rigenerato.
+  PARZIALE/PARcheggiato (wip/b2-live-conversation, 7f968ac)
+  B2  Conversazione live: `src/live/` + Start/ConversationView/Sidebar live +
+      `e2e-live.mjs` (`pnpm e2e:live` PASS); `pnpm verify` verde. MANCA: test Vitest
+      sse/live-flow, `src/live/README.md`, docs e nota CORS Vite. Fermo per la
+      revisione UI di Muse: non toccare UI fino a quel momento.
+  PROSSIMI (dopo la revisione UI di Muse)
+  B2  completare/unisci il branch wip; B3 Provider e chiavi reali da UI;
+  C1  Run/approvazioni/Plan Review/waiting_input/costo nel thread;
+  C2  Utilizzo reale con serie 7/30/90;
+  B-11 Backup/ripristino (API admin + CLI, test in directory pulita) — lead;
+  C4  Guscio Tauri reale (tray/notifiche/keyring/step-up nativi/RPM con daemon+unità/firma) — lead;
+  C5  QA/sicurezza/CI (redazione centralizzata, F-14/F-12/F-13, TOCTOU, job CI) — lead.
   PROSSIME 2-4 SETTIMANE
   C1  Run agentici, approvazioni, plan review, waiting_input, costo nel thread.
   C2  Utilizzo reale con serie temporale 7/30/90 giorni.
