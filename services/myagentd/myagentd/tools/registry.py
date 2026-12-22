@@ -248,14 +248,22 @@ def _tool_fs_read(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
         raise ToolError("`fs.read` richiede un file")
     _ensure_allowed(ctx.root, target, write=False)
     max_bytes = _int_arg(args, "max_bytes", ctx.max_output_bytes, maximum=ctx.max_output_bytes)
-    raw = target.read_bytes()
-    truncated = len(raw) > max_bytes
+    # F-12: non leggere l'intero file per poi troncarlo. `stat` dà la dimensione
+    # reale e la lettura è limitata a `max_bytes + 1` byte (per rilevare il
+    # troncamento); un file enorme non viene mai caricato in memoria.
+    try:
+        size = int(target.stat().st_size)
+        with target.open("rb") as handle:
+            raw = handle.read(max_bytes + 1)
+    except OSError as exc:
+        raise ToolError(f"lettura non riuscita: {type(exc).__name__}") from exc
+    truncated = len(raw) > max_bytes or size > max_bytes
     text = raw[:max_bytes].decode("utf-8", errors="replace")
     return ToolResult(
         ok=True,
         output=text,
         truncated=truncated,
-        metadata={"path": _rel(ctx.root, target), "size_bytes": len(raw), "truncated": truncated},
+        metadata={"path": _rel(ctx.root, target), "size_bytes": size, "truncated": truncated},
     )
 
 

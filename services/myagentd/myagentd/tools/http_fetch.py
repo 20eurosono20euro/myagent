@@ -18,6 +18,7 @@ Regole di sicurezza (docs/03-security.md §8.3):
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import Mapping
 from typing import Any
 
@@ -30,6 +31,10 @@ _CHARSET_RE = re.compile(r"charset=([A-Za-z0-9._-]+)", re.IGNORECASE)
 _MAX_ALLOWED_BYTES = 1024 * 1024
 _MAX_ALLOWED_TIMEOUT = 60
 _USER_AGENT = "myagentd/0.1 (+local-first; http.fetch)"
+
+
+class _HttpDeadlineExceeded(Exception):
+    """Segnale interno: la deadline totale della richiesta è scaduta (F-12)."""
 
 
 def _bounded_int(raw: Any, *, default: int, minimum: int, maximum: int, field: str) -> int:
@@ -63,14 +68,30 @@ def tool_http_fetch(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
         maximum=_MAX_ALLOWED_TIMEOUT,
         field="timeout_seconds",
     )
+    started = time.monotonic()
+    deadline = started + timeout_seconds
     try:
-        normalized, host = validate_fetch_url(url, allowlist=ctx.http_allowlist | ctx.http_approved_hosts)
+        # F-12: la deadline totale copre anche la risoluzione DNS (timeout
+        # limitato al tempo restante, con tetto di 5s).
+        dns_budget = max(0.05, min(5.0, deadline - time.monotonic()))
+        normalized, host = validate_fetch_url(
+            url,
+            allowlist=ctx.http_allowlist | ctx.http_approved_hosts,
+            dns_timeout_seconds=dns_budget,
+        )
     except ValueError as exc:
         raise ToolError(f"URL non consentito: {exc}") from exc
 
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return ToolResult(
+            ok=False,
+            error="timeout della richiesta HTTP",
+            metadata={"http_host": host, "http_status": None, "http_bytes": 0},
+        )
     headers = {"User-Agent": _USER_AGENT, "Accept": "*/*"}
     client_kwargs: dict[str, Any] = {
-        "timeout": httpx.Timeout(timeout_seconds),
+        "timeout": httpx.Timeout(max(0.1, remaining)),
         "follow_redirects": False,
         "trust_env": False,
     }
@@ -87,6 +108,10 @@ def tool_http_fetch(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
             truncated = False
             if method != "HEAD":
                 for chunk in response.iter_bytes():
+                    # Deadline totale: un server a goccia lenta non può tenere
+                    # occupato il worker oltre `timeout_seconds`.
+                    if time.monotonic() > deadline:
+                        raise _HttpDeadlineExceeded
                     if not chunk:
                         continue
                     remaining = max_bytes - len(raw)
@@ -98,6 +123,12 @@ def tool_http_fetch(args: Mapping[str, Any], ctx: ToolContext) -> ToolResult:
                         truncated = True
                         break
                     raw += chunk
+    except _HttpDeadlineExceeded:
+        return ToolResult(
+            ok=False,
+            error="timeout della richiesta HTTP",
+            metadata={"http_host": host, "http_status": None, "http_bytes": 0},
+        )
     except httpx.TimeoutException:
         return ToolResult(
             ok=False,

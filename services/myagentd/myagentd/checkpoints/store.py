@@ -18,9 +18,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import fnmatch
 import hashlib
 import os
+import secrets
 import stat
 import tempfile
 from collections.abc import Iterator
@@ -208,6 +210,112 @@ def safe_restore_path(root: Path, rel: str) -> Path | None:
     except ValueError:
         return None
     return target
+
+
+_O_DIRECTORY = getattr(os, "O_DIRECTORY", 0)
+_O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+
+
+def _split_restore_rel(rel: str) -> list[str] | None:
+    if not isinstance(rel, str) or not rel or rel.startswith("/") or "\\" in rel:
+        return None
+    parts = [part for part in rel.split("/") if part not in ("", ".")]
+    if not parts or any(part == ".." for part in parts):
+        return None
+    return parts
+
+
+def open_restore_parent(root: Path, rel: str, *, create_parents: bool) -> tuple[int, str] | None:
+    """Apre la directory padre di `rel` con soli `dir_fd` + `O_NOFOLLOW` (F-09).
+
+    Ogni componente è aperto relativamente al fd precedente con
+    `O_DIRECTORY|O_NOFOLLOW`: un symlink (anche creato tra check e restore)
+    non viene mai seguito e l'operazione fallisce. Ritorna `(parent_fd, name)`
+    oppure `None`; il chiamante deve chiudere `parent_fd`.
+    """
+
+    parts = _split_restore_rel(rel)
+    if parts is None:
+        return None
+    flags = os.O_RDONLY | _O_DIRECTORY | _O_NOFOLLOW
+    try:
+        fd = os.open(root, flags)
+    except OSError:
+        return None
+    try:
+        for part in parts[:-1]:
+            try:
+                nxt = os.open(part, flags, dir_fd=fd)
+            except FileNotFoundError:
+                if not create_parents:
+                    raise
+                os.mkdir(part, 0o755, dir_fd=fd)
+                nxt = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = nxt
+    except OSError:
+        os.close(fd)
+        return None
+    return fd, parts[-1]
+
+
+def write_restore_file(parent_fd: int, name: str, data: bytes, mode: int) -> bool:
+    """Scrive `data` in `name` dentro `parent_fd` in modo atomico e senza seguire symlink."""
+
+    try:
+        info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        info = None
+    except OSError:
+        return False
+    if info is not None and (stat.S_ISLNK(info.st_mode) or stat.S_ISDIR(info.st_mode)):
+        return False
+    tmp_name = f".ckpt-{secrets.token_hex(8)}"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_NOFOLLOW
+    try:
+        fd = os.open(tmp_name, flags, 0o600, dir_fd=parent_fd)
+    except OSError:
+        return False
+    try:
+        view = memoryview(data)
+        while view:
+            written = os.write(fd, view)
+            if written <= 0:
+                raise OSError("scrittura incompleta")
+            view = view[written:]
+        os.fsync(fd)
+        os.fchmod(fd, mode & 0o777)
+    except OSError:
+        os.close(fd)
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name, dir_fd=parent_fd)
+        return False
+    os.close(fd)
+    try:
+        # `os.replace` opera dentro gli stessi dir_fd: anche se `name` fosse
+        # diventato un symlink viene sostituito il link, mai il target.
+        os.replace(tmp_name, name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name, dir_fd=parent_fd)
+        return False
+    return True
+
+
+def unlink_restore_file(parent_fd: int, name: str) -> bool:
+    """Rimuove un file regolare dentro `parent_fd` senza seguire symlink."""
+
+    try:
+        info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+    except OSError:
+        return False
+    if not stat.S_ISREG(info.st_mode):
+        return False
+    try:
+        os.unlink(name, dir_fd=parent_fd)
+    except OSError:
+        return False
+    return True
 
 
 class ShadowStore:

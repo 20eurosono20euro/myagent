@@ -62,7 +62,10 @@ class ConversationService:
         self.redactor = redactor or default_redactor
         # Ticket SSE monouso per EventSource (in memoria, TTL breve).
         self._ticket_lock = threading.Lock()
-        self._tickets: dict[str, tuple[str, datetime]] = {}
+        # ticket -> (workspace_id, device_id | None, expires_at): il binding al
+        # device consente di applicare il limite connessioni per dispositivo
+        # anche agli stream EventSource senza header Authorization (F-13).
+        self._tickets: dict[str, tuple[str, str | None, datetime]] = {}
 
     # =====================================================================
     # Helper
@@ -77,7 +80,7 @@ class ConversationService:
         target_id: str,
         details: dict[str, Any] | None = None,
     ) -> None:
-        AuditRepository(session).append(
+        AuditRepository(session, redactor=self.redactor).append(
             workspace_id=actor.workspace_id,
             actor_type="device",
             actor_id=actor.device_id,
@@ -791,29 +794,29 @@ class ConversationService:
     # =====================================================================
     # Ticket SSE monouso (EventSource non può inviare Authorization)
     # =====================================================================
-    def issue_stream_ticket(self, workspace_id: str) -> dict[str, Any]:
+    def issue_stream_ticket(self, workspace_id: str, *, device_id: str | None = None) -> dict[str, Any]:
         now = utc_now()
         ticket = "tkt_" + secrets.token_urlsafe(24)
         expires_at = now + timedelta(seconds=self.settings.event_ticket_ttl_seconds)
         with self._ticket_lock:
             # pulizia dei ticket scaduti
-            for key, (_ws, exp) in list(self._tickets.items()):
+            for key, (_ws, _dev, exp) in list(self._tickets.items()):
                 if exp <= now:
                     self._tickets.pop(key, None)
-            self._tickets[ticket] = (workspace_id, expires_at)
+            self._tickets[ticket] = (workspace_id, device_id, expires_at)
         return {"ticket": ticket, "expires_at": iso_z(expires_at)}
 
-    def consume_stream_ticket(self, ticket: str) -> str | None:
-        """Valida e consuma il ticket (monouso); ritorna il workspace_id o None."""
+    def consume_stream_ticket(self, ticket: str) -> tuple[str, str | None] | None:
+        """Valida e consuma il ticket (monouso); ritorna `(workspace_id, device_id)` o None."""
 
         with self._ticket_lock:
             entry = self._tickets.pop(ticket, None)
         if entry is None:
             return None
-        workspace_id, expires_at = entry
+        workspace_id, device_id, expires_at = entry
         if expires_at <= utc_now():
             return None
-        return workspace_id
+        return workspace_id, device_id
 
 
 __all__ = ["ACTIVE_RUN_STATUSES", "CONVERSATION_STATUSES", "MAX_MESSAGE_CHARS", "ConversationService"]

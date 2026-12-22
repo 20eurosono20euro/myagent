@@ -158,6 +158,28 @@ def fingerprint_secret(secret: str) -> str:
 # Redactor di default del processo: logging e vault lo usano salvo override.
 default_redactor = Redactor()
 
+# Redactor "attivo" del processo: `build_container` inietta lo stesso Redactor in
+# vault, auth, runtime e servizi; i repository lo usano come fallback quando un
+# chiamante non lo passa esplicitamente, così nessun audit può saltare la
+# redazione (F-06/N-01). Resta `default_redactor` finché nessuno lo imposta.
+_process_redactor: Redactor | None = None
+_process_redactor_lock = threading.Lock()
+
+
+def set_process_redactor(redactor: Redactor | None) -> None:
+    """Imposta il Redactor attivo del processo (usato dai repository come default)."""
+
+    global _process_redactor
+    with _process_redactor_lock:
+        _process_redactor = redactor
+
+
+def get_process_redactor() -> Redactor:
+    """Redactor attivo del processo, oppure `default_redactor`."""
+
+    with _process_redactor_lock:
+        return _process_redactor or default_redactor
+
 
 def redact_mapping(value: Any, redactor: Redactor | None = None) -> Any:
     """Comodità: redazione ricorsiva con il redactor indicato o quello di default."""
@@ -170,6 +192,8 @@ __all__ = [
     "Redactor",
     "default_redactor",
     "fingerprint_secret",
+    "get_process_redactor",
     "mask_secret",
     "redact_mapping",
+    "set_process_redactor",
 ]

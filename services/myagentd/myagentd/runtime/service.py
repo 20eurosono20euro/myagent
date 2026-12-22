@@ -28,7 +28,7 @@ from myagentd.core.errors import AppError, not_found, validation_error
 from myagentd.core.ids import new_id, new_trace_id
 from myagentd.core.logging import get_logger, iso_z, utc_now
 from myagentd.core.pagination import clamp_limit, decode_cursor, encode_cursor
-from myagentd.core.redaction import Redactor, default_redactor
+from myagentd.core.redaction import Redactor, default_redactor, set_process_redactor
 from myagentd.core.settings import Settings
 from myagentd.db.engine import Database
 from myagentd.db.models import Approval, Project, Run, RunStep
@@ -59,6 +59,9 @@ RUN_STATUSES = (
     "budget_exhausted",
 )
 SUPPORTED_RUN_KINDS = ("agent",)
+# F-12 (docs/research/security-audit.md): cap sull'obiettivo del run per evitare
+# che un singolo `input.task` enorme saturi memoria/DB e il prompt del provider.
+MAX_TASK_CHARS = 16_000
 _BUDGET_KEYS = (
     "max_iterations",
     "max_seconds",
@@ -218,6 +221,7 @@ class RuntimeService:
         self.db = db
         self.engine = engine
         self.redactor = redactor or default_redactor
+        set_process_redactor(self.redactor)
         self.worker = RunWorker(engine, poll_seconds=settings.worker_poll_seconds)
         self.log = get_logger("myagentd.runtime.service", redactor=self.redactor)
 
@@ -245,14 +249,17 @@ class RuntimeService:
         target_id: str,
         details: dict[str, Any] | None = None,
     ) -> None:
-        AuditRepository(session).append(
+        # Redazione anche qui (oltre al repository): le note manuali di piano e
+        # delle approvazioni non devono mai raggiungere l'audit in chiaro.
+        safe_details = self.redactor.redact(details or {})
+        AuditRepository(session, redactor=self.redactor).append(
             workspace_id=workspace_id,
             actor_type="device" if actor is not None else "runtime",
             actor_id=actor.device_id if actor is not None else "runtime",
             action=action,
             target_type=target_type,
             target_id=target_id,
-            details=details or {},
+            details=safe_details if isinstance(safe_details, dict) else {},
         )
 
     # =====================================================================
@@ -474,6 +481,12 @@ class RuntimeService:
             minimum = 1 if key in ("max_seconds", "max_concurrency", "max_loop_rounds") else 0
             if value < minimum:
                 raise validation_error(f"`budget.{key}` deve essere >= {minimum}.")
+            if key == "max_concurrency" and value > 1:
+                # F-14: il runtime v1 ha un solo worker (un run alla volta); un
+                # valore > 1 non può essere onorato e viene rifiutato esplicitamente.
+                raise validation_error(
+                    "`budget.max_concurrency` > 1 non supportato: il runtime esegue un run alla volta."
+                )
             budget[key] = value
         return budget
 
@@ -494,6 +507,8 @@ class RuntimeService:
         task = input_data.get("task")
         if not isinstance(task, str) or not task.strip():
             raise validation_error("`input.task` obbligatorio (obiettivo del run).")
+        if len(task) > MAX_TASK_CHARS:
+            raise validation_error(f"`input.task` troppo lungo (max {MAX_TASK_CHARS} caratteri).")
         auto_prompt = input_data.get("auto_prompt") is True
         plan_review_raw = input_data.get("plan_review")
         if plan_review_raw is not None and not isinstance(plan_review_raw, bool):
@@ -1227,7 +1242,7 @@ class RuntimeService:
     # =====================================================================
     def approval_view(self, session: Session, approval: Approval) -> dict[str, Any]:
         run = session.get(Run, approval.run_id) if approval.run_id else None
-        return {
+        view: dict[str, Any] = {
             "id": approval.id,
             "status": approval.status,
             "run_id": approval.run_id,
@@ -1259,6 +1274,11 @@ class RuntimeService:
             ),
             "decision_note": approval.note,
         }
+        # F-06: argomenti/effetto/nota di decisione non devono mai uscire in
+        # chiaro dalle API; la redazione è applicata anche se il DB contenesse
+        # dati storici non redatti.
+        redacted = self.redactor.redact(view)
+        return redacted if isinstance(redacted, dict) else view
 
     def list_approvals(
         self,
@@ -1279,22 +1299,20 @@ class RuntimeService:
             stmt = stmt.where(Approval.status == status)
         if run_id:
             stmt = stmt.where(Approval.run_id == run_id)
-        rows = list(session.scalars(stmt))
         if project_id:
-            rows = [
-                approval
-                for approval in rows
-                if (run := session.get(Run, approval.run_id or "")) is not None
-                and run.project_id == project_id
-            ]
-        rows.sort(key=lambda item: (item.created_at, item.id), reverse=True)
+            stmt = stmt.join(Run, Approval.run_id == Run.id).where(Run.project_id == project_id)
         if after:
             cursor_at, cursor_id = decode_cursor(after)
-            rows = [
-                item
-                for item in rows
-                if (item.created_at < cursor_at) or (item.created_at == cursor_at and item.id < cursor_id)
-            ]
+            stmt = stmt.where(
+                or_(
+                    Approval.created_at < cursor_at,
+                    and_(Approval.created_at == cursor_at, Approval.id < cursor_id),
+                )
+            )
+        # F-12: paginazione SQL (LIMIT page_size+1) invece di caricare tutte le
+        # approvazioni del workspace in memoria e poi tagliare.
+        stmt = stmt.order_by(Approval.created_at.desc(), Approval.id.desc()).limit(page_size + 1)
+        rows = list(session.scalars(stmt))
         has_more = len(rows) > page_size
         visible = rows[:page_size]
         next_cursor = encode_cursor(visible[-1].created_at, visible[-1].id) if has_more and visible else None
@@ -1325,6 +1343,9 @@ class RuntimeService:
     ) -> dict[str, Any]:
         if decision not in ("approve", "deny"):
             raise validation_error("`decision` deve essere approve o deny.")
+        # La nota di decisione è testo libero dell'utente: redatta prima di
+        # finire in DB, nella vista API e nell'audit.
+        safe_note = self.redactor.redact_text(note) if note is not None else None
         approval = self._get_approval(session, actor, approval_id)
         if expected_hash != approval.args_hash:
             raise AppError(
@@ -1349,7 +1370,7 @@ class RuntimeService:
         if now >= approval.expires_at:
             approval.status = "expired"
             approval.decided_at = now
-            approval.note = note
+            approval.note = safe_note
             if run.status in ("waiting_approval", "paused"):
                 run.pause_reason = "approval_expired"
                 self._status_event(session, run, "paused", reason="approval_expired")
@@ -1382,7 +1403,7 @@ class RuntimeService:
             )
         approval.decided_by = actor.device_id
         approval.decided_at = now
-        approval.note = note
+        approval.note = safe_note
         if decision == "approve":
             approval.status = "approved"
             if run.status == "waiting_approval":

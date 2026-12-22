@@ -22,9 +22,7 @@
 
 from __future__ import annotations
 
-import contextlib
 import os
-import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -35,8 +33,10 @@ from myagentd.auth.tokens import AuthContext
 from myagentd.checkpoints.store import (
     DEFAULT_EXCLUDED_DIRS,
     ShadowStore,
-    safe_restore_path,
+    open_restore_parent,
     scan_workspace,
+    unlink_restore_file,
+    write_restore_file,
 )
 from myagentd.core.errors import AppError, not_found, validation_error
 from myagentd.core.ids import new_id
@@ -78,7 +78,7 @@ class WorkspaceCheckpointService:
         actor_type: str = "runtime",
         actor_id: str | None = "runtime",
     ) -> None:
-        AuditRepository(session).append(
+        AuditRepository(session, redactor=self.redactor).append(
             workspace_id=workspace_id,
             actor_type=actor_type,
             actor_id=actor_id,
@@ -604,57 +604,54 @@ class WorkspaceCheckpointService:
             sha = str(entry.get("sha256") or "")
             if current_sha.get(rel) == sha:
                 continue
-            target = safe_restore_path(root, rel)
-            if target is None:
-                skipped.append(rel)
-                continue
             try:
                 data = self.store.read_blob(sha)
             except OSError:
                 skipped.append(rel)
                 continue
-            existed = target.exists()
-            tmp: Path | None = None
+            # F-09: niente path resolution seguita da scrittura. Ogni componente
+            # è aperto con dir_fd + O_NOFOLLOW e il file è sostituito con
+            # `os.replace` relativo allo stesso dir_fd: un symlink creato tra
+            # check e restore non può far scrivere fuori dalla root.
+            opened = open_restore_parent(root, rel, create_parents=True)
+            if opened is None:
+                skipped.append(rel)
+                continue
+            parent_fd, name = opened
             try:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                fd, tmp_name = tempfile.mkstemp(prefix=".ckpt-", dir=target.parent)
-                tmp = Path(tmp_name)
-                with os.fdopen(fd, "wb") as handle:
-                    handle.write(data)
-                    handle.flush()
-                    os.fsync(handle.fileno())
+                try:
+                    existed = True
+                    os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+                except OSError:
+                    existed = False
                 mode = entry.get("mode")
-                os.chmod(tmp, int(mode) & 0o777 if isinstance(mode, int) else 0o644)
-                # Rivalidazione immediata prima della sostituzione (symlink/escape).
-                if safe_restore_path(root, rel) != target:
+                ok = write_restore_file(
+                    parent_fd,
+                    name,
+                    data,
+                    int(mode) if isinstance(mode, int) else 0o644,
+                )
+                if not ok:
                     skipped.append(rel)
-                    with contextlib.suppress(OSError):
-                        tmp.unlink()
                     continue
-                os.replace(tmp, target)
-            except OSError:
-                skipped.append(rel)
-                if tmp is not None and tmp.exists():
-                    with contextlib.suppress(OSError):
-                        tmp.unlink()
-                continue
-            restored.append(rel)
-            if existed:
-                overwritten.add(rel)
+                restored.append(rel)
+                if existed:
+                    overwritten.add(rel)
+            finally:
+                os.close(parent_fd)
         for rel in sorted(set(current_sha) - set(target_files)):
-            target = safe_restore_path(root, rel)
-            if target is None or not target.is_file():
+            opened = open_restore_parent(root, rel, create_parents=False)
+            if opened is None:
                 skipped.append(rel)
                 continue
-            if safe_restore_path(root, rel) != target:
-                skipped.append(rel)
-                continue
+            parent_fd, name = opened
             try:
-                target.unlink()
-            except OSError:
-                skipped.append(rel)
-                continue
-            deleted.append(rel)
+                if unlink_restore_file(parent_fd, name):
+                    deleted.append(rel)
+                else:
+                    skipped.append(rel)
+            finally:
+                os.close(parent_fd)
         touched_conflicts = set(conflicting) & (set(restored) | set(deleted))
         overwritten_files = sorted(overwritten | touched_conflicts)
         completed_at = now

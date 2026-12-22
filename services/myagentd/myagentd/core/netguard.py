@@ -24,6 +24,7 @@ from __future__ import annotations
 import ipaddress
 import socket
 from collections.abc import Iterable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -156,7 +157,26 @@ def _blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     return str(ip) == "fd00:ec2::254"
 
 
-def validate_fetch_url(url: str, *, allowlist: Iterable[str] = ()) -> tuple[str, str]:
+def _getaddrinfo_with_timeout(host: str, port: int, timeout_seconds: float) -> list[Any]:
+    """`getaddrinfo` con deadline (F-12): un DNS lento non blocca il worker."""
+
+    executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="myagentd-dns")
+    future = executor.submit(socket.getaddrinfo, host, port)
+    try:
+        return list(future.result(timeout=max(0.01, timeout_seconds)))
+    except TimeoutError as exc:
+        future.cancel()
+        raise ValueError("risoluzione DNS scaduta (timeout)") from exc
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
+
+
+def validate_fetch_url(
+    url: str,
+    *,
+    allowlist: Iterable[str] = (),
+    dns_timeout_seconds: float = 5.0,
+) -> tuple[str, str]:
     """Valida un URL per `http.fetch` con protezione SSRF (TOOL-05).
 
     - solo http/https, niente credenziali nell'URL;
@@ -193,7 +213,13 @@ def validate_fetch_url(url: str, *, allowlist: Iterable[str] = ()) -> tuple[str,
             raise ValueError("URL con IP letterale non consentito senza allowlist")
     else:
         try:
-            infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
+            infos = _getaddrinfo_with_timeout(
+                host,
+                parsed.port or (443 if parsed.scheme == "https" else 80),
+                dns_timeout_seconds,
+            )
+        except ValueError:
+            raise
         except OSError as exc:
             raise ValueError(f"host non risolvibile: {type(exc).__name__}") from exc
         addresses: list[str] = []
