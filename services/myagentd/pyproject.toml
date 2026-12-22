@@ -32,11 +32,13 @@ dependencies = [
   "argon2-cffi>=23,<26",
   "keyring>=25,<26",
   "pyyaml>=6,<7",
+  # Importato a runtime da providers/adapters.py e tools/http_fetch.py: e' una
+  # dipendenza runtime, non solo di test/sviluppo (fix da C4).
+  "httpx>=0.27,<1",
 ]
 
 [project.optional-dependencies]
 dev = [
-  "httpx>=0.27,<1",
   "jsonschema>=4.18,<5",
   "pytest>=8,<10",
   "ruff>=0.6,<1",
