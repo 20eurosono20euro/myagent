@@ -1,10 +1,12 @@
 /**
- * Demo fixture for the Settings > Usage preview.
+ * Fixture di anteprima per Impostazioni > Utilizzo.
  *
- * Everything here is deterministic synthetic data. It does not call a
- * provider, myagentd or the network. The screen labels it as demo data.
- * The shape mirrors the future `/usage/summary` aggregation (totals for the
- * period plus per-model totals).
+ * Dati sintetici e deterministici, mostrati solo quando l'utente attiva
+ * «Mostra esempi»: nessun provider, myagentd o rete viene interpellato.
+ * I nomi sono generici ("Modello di esempio N"): niente versioni di modello
+ * inventate che possano sembrare nomi reali.
+ * La forma rispecchia la futura aggregazione `/usage/summary` (totali del
+ * periodo più totali per modello).
  */
 
 export type UsageRange = "7d" | "30d" | "90d";
@@ -31,8 +33,8 @@ export interface UsageSnapshot {
 
 const baseModels: UsageModelStat[] = [
   {
-    id: "claude-sonnet-5-5",
-    name: "Claude Sonnet",
+    id: "modello-esempio-1",
+    name: "Modello di esempio 1",
     requests: 4820,
     inputTokens: 14_600_000,
     outputTokens: 4_800_000,
@@ -40,8 +42,8 @@ const baseModels: UsageModelStat[] = [
     costUsd: 39.42,
   },
   {
-    id: "gpt-6-2-sol",
-    name: "GPT",
+    id: "modello-esempio-2",
+    name: "Modello di esempio 2",
     requests: 3960,
     inputTokens: 11_200_000,
     outputTokens: 3_600_000,
@@ -49,8 +51,8 @@ const baseModels: UsageModelStat[] = [
     costUsd: 21.85,
   },
   {
-    id: "deepseek-v4-1-flash",
-    name: "DeepSeek",
+    id: "modello-esempio-3",
+    name: "Modello di esempio 3",
     requests: 6320,
     inputTokens: 8_400_000,
     outputTokens: 2_900_000,
@@ -58,8 +60,8 @@ const baseModels: UsageModelStat[] = [
     costUsd: 4.96,
   },
   {
-    id: "gemini-3-8-flash",
-    name: "Gemini Flash",
+    id: "modello-esempio-4",
+    name: "Modello di esempio 4",
     requests: 2180,
     inputTokens: 4_600_000,
     outputTokens: 1_100_000,
@@ -67,8 +69,8 @@ const baseModels: UsageModelStat[] = [
     costUsd: 5.62,
   },
   {
-    id: "qwen3-32b",
-    name: "Qwen3 32B",
+    id: "modello-esempio-5",
+    name: "Modello di esempio 5",
     requests: 1140,
     inputTokens: 1_400_000,
     outputTokens: 400_000,

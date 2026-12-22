@@ -114,7 +114,10 @@ a {
   top: 10px;
   left: 10px;
   z-index: 300;
-  padding: 8px 12px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 10px 12px;
   color: var(--text);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
@@ -198,7 +201,7 @@ a {
   gap: 7px;
   align-items: center;
   justify-content: center;
-  height: 36px;
+  height: 40px;
   padding: 0 14px;
   color: var(--text);
   border: 1px solid transparent;
@@ -276,7 +279,7 @@ a {
   display: flex;
   gap: 9px;
   align-items: center;
-  padding: 12px 14px;
+  padding: 4px 14px;
   color: var(--muted);
   border-bottom: 1px solid var(--border-subtle);
 }
@@ -288,6 +291,7 @@ a {
 .palette__search input {
   flex: 1;
   min-width: 0;
+  min-height: 40px;
   padding: 0;
   color: var(--text);
   border: 0;
@@ -329,6 +333,7 @@ a {
   gap: 10px;
   align-items: center;
   width: 100%;
+  min-height: 40px;
   padding: 9px 10px;
   color: var(--text-2);
   border-radius: var(--radius-sm);
@@ -397,6 +402,80 @@ a {
 }
 
 /* --------------------------------------------------------------------------
+   Stati di vista (vuoto, caricamento, errore, offline, permesso negato)
+   Pannelli piatti: causa + prossima azione. Pronti per il collegamento B1/B2.
+   -------------------------------------------------------------------------- */
+
+.view-state {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  width: 100%;
+  max-width: 720px;
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+}
+
+.view-state__icon {
+  display: grid;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  color: var(--muted);
+}
+
+.view-state--loading .view-state__icon {
+  animation: view-state-spin 1.4s linear infinite;
+}
+
+.view-state--error .view-state__icon,
+.view-state--permission .view-state__icon {
+  color: var(--amber);
+}
+
+.view-state__copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.view-state__title {
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+
+.view-state__cause {
+  max-width: 60ch;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.view-state__hint {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.view-state__action {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+/* --------------------------------------------------------------------------
    Movimento
    -------------------------------------------------------------------------- */
 
@@ -406,6 +485,12 @@ a {
   }
   to {
     opacity: 1;
+  }
+}
+
+@keyframes view-state-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 

@@ -10,8 +10,6 @@ export function SettingsView() {
       </header>
 
       <UsageSection />
-
-      <p className="settings-view__soon">Altre sezioni in arrivo.</p>
     </div>
   );
 }

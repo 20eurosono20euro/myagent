@@ -1,8 +1,9 @@
 import type { MouseEvent } from "react";
-import { Plus, Search } from "lucide-react";
+import { FlaskConical, Plus, Search } from "lucide-react";
 import { brand } from "../config/brand";
 import { routes, secondaryNavItems, type ViewId } from "../config/navigation";
 import { conversations } from "../preview/conversations";
+import { useDataSource } from "../state/DataSourceProvider";
 
 interface SidebarProps {
   activeView: ViewId;
@@ -17,6 +18,8 @@ export function Sidebar({
   onNavigate,
   onOpenPalette,
 }: SidebarProps) {
+  const { exampleMode, toggleExampleMode, connectionLabel } = useDataSource();
+
   function handleNavClick(event: MouseEvent<HTMLAnchorElement>, hash: string) {
     if (
       event.defaultPrevented ||
@@ -35,7 +38,10 @@ export function Sidebar({
   const homeActive = activeView === "home";
 
   return (
-    <aside className="sidebar" aria-label="Navigazione principale">
+    <aside
+      className={`sidebar${exampleMode ? " sidebar--example" : ""}`}
+      aria-label="Navigazione principale"
+    >
       <div className="sidebar__brand">
         <span className="sidebar__name">{brand.wordmark}</span>
       </div>
@@ -51,74 +57,96 @@ export function Sidebar({
           <span>Nuova conversazione</span>
         </a>
 
-        <div className="sidebar__group">
+        <div className={`sidebar__group${exampleMode ? " sidebar__group--examples" : ""}`}>
           <p className="sidebar__heading" id="sidebar-recent-title">
-            Conversazioni di esempio
+            {exampleMode ? "Conversazioni di esempio" : "Conversazioni"}
           </p>
-          <ul className="sidebar__recent" aria-labelledby="sidebar-recent-title">
-            {conversations.map((conversation) => {
-              const href = routes.conversation(conversation.id);
-              const active =
-                activeView === "conversations" && conversationId === conversation.id;
-              return (
-                <li key={conversation.id}>
-                  <a
-                    href={href}
-                    className={`recent-link${active ? " is-active" : ""}`}
-                    aria-current={active ? "page" : undefined}
-                    title={conversation.title}
-                    onClick={(event) => handleNavClick(event, href)}
-                  >
-                    {conversation.title}
-                  </a>
-                </li>
-              );
-            })}
-          </ul>
+          {exampleMode ? (
+            <ul className="sidebar__recent" aria-labelledby="sidebar-recent-title">
+              {conversations.map((conversation) => {
+                const href = routes.conversation(conversation.id);
+                const active =
+                  activeView === "conversations" && conversationId === conversation.id;
+                return (
+                  <li key={conversation.id}>
+                    <a
+                      href={href}
+                      className={`recent-link${active ? " is-active" : ""}`}
+                      aria-current={active ? "page" : undefined}
+                      title={conversation.title}
+                      onClick={(event) => handleNavClick(event, href)}
+                    >
+                      {conversation.title}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="sidebar__empty">Nessuna conversazione.</p>
+          )}
         </div>
       </nav>
 
       <div className="sidebar__spacer" />
 
-      <div className="sidebar__footer">
-        <button
-          type="button"
-          className="sidebar__search"
-          onClick={onOpenPalette}
-          aria-label="Cerca o esegui un comando"
-          aria-keyshortcuts="Control+K Meta+K"
-        >
-          <Search size={15} strokeWidth={1.8} aria-hidden="true" />
-          <span>Cerca</span>
-          <kbd>Ctrl K</kbd>
-        </button>
+      <button
+        type="button"
+        className="sidebar__search"
+        onClick={onOpenPalette}
+        aria-label="Cerca o esegui un comando"
+        aria-keyshortcuts="Control+K Meta+K"
+      >
+        <Search size={15} strokeWidth={1.8} aria-hidden="true" />
+        <span className="sidebar__search-label">Cerca</span>
+        <kbd>Ctrl K</kbd>
+      </button>
 
-        <nav className="sidebar__secondary" aria-label="Sezioni">
-          {secondaryNavItems.map((item) => {
-            const Icon = item.icon;
-            const active = activeView === item.id;
-            const href = routes[item.id];
-            return (
-              <a
-                key={item.id}
-                href={href}
-                className="sidebar__link"
-                aria-label={item.label}
-                aria-current={active ? "page" : undefined}
-                title={item.label}
-                onClick={(event) => handleNavClick(event, href)}
-              >
-                <Icon size={15} strokeWidth={1.8} aria-hidden="true" />
-                <span className="sidebar__link-label">{item.label}</span>
-              </a>
-            );
-          })}
-        </nav>
+      <nav className="sidebar__secondary" aria-label="Sezioni">
+        {secondaryNavItems.map((item) => {
+          const Icon = item.icon;
+          const active = activeView === item.id;
+          const href = routes[item.id];
+          return (
+            <a
+              key={item.id}
+              href={href}
+              className="sidebar__link"
+              aria-label={item.label}
+              aria-current={active ? "page" : undefined}
+              title={item.label}
+              onClick={(event) => handleNavClick(event, href)}
+            >
+              <Icon size={15} strokeWidth={1.8} aria-hidden="true" />
+              <span className="sidebar__link-label">{item.label}</span>
+            </a>
+          );
+        })}
+      </nav>
 
-        <p className="sidebar__status" role="status">
-          {brand.previewStatus}
+      <p className="sidebar__status" role="status">
+        {connectionLabel}
+      </p>
+
+      {exampleMode ? (
+        <p className="sidebar__example-marker" role="note">
+          <FlaskConical size={13} strokeWidth={1.8} aria-hidden="true" />
+          <span>Modalità esempio: dati inventati.</span>
         </p>
-      </div>
+      ) : null}
+
+      <button
+        type="button"
+        role="switch"
+        aria-checked={exampleMode}
+        className="example-toggle"
+        onClick={toggleExampleMode}
+      >
+        <span className="example-toggle__label">Mostra esempi</span>
+        <span className="example-toggle__track" aria-hidden="true">
+          <span className="example-toggle__thumb" />
+        </span>
+      </button>
     </aside>
   );
 }

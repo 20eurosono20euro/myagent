@@ -1,8 +1,8 @@
 /* ==========================================================================
    Impostazioni > Utilizzo
    Design token condivisi in tokens.css. La pagina è un documento: titolo,
-   una sezione, una tabella per modello e una nota. Dati di esempio generati
-   nel client: nessuna chiamata di rete.
+   una sezione e una tabella per modello. I dati arrivano dalla fixture locale
+   solo con «Mostra esempi» attivo: nessuna chiamata di rete.
    ========================================================================== */
 
 .sr-only {
@@ -45,13 +45,6 @@
   line-height: 1.45;
 }
 
-.settings-view__soon {
-  margin-top: 32px;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
 /* Utilizzo ---------------------------------------------------------------- */
 
 .usage {
@@ -83,12 +76,26 @@
 }
 
 .settings-view .usage-context__period {
-  margin-top: 4px;
-  color: var(--text);
-  font-size: 14px;
+  margin-top: 6px;
+  color: var(--text-2);
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   line-height: 1.45;
   overflow-wrap: anywhere;
+}
+
+.settings-view .usage-cost {
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+
+.settings-view .usage-cost__label {
+  color: var(--muted);
+  font-size: 12.5px;
 }
 
 .settings-view .usage-context__dates {
@@ -119,9 +126,9 @@
 .settings-view .usage-range__button {
   display: inline-flex;
   align-items: center;
-  min-height: 24px;
+  min-height: 40px;
   margin: 0;
-  padding: 0 6px;
+  padding: 0 10px;
   color: var(--muted);
   border: 0;
   border-radius: 0;
@@ -236,13 +243,6 @@
   font-weight: 500;
 }
 
-.settings-view .usage-context__note {
-  margin-top: 16px;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
 /* Responsive -------------------------------------------------------------- */
 
 @media (max-width: 760px) {
@@ -297,7 +297,7 @@
 
 @media (max-width: 380px) {
   .settings-view .usage-range__button {
-    padding: 0 4px;
+    padding: 0 8px;
   }
 
   .settings-view .usage-context__period {

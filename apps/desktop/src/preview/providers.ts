@@ -1,18 +1,18 @@
 /**
- * Demo fixture for the Provider & keys preview.
+ * Fixture di anteprima per Provider e chiavi.
  *
- * Everything here is deterministic synthetic data. It does not call a
- * provider, myagentd or the network. The screen is read-only and labels
- * itself as demo data; there are no actions to fake.
+ * Dati sintetici e deterministici, mostrati solo quando l'utente attiva
+ * «Mostra esempi»: nessun provider, myagentd o rete viene interpellato. Nomi,
+ * endpoint e chiavi sono volutamente generici ("Provider di esempio A",
+ * dominio .invalid, chiavi mascherate) per non sembrare configurazione reale.
  *
- * The shape mirrors the future admin listener (F-04): one logical provider
- * with nested credentials, each with priority/weight, runtime state and
- * budget. Two keys of one provider are two credentials of that provider,
- * never two providers.
+ * La forma rispecchia il futuro admin listener (F-04): un provider logico con
+ * credenziali annidate, ciascuna con priorità/peso, stato e budget. Due chiavi
+ * dello stesso provider sono due credenziali, mai due provider.
  *
- * Only fields the screen actually renders live here: no prose notes, no
- * cycle labels, no provider-level totals (the per-key budgets are the source
- * of truth), no last-used timestamps.
+ * Qui vivono solo i campi che la schermata mostra davvero: niente note in
+ * prosa, etichette di ciclo o totali per provider (i budget per chiave sono la
+ * fonte di verità), niente timestamp di ultimo uso.
  */
 
 export type ProviderStrategy = "priority" | "sticky" | "weighted" | "round_robin";
@@ -28,7 +28,7 @@ export interface ProviderKeyPreview {
   priority: number;
   weight: number;
   state: ProviderKeyState;
-  /** Cause and reset time for cooldown/quarantined keys. */
+  /** Cause in plain Italian for cooldown/quarantined keys. */
   stateNote?: string;
   /** Budget and spend for the current cycle in USD; 0 budget = no API cost. */
   budgetUsd: number;
@@ -49,7 +49,7 @@ export interface ProviderPreview {
 
 export const strategyLabels: Record<ProviderStrategy, string> = {
   priority: "priorità",
-  sticky: "sticky",
+  sticky: "fissa",
   weighted: "peso",
   round_robin: "a rotazione",
 };
@@ -62,22 +62,22 @@ export const providerStateLabels: Record<ProviderHealth, string> = {
 export const keyStateLabels: Record<ProviderKeyState, string> = {
   healthy: "Operativo",
   cooldown: "In pausa",
-  quarantined: "In quarantena",
+  quarantined: "Bloccata",
 };
 
 export const demoProviders: ProviderPreview[] = [
   {
-    id: "anthropic",
-    name: "Anthropic",
-    adapter: "anthropic-messages",
-    endpoint: "https://api.anthropic.com/v1",
+    id: "provider-esempio-a",
+    name: "Provider di esempio A",
+    adapter: "adapter-esempio-a",
+    endpoint: "https://api.esempio.invalid/v1",
     strategy: "priority",
-    quotaGroup: "anthropic-org",
+    quotaGroup: "gruppo-esempio-a",
     state: "degraded",
     keys: [
       {
-        id: "anthropic-key-1",
-        masked: "sk-ant-…a1b2",
+        id: "provider-esempio-a-key-1",
+        masked: "chiave-esempio-…a1b2",
         label: "Principale",
         priority: 1,
         weight: 3,
@@ -86,30 +86,30 @@ export const demoProviders: ProviderPreview[] = [
         spentUsd: 33.6,
       },
       {
-        id: "anthropic-key-2",
-        masked: "sk-ant-…e7f1",
+        id: "provider-esempio-a-key-2",
+        masked: "chiave-esempio-…e7f1",
         label: "Riserva",
         priority: 2,
         weight: 1,
         state: "cooldown",
-        stateNote: "429, riprova tra 4 min",
+        stateNote: "Troppe richieste: riprova tra 4 min.",
         budgetUsd: 10,
         spentUsd: 5,
       },
     ],
   },
   {
-    id: "openai",
-    name: "OpenAI",
-    adapter: "openai-responses",
-    endpoint: "https://api.openai.com/v1",
+    id: "provider-esempio-b",
+    name: "Provider di esempio B",
+    adapter: "adapter-esempio-b",
+    endpoint: "https://api.esempio.invalid/v1",
     strategy: "weighted",
-    quotaGroup: "team-core",
+    quotaGroup: "gruppo-esempio-b",
     state: "degraded",
     keys: [
       {
-        id: "openai-key-1",
-        masked: "sk-proj-…d8e2",
+        id: "provider-esempio-b-key-1",
+        masked: "chiave-esempio-…d8e2",
         label: "Principale",
         priority: 1,
         weight: 4,
@@ -118,29 +118,29 @@ export const demoProviders: ProviderPreview[] = [
         spentUsd: 21.6,
       },
       {
-        id: "openai-key-2",
-        masked: "sk-proj-…f9c0",
-        label: "Batch",
+        id: "provider-esempio-b-key-2",
+        masked: "chiave-esempio-…f9c0",
+        label: "Secondaria",
         priority: 2,
         weight: 0,
         state: "quarantined",
-        stateNote: "401 ripetuti, da ruotare",
+        stateNote: "La chiave non è più valida: va sostituita.",
         budgetUsd: 15,
         spentUsd: 3.8,
       },
     ],
   },
   {
-    id: "ollama",
-    name: "Ollama locale",
-    adapter: "ollama-chat",
+    id: "provider-locale-esempio",
+    name: "Provider locale di esempio",
+    adapter: "adapter-locale-esempio",
     endpoint: "http://127.0.0.1:11434",
     strategy: "round_robin",
     state: "healthy",
     keys: [
       {
-        id: "ollama-key-1",
-        masked: "ollama-…4f7a",
+        id: "provider-locale-esempio-key-1",
+        masked: "chiave-esempio-locale-…4f7a",
         label: "Accesso locale",
         priority: 1,
         weight: 1,

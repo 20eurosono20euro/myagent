@@ -1,8 +1,10 @@
 /**
  * Fixture di anteprima per la schermata Conversazione.
  *
- * Dati solo di esempio: nessun modello, provider, server o myagentd viene
- * interpellato. La UI dichiara che l'invio non è ancora collegato.
+ * Dati inventati, mostrati solo quando l'utente attiva «Mostra esempi»:
+ * nessun modello, provider, server o myagentd viene interpellato. I testi
+ * evitano affermazioni di successo ("Fatto: …", "N test superati") perché un
+ * esempio non deve vantare risultati.
  */
 
 export type ToolCallKind = "file" | "shell";
@@ -41,27 +43,27 @@ export const conversations: [
       {
         id: "usage-user-1",
         role: "user",
-        text: "Collega la schermata Utilizzo all’endpoint `/usage/summary`. Se non ci sono dati, mostra uno stato vuoto.",
+        text: "Esempio di richiesta: collega la schermata Utilizzo all’endpoint `/usage/summary` e mostra uno stato vuoto quando non ci sono dati.",
       },
       {
         id: "usage-assistant-1",
         role: "assistant",
-        text: "Fatto: la schermata legge il riepilogo dal server e mostra lo stato vuoto quando la risposta è vuota. I test passano.",
+        text: "Risposta di esempio: in un’app collegata, qui comparirebbe il riepilogo letto dal server, con lo stato vuoto quando la risposta è vuota. Nessun test è stato eseguito.",
         toolCalls: [
           {
             id: "usage-files",
             kind: "file",
-            title: "Letti 2 file",
+            title: "Esempio di lettura file",
             status: "done",
-            output: "src/pages/Usage.tsx\nsrc/api/usage.ts",
+            output: "File di esempio:\nsrc/pages/Usage.tsx\nsrc/api/usage.ts",
           },
           {
             id: "usage-tests",
             kind: "shell",
-            title: "Eseguito test",
+            title: "Esempio di comando",
             status: "done",
             command: "pnpm test --filter usage",
-            output: "12 test superati",
+            output: "Output di esempio (nessun test eseguito).",
           },
         ],
       },
@@ -74,20 +76,20 @@ export const conversations: [
       {
         id: "license-user-1",
         role: "user",
-        text: "Controlla le licenze delle dipendenze e segnala quelle che richiedono una verifica legale.",
+        text: "Esempio di richiesta: controlla le licenze delle dipendenze e segnala quelle da verificare.",
       },
       {
         id: "license-assistant-1",
         role: "assistant",
-        text: "Ho controllato 42 pacchetti: 40 sono compatibili con Apache-2.0. Una licenza MPL e una GPL usata da un tool di sviluppo vanno verificate prima della distribuzione.",
+        text: "Risposta di esempio: in un controllo reale, qui comparirebbe l’elenco delle licenze da verificare prima della distribuzione. Nessun pacchetto è stato analizzato.",
         toolCalls: [
           {
             id: "license-list",
             kind: "shell",
-            title: "Eseguito controllo licenze",
+            title: "Esempio di controllo licenze",
             status: "done",
             command: "pnpm licenses list --prod",
-            output: "42 pacchetti · 2 da verificare",
+            output: "Output di esempio (nessun pacchetto analizzato).",
           },
         ],
       },
@@ -100,20 +102,20 @@ export const conversations: [
       {
         id: "provider-user-1",
         role: "user",
-        text: "Estrai la gestione delle chiavi in un modulo separato e mantieni la compatibilità con i test esistenti.",
+        text: "Esempio di richiesta: estrai la gestione delle chiavi in un modulo separato e aggiorna chi la usa.",
       },
       {
         id: "provider-assistant-1",
         role: "assistant",
-        text: "Ho spostato la gestione in `src/config/keys.ts`. Due test vanno ancora aggiornati, perché leggono la vecchia posizione del file.",
+        text: "Risposta di esempio: in un lavoro reale, qui comparirebbe il riepilogo delle modifiche fatte e di ciò che resta da aggiornare. Nessun file è stato modificato.",
         toolCalls: [
           {
             id: "provider-tests",
             kind: "shell",
-            title: "Eseguito test",
+            title: "Esempio di test",
             status: "failed",
             command: "pnpm test",
-            output: "36 superati · 2 falliti",
+            output: "Output di esempio: un test da aggiornare (nessun test reale eseguito).",
           },
         ],
       },

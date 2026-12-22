@@ -5,6 +5,13 @@ import {
   conversations,
   type ToolCallPreview,
 } from "../preview/conversations";
+import { useDataSource } from "../state/DataSourceProvider";
+import {
+  conversationDraftKey,
+  readSessionText,
+  writeSessionText,
+} from "../state/sessionDraft";
+import { PreparedViewState, ViewState, type ViewStatus } from "./ViewState";
 
 const COMPOSER_MAX_HEIGHT = 160;
 
@@ -76,12 +83,21 @@ function ToolCallRow({ call }: { call: ToolCallPreview }) {
   );
 }
 
-export function ConversationView() {
+export interface ConversationViewProps {
+  status?: ViewStatus;
+  onRetry?: () => void;
+}
+
+export function ConversationView({ status = "ready", onRetry }: ConversationViewProps = {}) {
+  const { exampleMode, setExampleMode } = useDataSource();
   const [selectedId, setSelectedId] = useState(() =>
     resolveConversationId(conversationIdFromHash()),
   );
-  const conversation = conversations.find((item) => item.id === selectedId) ?? conversations[0];
-  const [input, setInput] = useState("");
+  const conversation =
+    conversations.find((item) => item.id === selectedId) ?? conversations[0];
+  const [input, setInput] = useState(() =>
+    readSessionText(conversationDraftKey(selectedId)),
+  );
   const [composerNotice, setComposerNotice] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -89,7 +105,10 @@ export function ConversationView() {
   // link diretti e select restano coerenti.
   useEffect(() => {
     function handleHashChange() {
-      setSelectedId(resolveConversationId(conversationIdFromHash()));
+      const nextId = resolveConversationId(conversationIdFromHash());
+      setSelectedId(nextId);
+      setInput(readSessionText(conversationDraftKey(nextId)));
+      setComposerNotice(null);
     }
     window.addEventListener("hashchange", handleHashChange);
     return () => window.removeEventListener("hashchange", handleHashChange);
@@ -107,7 +126,7 @@ export function ConversationView() {
   function selectConversation(id: string) {
     const nextId = resolveConversationId(id);
     setSelectedId(nextId);
-    setInput("");
+    setInput(readSessionText(conversationDraftKey(nextId)));
     setComposerNotice(null);
     const nextHash = `#/conversations/${encodeURIComponent(nextId)}`;
     if (window.location.hash !== nextHash) {
@@ -129,12 +148,50 @@ export function ConversationView() {
     }
   }
 
+  if (status !== "ready") {
+    return (
+      <div className="chat-view">
+        <header className="chat-head">
+          <div className="chat-head__copy">
+            <h1 className="chat-head__title">Conversazioni</h1>
+          </div>
+        </header>
+        <PreparedViewState status={status} onRetry={onRetry} />
+      </div>
+    );
+  }
+
+  if (!exampleMode) {
+    return (
+      <div className="chat-view">
+        <header className="chat-head">
+          <div className="chat-head__copy">
+            <h1 className="chat-head__title">Conversazioni</h1>
+          </div>
+        </header>
+        <ViewState
+          kind="empty"
+          title="Nessuna conversazione ancora"
+          cause="mYagent non è ancora collegato a un server e non ci sono conversazioni salvate in locale."
+          action={
+            <button
+              type="button"
+              className="button button--ghost"
+              onClick={() => setExampleMode(true)}
+            >
+              Apri gli esempi
+            </button>
+          }
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="chat-view">
       <header className="chat-head">
         <div className="chat-head__copy">
           <h1 className="chat-head__title">{conversation.title}</h1>
-          <p className="chat-head__note">Conversazione di esempio · nessun server collegato.</p>
         </div>
         <div className="chat-head__controls">
           <label className="chat-select">
@@ -182,7 +239,9 @@ export function ConversationView() {
             ref={textareaRef}
             value={input}
             onChange={(event) => {
-              setInput(event.target.value);
+              const value = event.target.value;
+              setInput(value);
+              writeSessionText(conversationDraftKey(selectedId), value);
               setComposerNotice(null);
             }}
             onKeyDown={handleComposerKeyDown}

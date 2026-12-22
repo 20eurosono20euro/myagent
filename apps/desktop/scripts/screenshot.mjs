@@ -4,14 +4,21 @@
  *
  * Usage:
  *   pnpm --filter @myagent/desktop preview     # one terminal
- *   pnpm screenshot                            # dashboard
+ *   pnpm screenshot                            # dashboard (Home)
  *   pnpm screenshot:usage                      # Settings > Usage
  *   pnpm screenshot:conversation               # Conversation
  *   pnpm screenshot:providers                  # Provider & keys
  *   node scripts/screenshot.mjs --screen usage [output.png]
+ *   node scripts/screenshot.mjs --no-examples  # stato vuoto di default
+ *
+ * Le schermate vengono catturate con «Mostra esempi» attivo (la fixture locale
+ * è visibile solo così) e mostrano quindi anche il marker della modalità
+ * esempio. Con `--no-examples` (o `MYAGENT_EXAMPLES=0`) si fotografa lo stato
+ * vuoto di default: in quel caso Conversazione non ha un thread da aprire.
  *
  * Environment:
  *   MYAGENT_PREVIEW_URL   default http://127.0.0.1:4173/
+ *   MYAGENT_EXAMPLES      "0" per spegnere la modalità esempio (default: attiva)
  *   CHROMIUM_PATH         default /usr/bin/chromium-browser (Fedora)
  */
 import { existsSync, mkdirSync } from "node:fs";
@@ -25,12 +32,18 @@ const args = process.argv.slice(2);
 
 let screen = process.env.MYAGENT_SCREEN ?? "dashboard";
 let explicitOutput = null;
+let examples = process.env.MYAGENT_EXAMPLES !== "0";
+const EXAMPLE_MODE_STORAGE_KEY = "myagent.esempio";
 
 for (let index = 0; index < args.length; index += 1) {
   const arg = args[index];
   if (arg === "--screen") {
     screen = args[index + 1] ?? "dashboard";
     index += 1;
+  } else if (arg === "--examples") {
+    examples = true;
+  } else if (arg === "--no-examples") {
+    examples = false;
   } else if (!arg?.startsWith("--") && !explicitOutput) {
     explicitOutput = arg;
   }
@@ -82,12 +95,24 @@ const browser = await chromium.launch({
 });
 
 try {
-  const page = await browser.newPage({
+  const context = await browser.newContext({
     viewport,
     deviceScaleFactor: 1,
     colorScheme: "dark",
     reducedMotion: "reduce",
   });
+  await context.addInitScript(
+    ({ key, enabled }) => {
+      try {
+        if (enabled) window.sessionStorage.setItem(key, "1");
+        else window.sessionStorage.removeItem(key);
+      } catch {
+        // storage non disponibile: si fotografa lo stato vuoto
+      }
+    },
+    { key: EXAMPLE_MODE_STORAGE_KEY, enabled: examples },
+  );
+  const page = await context.newPage();
 
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -104,9 +129,10 @@ try {
     if (usageHeading === 0) errors.push("La schermata Impostazioni > Usage non è visibile.");
   }
   if (isConversation) {
-    const conversationHeading = await page
-      .getByRole("heading", { name: "Collega Utilizzo al server" })
-      .count();
+    // Con gli esempi attivi si apre il thread; senza esempi la vista mostra
+    // lo stato vuoto "Conversazioni" (nessuna fixture).
+    const expected = examples ? "Collega Utilizzo al server" : "Conversazioni";
+    const conversationHeading = await page.getByRole("heading", { name: expected }).count();
     if (conversationHeading === 0) {
       errors.push("La schermata Conversazione non è visibile.");
     }
@@ -140,7 +166,7 @@ try {
 
   await page.screenshot({ path: output, fullPage: false });
   console.log(`Screenshot: ${output}`);
-  console.log(`Schermata: ${screen}`);
+  console.log(`Schermata: ${screen}${examples ? " (modalità esempio)" : " (stato vuoto)"}`);
   console.log(`Pagina: ${metrics.title}`);
   console.log(
     `Viewport ${metrics.viewport.width}x${metrics.viewport.height}, documento ${metrics.document.width}x${metrics.document.height}`,
@@ -157,6 +183,7 @@ try {
     for (const error of errors) console.error(`- ${error}`);
     process.exitCode = 1;
   }
+  await context.close();
 } finally {
   await browser.close();
 }

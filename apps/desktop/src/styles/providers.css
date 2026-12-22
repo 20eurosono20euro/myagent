@@ -37,13 +37,6 @@
   line-height: 1.5;
 }
 
-.providers-note {
-  margin-top: 8px;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
 /* Lista provider ----------------------------------------------------------- */
 
 .provider-list {
@@ -253,10 +246,6 @@
 /* Responsive: sotto 800px le righe chiave vanno a capo --------------------- */
 
 @media (max-width: 800px) {
-  .providers-note {
-    margin-top: 6px;
-  }
-
   .provider-list {
     margin-top: 18px;
   }
