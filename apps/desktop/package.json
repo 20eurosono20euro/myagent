@@ -9,6 +9,8 @@
     "preview": "vite preview --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "api:generate": "node scripts/api-check.mjs --write",
+    "api:check": "node scripts/api-check.mjs",
     "audit:css": "node scripts/audit-css.mjs",
     "screenshot": "node scripts/screenshot.mjs",
     "screenshot:usage": "node scripts/screenshot.mjs --screen usage",
@@ -29,8 +31,10 @@
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.3.1",
     "jsdom": "^31.3.0",
+    "openapi-typescript": "^7.13.0",
     "playwright-core": "^1.66.1",
     "typescript": "^7.1.2",
+    "typescript5": "npm:typescript@5.9.3",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"
   }

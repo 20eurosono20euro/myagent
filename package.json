@@ -11,6 +11,8 @@
     "typecheck": "pnpm --filter @myagent/desktop typecheck",
     "audit:css": "pnpm --filter @myagent/desktop audit:css",
     "test": "pnpm --filter @myagent/desktop test",
+    "api:generate": "pnpm --filter @myagent/desktop api:generate",
+    "api:check": "pnpm --filter @myagent/desktop api:check",
     "screenshot": "pnpm --filter @myagent/desktop screenshot",
     "screenshot:usage": "pnpm --filter @myagent/desktop screenshot:usage",
     "screenshot:conversation": "pnpm --filter @myagent/desktop screenshot:conversation",

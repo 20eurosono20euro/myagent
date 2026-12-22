@@ -5,7 +5,7 @@ name: CI
 #
 # Job:
 #   - backend: ruff + mypy + pytest su services/myagentd (Python 3.12 e 3.13);
-#   - frontend: typecheck, test e build di apps/desktop;
+#   - frontend: drift del client API, typecheck, test, audit CSS e build di apps/desktop;
 #   - docs: presenza dei file chiave, YAML OpenAPI valido, lint Redocly.
 #
 # Non ancora coperti in CI:
@@ -16,7 +16,7 @@ name: CI
 #   - guscio desktop Tauri (Rust: cargo fmt/clippy/test, build della app);
 #   - app Android (Gradle: lint, unit test, build debug);
 #   - packaging multi-OS (Windows/macOS/Linux) e firma/notarizzazione;
-#   - secret scan, SBOM/license policy e drift dei client generati.
+#   - secret scan e SBOM/license policy.
 #
 # Questa CI non contiene segreti, non firma artefatti e non esegue deploy.
 
@@ -101,6 +101,9 @@ jobs:
 
       - name: Install dependencies (frozen lockfile)
         run: pnpm install --frozen-lockfile
+
+      - name: API client drift check (OpenAPI -> schema.d.ts)
+        run: pnpm api:check
 
       - name: Typecheck
         run: pnpm typecheck
