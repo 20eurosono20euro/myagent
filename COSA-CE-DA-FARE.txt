@@ -1,192 +1,141 @@
 mYagent — COSA C'È DA FARE (sintesi per la prossima sessione)
 =============================================================
 Data: 22 dicembre 2026 · Branch `infra/backend-mvp` · albero pulito
-Repository: https://github.com/20eurosono20euro/myagent (branch `main` stabile; `infra/backend-mvp` = lead; `wip/b2-live-conversation` = B2 parcheggiato; CI verde su main e infra).
-Coordinatori: vedi `AGENT_COORDINATION.md` (lead = backend/contratto/Tauri/CI; Muse = UI). Brief originale: `PROMPT.md`.
-Base: blocco A2/A3/A4/B1 (main, 057275b + sync coordinamento) e C3 su `infra/backend-mvp` (d9cf918).
-Analisi completa: 9 report in docs/planning/ (indice: docs/planning/README.md; piano: docs/planning/09-priorities.md).
-Dettaglio operativo e comandi: RIPRESA-PROGETTO.txt (sezione 0 aggiornata).
+Repository: https://github.com/20eurosono20euro/myagent
+Branch: `main` = base stabile; `infra/backend-mvp` = lead (backend/contratto/Tauri/CI);
+        `wip/b2-live-conversation` = B2 parcheggiato (UI live, non unito).
+Coordinatori: vedi `AGENT_COORDINATION.md` (lead = infrastruttura; Muse = UI).
+Brief originale: `PROMPT.md`.
+Dettaglio operativo e comandi: RIPRESA-PROGETTO.txt.
 
 
 DOVE SIAMO (in breve)
 ---------------------
-- Backend myagentd: solido e testato (395 pytest sul branch infra), usabile via API/CLI.
-  C3 chiuso: verifier indipendente configurabile (`MYAGENTD_VERIFIER_*` + `input.verifier`),
-  etichette veritiere `model_self_review`/`independent`/`independent_unavailable`, fail-closed,
-  14 test (39 verifiche). A1 chiuso: gate
-  OpenAPI automatico (tests/test_openapi_conformance.py) e contratto allineato su status/header,
-  idempotenza, ETag/Location, schema Run/eventi, filtro since, usage series + display name,
-  blocchi tool_call/tool_result nei messaggi, tag admin su /models/refresh.
-  Ha auth/pairing, provider/pool, tool/policy/approvazioni, runtime, streaming,
-  Auto Prompting v2, Plan Review, checkpoint/rewind, subagenti, ask, sandbox R2,
-  http.fetch, workflow CRUD/validazione, agenti/team CRUD/validazione, hardening.
-- Modalità di permesso (da DeepSeek Harness): read-only, workspace-write (default),
-  danger-full-access, auto-review; auto-review con revisore LLM fail-closed, deny →
-  approvazione utente, usage/costo nel budget (37 test dedicati). UI: selettore solo
-  in anteprima (Opzioni avanzate), non collegato al backend.
-- UI desktop: 4 viste in anteprima onesta (default vuoto, «Mostra esempi», marker,
-  stati preparati, 26 test UI), 64 test Vitest totali con il client API, CSS ~39,8 KB.
-  Il client TS generato + ApiClient/auth/connessione esiste (B1, 38 test) ma le
-  schermate NON lo chiamano ancora (B2/B3).
-- Android: onboarding 3 passi + layer Ktor per health/pairing (84 test JVM, mock).
-  Niente pairing reale, chat, SSE, notifiche, Keystore, release firmata.
-- Esistono POC Tauri 2 + RPM POC (finestra/single-instance; mancano tray, notifiche,
-  keyring, step-up nativo, packaging reale daemon+unità, firma) e ADR-0022/0023.
-  Verifier indipendente: esiste (C3, branch infra). Non esistono: backup/ripristino
-  (B-11 in coda), motore workflow, runtime team, scheduler, MCP/skill/plugin,
-  memoria/RAG, ricerca web, export/import, token API, push.
-- Sicurezza: chiusi F-01/02/03/07/08/11; aperti/parziali F-04/05/06/09/10/12/13/15/16
-  e F-14 (budget/token al provider). Audit non centralizzato. Utilizzabile in
-  loopback come beta, NON pronto per tailnet/Tauri/Android reali.
-- Contratto: 88 operazioni implementate su 158 (70 mancanti); drift A1 chiuso su
-  status/header/idempotenza/schema Run; restano kind=team|workflow, /commands,
-  /files+attachments, Model.cost_hint/pricing_*, secrets provider-level,
-  TraceNode wait/subagent, UsageEvent outcome/latency, errori 413/429/409 e
-  X-RateLimit-* in OpenAPI. Dettaglio: docs/planning/02-api-contract.md.
+- Backend myagentd: **423 pytest** verdi sul branch infra. Nucleo solido: auth/pairing/
+  step-up, provider/pool, tool/policy/approvazioni, runtime durevole, streaming v1,
+  Auto Prompting v2 con **verifier indipendente configurabile** (C3: `MYAGENTD_VERIFIER_*`
+  + `input.verifier`, etichette veritiere `model_self_review`/`independent`/
+  `independent_unavailable`, fail-closed), Plan Review, checkpoint/rewind (rewind con
+  dirfd/O_NOFOLLOW), subagenti read-only, ask/waiting_input, sandbox R2, http.fetch,
+  workflow e agenti/team CRUD/validazione, modalità di permesso + auto-review, hardening.
+- Contratto API: A1 chiuso (gate OpenAPI automatico con JSON Schema runtime, 404 di tutte
+  le route admin-only sull'operatore), idempotenza/status/header/ETag/Location, schema
+  Run/eventi, filtro since, usage series/display name/requests, blocchi tool nei messaggi.
+- Sicurezza (C5): redazione centralizzata (audit/note/approvazioni/plan), F-14 budget/
+  token al provider (max_tokens = min(max_tokens_per_step, residuo), controllo post-
+  chiamata, token stimati su stream interrotti, max_concurrency=1), F-12 (fs.read
+  limitato, input.task max 16.000, DNS timeout, http.fetch deadline, approvals SQL),
+  F-13 (ticket legato al device, X-RateLimit-*, cursore per workspace), F-09 (rewind
+  dirfd/O_NOFOLLOW), F-04 (AGENTS.md/CLAUDE.md come contenuto non fidato delimitato).
+  19 test in `tests/test_security_residuals.py`. Residui dichiarati in docs/03-security.md.
+- Backup/ripristino (B-11): API admin `POST /backup` (202), `GET /backups`,
+  `POST /backups/{id}/restore` (202 + Location), `GET /restores/{id}`, CLI
+  `myagentd backup|restore`; artefatto `<data_dir>/backups/*.myagentbackup` (0700/0600),
+  snapshot SQLite online WAL-safe, manifest/checksum, segreti solo in backup cifrato
+  (AES-256-GCM + Argon2id); 9 test in directory pulita. Manca backup pre-migrazione SVC-06.
+- Guscio desktop (A2/A3/C4): **Tauri 2 reale** in `apps/desktop/src-tauri/` — tray con
+  stato servizio e avvia/ferma/riavvia via adapter allowlist `systemctl --user`, chiusura
+  finestra → tray, single-instance, `--hidden`, notifiche, autostart, comandi nativi
+  `native_bootstrap`, `native_step_up`, `native_refresh`, `keyring_save/load/clear_session`,
+  `native_notify`, `autostart_get/set`, `service_status`, `service_action`; CSP ristretta,
+  capability `core:default`; ADR-0022/0023/0024. **RPM Fedora reale**
+  (`packaging/myagent-desktop.spec` + `build-rpm.sh`): binario, desktop file, AppStream,
+  icone, unità `systemd --user`, launcher `/usr/bin/myagentd`, installer
+  `myagentd-install-daemon` (venv per-utente, nessun sidecar PyInstaller), sorgenti daemon.
+  Verificato in container `fedora:42` (build, 26 test Rust + 1 ignored, RPM 2,61 MB,
+  install pulita, smoke headless Xvfb: finestra+tray, chiusura→tray, single-instance).
+  Non verificati: firma RPM, tray/keyring su desktop reale, unità con systemd --user vero.
+- UI desktop (A4/B1): 4 viste oneste (default vuoto + `Non collegato`, «Mostra esempi»
+  con marker unico, stati vuoti/preparati, fixture generiche, target >=40px, 26 test UI);
+  client TS generato (`apps/desktop/src/api/`, ApiClient due listener, TokenStore in
+  memoria, AuthService, ConnectionMonitor, 38 test, `pnpm api:check` in CI) — totale
+  **64 Vitest**. Le schermate NON chiamano ancora il backend/daemon.
+- CI: job backend (Python 3.12/3.13), frontend (api:check/typecheck/test/audit:css/build),
+  **tauri** (ubuntu-24.04: fmt/clippy/test/build release), docs (OpenAPI/Redocly,
+  link-check Markdown `scripts/docs-link-check.mjs`, secret scan `scripts/secret-scan.mjs`).
+  Non in CI: Android, screenshot/visual, SBOM/license, azioni pinnate a SHA.
+- B2 (Conversazione live UI + SSE + stop) è **parcheggiato** su `wip/b2-live-conversation`
+  (commit 7f968ac): `src/live/`, Start/ConversationView/Sidebar live,
+  `scripts/e2e-live.mjs` (`pnpm e2e:live` passato contro myagentd+fake), `pnpm verify`
+  verde; mancano test Vitest sse/live-flow, `src/live/README.md`, docs e CORS Vite.
+  Fermo perché la UI è di Muse fino a fine revisione.
+- Non esistono ancora: motore workflow, runtime team, MCP/skill/plugin, memoria/RAG,
+  ricerca web, schedulazioni, export/import, token API, push, Android reale,
+  multi-OS, firma RPM/COPR, updater, SBOM, B-14 (CLI status/start/stop/doctor + lock).
 
 
-COSA FARE, IN ORDINE (dal basso verso l'alto — chiude il percorso
-"installo → configuro una chiave → chat → approvo un'azione")
------------------------------------------------------------------
-FATTO (A1, 21/12/2026)
-  A1  Gate conformità API + allineamento contratto (M) — CHIUSO
-      tests/test_openapi_conformance.py (route/audience/status + JSON Schema runtime),
-      Idempotency-Key obbligatoria su POST /runs e decisioni e opzionale su tutte le POST
-      che la dichiarano, pause/resume/cancel 202, ticket 201 + no-store, Location/ETag,
-      filtro since, schema Run/eventi, usage series/display_name/requests, blocchi
-      tool_call/tool_result nei messaggi, tag admin su /models/refresh.
-      Restano non-A1: GET /commands, /files e attachments, kind=team|workflow,
-      Model.cost_hint, secrets provider-level, TraceNode, UsageEvent outcome/latency,
-      errori 413/429/409 e X-RateLimit-* in OpenAPI. Dettaglio:
-      docs/planning/02-api-contract.md §"Aggiornamento A1".
+COSA FARE, IN ORDINE (infrastruttura = lead; UI = Muse)
+------------------------------------------------------
+LEAD (prossimi passi, non UI)
+  B-14  CLI `myagentd status/start/stop/doctor` + lock single-writer + hardening unità
+        systemd; verifica con systemd --user reale e systemd-analyze.
+  CI/QA job Android (Gradle lint/test/assembleDebug), screenshot/visual regression,
+        SBOM/license, Dependabot, GitHub Actions pinnate a SHA.
+  Release: firma RPM/COPR, `release.yml`, changelog, versioning unico (pyproject
+        `0.1.0.dev0` vs desktop `0.1.0` vs Android `0.1.0-preview`), docs runbook,
+        backup pre-migrazione (SVC-06), test upgrade/rollback.
+  Residui: F-05 (delta SSE spezzati), F-10/F-15/F-16, store checkpoint non cifrato,
+        usage_summary in Python, subagent final overshoot, keyring headless, AppStream URL.
+  Dopo l'MVP: workflow F1, runtime team F1, Android reale, MCP/skill/memoria/RAG, web,
+        scheduler, export/import, token API, push, multi-OS, DeskDive (Fase 11), 0.1.
 
-FATTO (C3, 22/12/2026 — branch infra/backend-mvp)
-  C3  Verifier indipendente — CHIUSO
-      `MYAGENTD_VERIFIER_PROVIDER_ID/MODEL/REQUIRE_INDEPENDENT`, override per run
-      `input.verifier={provider_id?,model?,require_independent?}` (solo con
-      auto_prompt=true), etichette veritiere dal target reale, fail-closed
-      `independent_unavailable` senza fallback silenzioso, regole su evidenze reali
-      invariate, usage/budget del revisore contati; 14 test; docs/OpenAPI/ADR-0016
-      aggiornati; schema.d.ts rigenerato.
-
-PARZIALE (parcheggiato su wip/b2-live-conversation, 7f968ac)
-  B2  Conversazione live — prototipo funzionante ma fermato per la revisione UI di Muse
-      `apps/desktop/src/live/` (session/connection wiring, SSE fetch-streaming con
-      resume/abort/409, API conversazioni), Start/ConversationView/Sidebar live,
-      `apps/desktop/scripts/e2e-live.mjs` (`pnpm e2e:live` PASS contro myagentd vero +
-      fake provider), `pnpm verify` verde (64 test esistenti).
-      MANCA: test Vitest di sse/conversations/live flow, `src/live/README.md`,
-      docs (README/design system) e nota CORS per l'origine Vite; non unire in main
-      finché Muse non ha finito la revisione UI.
-
-FATTO (A2/A3/A4/B1, 22/12/2026 — in main)
-  A2  POC Tauri 2 + RPM POC in container `fedora:42` + ADR-0023 — CHIUSO
-      `apps/desktop/src-tauri/` (Tauri 2.13.1, single-instance, capability
-      `core:default`), `cargo build --release` 0 warning, binario 4,26 MiB
-      (glibc >=2.39), RPM POC 1,47 MB, smoke headless 208 ms / RSS ~304 MB;
-      gate T-03/T-06 SUPERATO → Tauri 2; servizio locale `systemd --user`
-      (RPM spedisce daemon+unità), sidecar PyInstaller rinviato a non-Linux.
-      Non verificati: tray/notifiche/keyring, desktop reale, firma.
-  A3  Flusso auth desktop locale — CHIUSO (decisione)
-      ADR-0022 + contratto §3.1 + docs/03: due base URL (8765/8766), bootstrap
-      letto nativamente dal guscio, pairing per desktop già registrato, step-up
-      con `admin-token.json` 0600 letto dal guscio, token in memoria (keyring in
-      C4); test runtime 404 di tutte le route admin-only sull'operatore.
-  A4  UI onesta — CHIUSO
-      Default vuoto/`Non collegato`, switch «Mostra esempi» (sessionStorage
-      `myagent.esempio`), marker unico `Modalità esempio: dati inventati.`,
-      stati vuoti + `ViewState` (loading/errore/offline/permesso), fixture
-      generiche, un solo verbo «Invia», target ≥40px, bozze persistenti,
-      select thread solo ≤760px; 26 test UI; screenshot rigenerati.
-  B1  Client TS generato + ApiClient/auth — CHIUSO
-      `apps/desktop/src/api/` (`schema.d.ts` da OpenAPI con `pnpm api:generate`
-      e gate `pnpm api:check` in CI), ApiClient due listener con
-      `Idempotency-Key` auto su POST e 401→refresh→retry, TokenStore in memoria,
-      AuthService bootstrap/pairing/refresh/logout/step-up, ConnectionMonitor
-      `/health`→`/status`, `ApiProblemError` con trace_id; 38 test fetch-mock.
-
-PROSSIMI TASK (dopo la revisione UI di Muse; lead su infra, Muse su ui/*)
-  B2  Completare il branch wip/b2-live-conversation (test Vitest, README, docs) e unirlo.
+MUSE (UI — dopo la revisione grafica)
+  B2  Conversazione live: riprendere/rifare `wip/b2-live-conversation` lato UI;
+      in Tauri usare i comandi nativi (bootstrap/step-up/refresh/keyring) al posto di
+      `stepUpTokenProvider`; test Vitest; `src/live/README.md`; docs; CORS Vite.
+  F-02 Collegare la UI ai comandi nativi Tauri (bootstrap/pairing/keyring/step-up/
+      service_status/action/notify/autostart).
   B3  Provider e chiavi reali (admin listener + step-up, mascheratura, If-Match).
   C1  Run/approvazioni/Plan Review/waiting_input/costo nel thread.
-  C2  Utilizzo reale con serie 7/30/90 giorni (backend già pronto da A1).
-  B-11 Backup/ripristino (API admin + CLI, test in directory pulita) — lead.
-  C4  Guscio Tauri reale: tray, notifiche, keyring, step-up/bootstrap nativi, RPM
-      Fedora con daemon + unità systemd --user, firma, docs utente — lead.
-  C5  QA/sicurezza/CI: redazione centralizzata, F-14, F-12, F-13, TOCTOU rewind,
-      job CI Tauri/Android/screenshot/secret scan/SBOM, docs allineati — lead.
-
-PROSSIME 2-4 SETTIMANE (C3 già chiuso su infra/backend-mvp)
-  C1  Run agentici, approvazioni, Plan Review, waiting_input, costo nel thread (L)
-  C2  Utilizzo reale con serie 7/30/90 giorni (M)
-  C4  Tauri shell + RPM Fedora + start/stop daemon + tray + keyring + docs utente (L)
-  C5  QA/sicurezza: redazione audit centralizzata, F-14 budget/token, F-12 limiti,
-      F-04 istruzioni, F-13 ticket/SSE, TOCTOU rewind; CI Android/Tauri/screenshot/
-      secret scan/SBOM; contract test; backup (B-11); docs allineati (M)
-  Dettaglio, DoD, effort e rischi: docs/planning/09-priorities.md §3.
+  C2  Utilizzo reale con serie 7/30/90 giorni (backend pronto da A1).
+  Debito UI residuo: auto-spegnimento esempi con dati reali, tabella Usage mobile,
+      axe/screen reader/zoom 200%/forced-colors, visual regression in CI.
 
 DOPO L'MVP DESKTOP (NON ORA)
-  - Motore workflow F1 + runtime team F1: design pronti (docs/research/
-    workflow-engine-design.md, team-design.md); oggi POST /runs accetta solo
-    kind=agent → chiudere la promessa del contratto (400 stabile o rimozione).
-  - Android pairing reale/chat/notifiche: riprendere a API congelate.
-  - MCP, skill/plugin, memoria/RAG, ricerca web, schedulazioni, export/import,
-    token API, push, multi-OS, DeskDive (Fase 11 post-1.0).
-  - Cosa NON fare: UI finte o dati inventati per feature mancanti, admin in
-    tailnet, token in localStorage, saltare contratti/test, dichiarare fatto
-    senza E2E contro myagentd reale.
-  - Permessi F2: `PATCH /runs/{id}/permission` + `/permission` + catalogo
-    `GET /permission-modes`, default per progetto/conversazione, override
-    provider/modello del revisore, grant persistenti, review anche per R0.
-
-DUE SCENARI (docs/planning/09-priorities.md §6)
-  - 1 settimana: A1–A4 + B1/B2 → chat vera con daemon avviato a mano.
-  - 4 settimane: MVP desktop Fedora (RPM, pairing senza terminale, Provider,
-    chat streaming, run con approvazioni/costo, Utilizzo, verifier, CI).
-  Restano comunque: workflow/team, Android reale, estensioni, multi-OS, firme/SBOM.
+  - Motore workflow F1 + runtime team F1 (design in docs/research/).
+  - Android reale (pairing/chat/notifiche), estensioni MCP/skill/memoria/RAG, push,
+    multi-OS, firma/notarizzazione, release 0.1 firmata.
 
 
 COME RIPRENDERE (checklist)
 ---------------------------
-1. git status pulito; git log --oneline -5
-2. Leggi questo file, RIPRESA-PROGETTO.txt (§0), docs/planning/README.md e
+1. `git status && git log --oneline -5`; su GitHub: https://github.com/20eurosono20euro/myagent
+2. Leggi questo file, `AGENT_COORDINATION.md`, RIPRESA-PROGETTO.txt (§0),
    docs/planning/09-priorities.md.
-3. Verifica baseline:
-     cd services/myagentd && ./scripts/check.sh        # 381 test su main, 395 su infra/backend-mvp
+3. Verifica baseline (branch `infra/backend-mvp`):
+     cd services/myagentd && ./scripts/check.sh        # 423 test attesi
      cd ../.. && pnpm verify                            # typecheck + 64 test + audit:css + build
      pnpm api:check                                     # schema.d.ts allineato a OpenAPI
-     pnpm e2e:live                                      # solo sul branch wip/b2-live-conversation
+     node scripts/docs-link-check.mjs && node scripts/secret-scan.mjs
+     cd apps/desktop/src-tauri && SKIP_FRONTEND_BUILD=1 RUN_TESTS=1 ./packaging/build-rpm.sh
    (se manca .venv: python3 -m venv .venv && .venv/bin/python -m pip install -e ".[dev]")
-4. A1-A4, B1 e C3 sono chiusi (non rifarli; estendere il gate OpenAPI se aggiungi
-   route e rigenerare `pnpm api:generate` se cambi lo spec).
-5. Prossimo: B-11 (lead), C4/C5 (lead), B2/B3/C1/C2 (UI/Muse); aggiorna
+4. A1-A4, B1, C3, B-11, C5, C4 sono chiusi (non rifarli; estendere il gate OpenAPI se
+   aggiungi route e rigenerare `pnpm api:generate` se cambi lo spec).
+5. Prossimo: B-14 / release / CI (lead) e B2/B3/C1/C2 (UI/Muse); aggiornare
    contract/OpenAPI/README/roadmap/planning/AGENT_COORDINATION.md a ogni fetta.
 6. Ambiente: Node 22.23.2, pnpm 11.28.5, Python 3.14.10, Chromium
-   /usr/bin/chromium-browser; Rust/Cargo presenti ma webkit2gtk4.1-devel manca;
-   JDK 17 + Android SDK erano in /tmp (possono sparire al riavvio). Preview UI:
-   pnpm --filter @myagent/desktop preview --host 127.0.0.1 --port 4173
-   (era stata fermata). Backend serve: .venv/bin/myagentd serve (admin 8766,
-   operatore 8765); bootstrap token: .venv/bin/myagentd bootstrap-token.
+   /usr/bin/chromium-browser; Rust/Cargo presenti ma webkit2gtk4.1-devel manca
+   (build Tauri in container fedora:42 con docker); JDK 17 + Android SDK erano in /tmp
+   (possono sparire al riavvio). Preview UI:
+   `pnpm --filter @myagent/desktop preview --host 127.0.0.1 --port 4173`.
+   Backend: `.venv/bin/myagentd serve` (operatore 8765, admin 8766) e
+   `.venv/bin/myagentd bootstrap-token`.
 
 RIFERIMENTI RAPIDI
 ------------------
 - Stato e ripresa completa: RIPRESA-PROGETTO.txt
-- Gap analysis: docs/planning/01-backend-runtime.md, 02-api-contract.md,
-  03-security.md, 04-ui.md, 05-android.md, 06-platform-release.md,
-  07-extensibility.md, 08-qa-docs.md, 09-priorities.md
-- Design motore workflow: docs/research/workflow-engine-design.md
-- Design runtime team: docs/research/team-design.md
-- Design UI corrente: docs/04-design-system.md
+- Coordinamento lead↔Muse: AGENT_COORDINATION.md; brief: PROMPT.md
+- Gap analysis: docs/planning/01..09 (README, 09-priorities.md)
+- Design motore workflow/team: docs/research/{workflow-engine-design,team-design}.md
+- Design UI corrente: docs/04-design-system.md; API: apps/desktop/src/api/README.md
 - Contratto: docs/api/contract.md + docs/api/openapi.yaml
-- Requisiti/roadmap: docs/01-requirements.md, docs/05-roadmap.md, docs/06-initial-tasks.md
-- Sicurezza: docs/03-security.md, docs/research/security-audit.md
-- Audit UI: docs/research/ui-round2-*.md (corrente), ui-* (storici)
-- Gap analysis: docs/planning/README.md e 01..09 (09-priorities.md)
+- Sicurezza: docs/03-security.md, docs/research/security-audit.md, docs/planning/03-security.md
+- Tauri/guscio: apps/desktop/src-tauri/README.md, docs/adr/0022/0023/0024, docs/user/fedora-install.md
+- Backup/ripristino: services/myagentd/README.md, docs/api/contract.md §8
 - Non toccare apicluster (repo separata ignorata): mai leggere .env, apikeys.txt,
   apicluster/data, .venv.
 
-Numeri di riferimento al 22/12/2026 (dopo C3 su infra): backend 395 pytest su infra
-(381 su main); UI 64 Vitest
-(26 UI + 38 API) + audit:css pulito + api:check ok (CSS ~39,8 kB / JS ~261 kB);
-Android 84 test JVM (mock); OpenAPI 88/158 operazioni; 9 report di gap analysis;
-0 link markdown rotti.
+Numeri di riferimento al 22/12/2026 (dopo B-11/C5/C4 su `infra/backend-mvp`):
+backend 423 pytest; UI 64 Vitest (26 UI + 38 client API) + audit:css pulito + api:check ok;
+Rust Tauri 26 test (+1 ignored); RPM POC reale 2,61 MB; Android 84 test JVM (mock);
+OpenAPI 88+ nuove route backup; 0 link markdown rotti; secret scan pulito.

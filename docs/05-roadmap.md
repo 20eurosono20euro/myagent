@@ -32,7 +32,7 @@
 | 1 — Ricerca | **Completata** | [`docs/research/`](research/README.md) |
 | 2 — Architettura e specifica | **Completata come documento** | [`01-requirements.md`](01-requirements.md), [`02-architecture.md`](02-architecture.md), [`03-security.md`](03-security.md), [`docs/api/contract.md`](api/contract.md), ADR |
 | 3 — Design UI/UX | **Quattro schermate in anteprima onesta** | logo, token, Home/Conversazioni/Provider e chiavi/Impostazioni > Utilizzo in React con screenshot reali, de-slop e audit; A4: default vuoto, «Mostra esempi», stati vuoti e marker; collegamento backend da fare (B2/B3) |
-| 4 — MVP desktop/backend | **In corso** | `myagentd` nucleo (381 test, Auto Prompting v2, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, evidenze reali, sandbox R2, http.fetch, workflow e agenti/team CRUD/validazione, modalità di permesso stile DSH con auto-review, hardening sicurezza, gate di conformità OpenAPI e allineamento contratto A1); UI anteprima onesta con 26 test UI + 38 client API (B1: schema TS generato, ApiClient, auth, stato connessione); POC Tauri 2 con RPM in container e ADR-0022/0023; Android onboarding + layer Ktor (mock); collegamento UI live (B2/B3) e packaging reale non ancora |
+| 4 — MVP desktop/backend | **In corso** | `myagentd` nucleo (423 test, Auto Prompting v2 con verifier indipendente C3, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, evidenze reali, sandbox R2, http.fetch, workflow e agenti/team CRUD/validazione, modalità di permesso stile DSH con auto-review, hardening sicurezza C5, gate OpenAPI A1, backup/ripristino B-11); UI anteprima onesta con 26 test UI + 38 client API (B1); guscio Tauri 2 reale (tray/notifiche/keyring/autostart/comandi nativi) + RPM Fedora con daemon e unità `systemd --user` (C4, ADR-0024, firma e linking UI nativi ancora da fare); Android onboarding + layer Ktor (mock); collegamento UI live lato UI (B2/B3) e B-14 mancanti |
 | 5–10 | **Pianificate** | sotto |
 | 11 — Computer use desktop | **Obiettivo ultimo, post-1.0** | [DeskDive v0.2.0](research/deskdive-v0.2.0.md); bridge MCP opzionale, solo sessione locale |
 
@@ -53,19 +53,23 @@ conversazioni/SSE, usage, Auto Prompting v2/loop annidati, Plan Review,
 checkpoint/rewind del workspace, subagenti read-only v1, chiarimenti `ask`,
 streaming token v1, verifier con evidenze reali, sandbox R2, tool di rete
 `http.fetch`, CRUD/validazione workflow e agenti/team, hardening di sicurezza,
-contratto allineato e gate OpenAPI automatico (A1, 381 test). La UI ha 4
-schermate in anteprima "strumento, non vetrina" **onesta** (A4, 26 test UI):
-default vuoto/`Non collegato`, «Mostra esempi» con marker unico, stati vuoti e
-stati `loading/error/offline/permission` preparati, fixture generiche, target
-≥40px; il client TS generato con ApiClient/auth/stato connessione è in
+contratto allineato e gate OpenAPI automatico (A1), verifier indipendente
+configurabile (C3), backup/ripristino (B-11) e chiusura dei residui di sicurezza
+C5 (redazione centralizzata, budget/token al provider, limiti, ticket/cursore
+SSE, rewind dirfd) — **423 test**. La UI ha 4 schermate in anteprima
+"strumento, non vetrina" **onesta** (A4, 26 test UI): default vuoto/`Non
+collegato`, «Mostra esempi» con marker unico, stati vuoti e stati
+`loading/error/offline/permission` preparati, fixture generiche, target ≥40px;
+il client TS generato con ApiClient/auth/stato connessione è in
 `apps/desktop/src/api/` (B1, 38 test, `api:check` in CI) ma le schermate non lo
-chiamano ancora. Il POC Tauri 2 compila in container Fedora 42 e produce un RPM
-POC; ADR-0022 decide il flusso auth desktop locale, ADR-0023 il gate Tauri e il
-servizio `systemd --user` con sidecar rinviato. L'app Android ha onboarding e
-layer Ktor per health/pairing testati con mock (84 test JVM). Restano motore
-workflow e runtime team (progettati), collegamento live B2/B3, Tauri reale
-(tray/notifiche/keyring), packaging Fedora con daemon e chiusura dei limiti di
-sicurezza dichiarati.
+chiamano ancora. Il guscio Tauri 2 è reale (tray con stato/avvio-stop del
+servizio, notifiche, autostart, keyring, comandi nativi bootstrap/step-up/
+refresh; ADR-0024) e il RPM Fedora include daemon in venv per-utente + unità
+`systemd --user` (verificato in container `fedora:42`; firma assente; linking
+della UI ai comandi nativi in B2/F-02). L'app Android ha onboarding e layer
+Ktor per health/pairing testati con mock (84 test JVM). Restano motore workflow
+e runtime team (progettati), collegamento live della UI (B2/B3), B-14, firma
+RPM/repo e QA/CI residui.
 
 | Attività | Stima | Dipendenze | Uscita |
 |---|---|---|---|
