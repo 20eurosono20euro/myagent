@@ -5453,7 +5453,13 @@ paths:
         consultabile su `/restores/{restore_id}`. 409 con `code: restore_failed`
         se il ripristino non puo' partire o l'integrita' non e' verificata
         (dettaglio redatto); gli errori successivi sono nello stato del job.
-        Da confermare: target e forma del job di ripristino.
+        `target` e' la directory di destinazione del layout ripristinato
+        (`<target>/<db-name>`, `<target>/config/...`, e con segreti
+        `vault.json`/`server_identity.key`): l'API rifiuta con `409
+        restore_failed` la directory dati attiva e target non vuoti; il
+        ripristino in-place sul daemon fermo si fa da CLI (`myagentd restore
+        --force`). Job persistiti su disco; un job rimasto `queued`/`running`
+        dopo un riavvio viene riconciliato a `failed`.
       parameters:
         - $ref: '#/components/parameters/BackupId'
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -8669,11 +8675,19 @@ components:
         max_concurrency:
           type: integer
           minimum: 1
-          description: Concorrenza massima (sub-run/tool in parallelo) consentita al run/team.
+          description: >-
+            Concorrenza massima (sub-run/tool in parallelo) consentita al
+            run/team. Il runtime attuale e' seriale: accetta solo 1; valori
+            maggiori -> 400 validation_error.
         max_tokens_per_step:
           type: integer
           minimum: 0
-          description: Token massimi per singolo step.
+          description: >-
+            Token massimi per singola chiamata LLM (piano, task, verifier/
+            revisore): inviato al provider come max_tokens effettivo = min(
+            max_tokens_per_step, token residui del run inclusi figli e stime
+            degli stream interrotti). Valore 0 esaurisce il budget senza
+            chiamate; il budget e' ricontrollato dopo la chiamata.
         max_tool_calls:
           type: integer
           minimum: 0
@@ -12315,6 +12329,9 @@ components:
         finished_at:
           type: [string, "null"]
           format: date-time
+        label:
+          type: [string, "null"]
+          description: Etichetta opzionale fornita alla creazione (eco del campo `label` di `BackupCreateRequest`).
         include_secrets:
           type: boolean
         encrypted:
@@ -12330,6 +12347,9 @@ components:
           oneOf:
             - $ref: '#/components/schemas/ErrorSummary'
             - type: 'null'
+          description: >-
+            Errore del job (solo se `status=failed`), redatto; per un backup
+            fallito `code` e' `backup_failed` (ErrorSummary.code e' libero).
     BackupCreateRequest:
       type: object
       description: >-
@@ -12347,7 +12367,10 @@ components:
           description: Passphrase write-only per il backup cifrato; mai restituita, loggata o emessa negli eventi.
         label:
           type: [string, "null"]
-          description: Etichetta opzionale del backup (proposta; da confermare).
+          maxLength: 200
+          description: >-
+            Etichetta opzionale del backup (max 200 caratteri; restituita nel
+            campo `label` di `Backup`).
     BackupPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -12376,11 +12399,21 @@ components:
           description: Passphrase del backup cifrato (write-only); richiesta se il backup e' cifrato.
         target:
           type: [string, "null"]
-          description: 'Target del ripristino (es. directory dati/workspace); default: directory dati del backend. Da confermare.'
+          description: >-
+            Directory di destinazione del layout ripristinato (vuota o
+            inesistente, fuori dallo store dei backup e diversa dalla
+            directory dati attiva del daemon; altrimenti 409 restore_failed).
+            Default: directory dati del backend (restore in-place sconsigliato
+            a daemon vivo; la CLI supporta in-place con --force a daemon
+            fermo).
         verify_integrity:
           type: boolean
           default: true
-          description: Verifica l'integrita' (checksum) del backup prima del ripristino.
+          description: >-
+            Verifica l'integrita' (checksum) del backup prima del ripristino;
+            con false `RestoreJob.integrity_verified` resta null ma i controlli
+            strutturali/manifest/SQLite integrita' vengono comunque eseguiti
+            all'applicazione.
     RestoreJob:
       type: object
       description: Job di ripristino asincrono; in caso di errore `error.code` e' `restore_failed` (o un codice piu' specifico). Il contratto aggiornato include l'endpoint di restore; forma del job da confermare.

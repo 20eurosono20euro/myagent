@@ -116,7 +116,25 @@ MYAGENTD_VAULT_PASSPHRASE='una passphrase lunga' .venv/bin/myagentd serve --vaul
 # diagnostica senza segreti
 .venv/bin/myagentd doctor
 .venv/bin/myagentd version
+
+# backup consistente (DB SQLite online + configurazione non segreta)
+.venv/bin/myagentd backup --label prima-di-upgrade
+# backup cifrato con segreti: la passphrase arriva da file 0600 o env, mai da argv
+.venv/bin/myagentd backup --include-secrets --passphrase-file ~/.config/myagentd/backup.pass
+
+# ripristino in una directory pulita (file .myagentbackup o backup_id)
+.venv/bin/myagentd restore /tmp/backup.myagentbackup --target /tmp/ripristino
+# ripristino in-place sul daemon fermo (sovrascrive col --force)
+.venv/bin/myagentd restore backup_... --target ~/.local/share/myagentd --force
 ```
+
+I backup vivono in `<data_dir>/backups/` (dir `0700`, file `0600`), sono
+verificati con manifest/checksum e, se `include_secrets=true`, cifrati
+AES-256-GCM con chiave derivata Argon2id; senza `--include-secrets` i segreti
+(vault, server identity, `credential_secrets`) non sono mai inclusi. API admin:
+`POST /backup`, `GET /backups`, `POST /backups/{id}/restore`, `GET
+/restores/{id}`. Dettagli in `docs/api/contract.md` §8 (B-11), test in
+`tests/test_backup.py`.
 
 Al primo avvio, se non esistono dispositivi, il servizio scrive il segreto di
 bootstrap in `$XDG_RUNTIME_DIR/myagentd/bootstrap.json` (0600, TTL 10 min); il

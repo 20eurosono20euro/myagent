@@ -66,3 +66,47 @@ Ambito: `services/myagentd/myagentd` a HEAD `c4d9742` (fix `61e6870` + CRUD agen
 ## Verdetto
 
 **Non pronto per uso reale esposto (tailnet/Tauri/Android reale).** In locale loopback a singolo utente, con accesso operatore consapevole, il servizio è utilizzabile come **beta con rischi dichiarati**: F-01/F-02/F-03/F-11 chiusi e testati, ma restano aperti P0 di redazione audit/approvazioni e di budget/costi, più i residui P1 su DoS autenticato e istruzioni di progetto. Chiudere i P0 e i P1 entro la prossima iterazione; poi dichiarare il rischio residuo accettabile e ri-valutare l'esposizione.
+
+## Aggiornamento C5 (22 dicembre 2026) — stato dopo i fix
+
+Il blocco **C5** ha chiuso o ridotto i P0/P1 di questo report (tabella sotto:
+fotografia pre-C5). Stato corrente, verbatim dal codice e da
+`services/myagentd/tests/test_security_residuals.py` (19 test; backend a 421
+pytest con B-11):
+
+- **F-06/N-01 CHIUSO** (residuo: righe audit legacy redatte in lettura):
+  `AuditRepository.append` redige `details` con redactor esplicito o di
+  processo; `runtime/service.py` redige note piano, `decision_note`,
+  `approval_view`; chiamate dirette auth/provider/checkpoint coperte.
+- **F-14 CHIUSO per il percorso principale** (residui: la chiamata finale di un
+  subagente può superare il proprio residuo; retry azzera il budget per-run;
+  fake adapter test-only ignora il cap): `max_tokens` inviato al provider
+  (min tra `max_tokens_per_step` e budget residuo incl. figli e stream
+  interrotti stimati), controllo post-chiamata, token stimati per stream
+  interrotti in `checkpoint.interrupted_usage`/`step.output.estimated_usage`/
+  audit, `max_tokens_per_step=0` → budget esaurito senza chiamate,
+  `max_concurrency>1` → 400 `validation_error`.
+- **F-12 PARZIALE chiuso**: `fs.read` stat + lettura limitata; `input.task`
+  max 16.000; DNS timeout + deadline totale `http.fetch`; `list_approvals` SQL
+  paginato. Residuo: `usage_summary` aggrega in Python; altri campi input
+  limitati al body 1 MiB.
+- **F-13 PARZIALE chiuso**: ticket legato al `device_id` per il bucket limiter,
+  header `X-RateLimit-*` su `/events/ticket`, cursore/gap per workspace
+  (`EventRepository.latest_seq(workspace_id)` + `count_after`). Residui: ticket
+  in query string (EventSource) con TTL 60 s e valor di bearer; limiter in
+  memoria.
+- **F-09 ridotto**: rewind con dirfd/`O_DIRECTORY|O_NOFOLLOW`, temp file
+  `O_EXCL|O_NOFOLLOW` + `os.replace` dirfd-relativo; symlink testato. Residuo:
+  nessun lock di progetto (race tra processi locali).
+- **F-04 ridotto**: `AGENTS.md`/`CLAUDE.md` passati al modello come contenuto
+  di repository non fidato delimitato (`<project_file trust="untrusted">`), non
+  più come istruzioni di sistema; restano senza digest/conferma.
+- Testi aggiornati in `docs/03-security.md` e contratto (SSE/usage/budget).
+- Restano aperti/parziali: F-05 (delta SSE spezzati), F-10/F-15/F-16 (limiter
+  in memoria, cancel pairing/list pairing, DNS base_url provider), F-07
+  finestra non atomica, F-08 store checkpoint non cifrato, N-02/N-04 Android.
+
+Verdetto aggiornato: i P0 di questo report sono chiusi; in locale loopback
+resta accettabile come beta con i residui dichiarati, mentre l'esposizione
+tailnet/Tauri/Android reale richiede ancora F-05/F-10/F-15/F-16 e la firma dei
+pacchetti (C4/Q-03).

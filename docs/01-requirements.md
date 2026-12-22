@@ -278,7 +278,7 @@ prodotto.
 | OBS-06 | Errori con causa, azione consigliata, ID correlazione | M | 4 | Messaggio utente + dettaglio tecnico copiabile |
 | ADM-01 | Impostazioni generali: tema, lingua, autonomia default, data dir, update, telemetria opt-in | M | 4 | Persistite e versionate |
 | ADM-02 | Profili di permesso per progetto/tool, grant puntuali e anteprima dell'effetto | M | 5 | CRUD profili e grant, `/policy/preview` senza esecuzione; test revoca e non-riuso |
-| ADM-03 | Backup/ripristino con verifica integrità | M | 4–8 | Backup ripristinato; segreti esclusi dal backup non cifrato |
+| ADM-03 | Backup/ripristino con verifica integrità | M | 4–8 | **Implementato (B-11, 22/12/2026)**: API admin + CLI, integrità/checksum, segreti solo in backup cifrato; test in directory pulita (`tests/test_backup.py`, 9) |
 | ADM-04 | Controllo versione/configurazione con rollback | S | 6 | Diff e rollback testati |
 | ADM-05 | Gestione utenti/dispositivi (anche futura) | S | 8–9 | Revoca immediata; audit |
 

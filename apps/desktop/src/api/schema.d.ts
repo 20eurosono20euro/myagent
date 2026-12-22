@@ -2635,7 +2635,7 @@ export interface paths {
         put?: never;
         /**
          * Avvia il ripristino da un backup
-         * @description Avvia un ripristino asincrono da un backup: richiede `confirm=true`, verifica l'integrita' del backup (`verify_integrity`, default true) e, se il backup e' cifrato, la passphrase write-only; `target` e' opzionale. Operazione distruttiva/sensibile: sessione admin recente, audit e stato consultabile su `/restores/{restore_id}`. 409 con `code: restore_failed` se il ripristino non puo' partire o l'integrita' non e' verificata (dettaglio redatto); gli errori successivi sono nello stato del job. Da confermare: target e forma del job di ripristino.
+         * @description Avvia un ripristino asincrono da un backup: richiede `confirm=true`, verifica l'integrita' del backup (`verify_integrity`, default true) e, se il backup e' cifrato, la passphrase write-only; `target` e' opzionale. Operazione distruttiva/sensibile: sessione admin recente, audit e stato consultabile su `/restores/{restore_id}`. 409 con `code: restore_failed` se il ripristino non puo' partire o l'integrita' non e' verificata (dettaglio redatto); gli errori successivi sono nello stato del job. `target` e' la directory di destinazione del layout ripristinato (`<target>/<db-name>`, `<target>/config/...`, e con segreti `vault.json`/`server_identity.key`): l'API rifiuta con `409 restore_failed` la directory dati attiva e target non vuoti; il ripristino in-place sul daemon fermo si fa da CLI (`myagentd restore --force`). Job persistiti su disco; un job rimasto `queued`/`running` dopo un riavvio viene riconciliato a `failed`.
          */
         post: operations["restoreBackup"];
         delete?: never;
@@ -4120,9 +4120,9 @@ export interface components {
             /** @description Token totali massimi (ingress+egress). */
             max_tokens?: number;
             max_cost_usd?: components["schemas"]["DecimalString"];
-            /** @description Concorrenza massima (sub-run/tool in parallelo) consentita al run/team. */
+            /** @description Concorrenza massima (sub-run/tool in parallelo) consentita al run/team. Il runtime attuale e' seriale: accetta solo 1; valori maggiori -> 400 validation_error. */
             max_concurrency?: number;
-            /** @description Token massimi per singolo step. */
+            /** @description Token massimi per singola chiamata LLM (piano, task, verifier/ revisore): inviato al provider come max_tokens effettivo = min( max_tokens_per_step, token residui del run inclusi figli e stime degli stream interrotti). Valore 0 esaurisce il budget senza chiamate; il budget e' ricontrollato dopo la chiamata. */
             max_tokens_per_step?: number;
             /** @description Numero massimo di chiamate tool. */
             max_tool_calls?: number;
@@ -6085,12 +6085,15 @@ export interface components {
             started_at?: string | null;
             /** Format: date-time */
             finished_at?: string | null;
+            /** @description Etichetta opzionale fornita alla creazione (eco del campo `label` di `BackupCreateRequest`). */
+            label?: string | null;
             include_secrets: boolean;
             /** @description True se il backup e' cifrato (richiesto quando include segreti). */
             encrypted: boolean;
             size_bytes?: number | null;
             /** @description Checksum del backup per la verifica di integrita'. */
             sha256?: string | null;
+            /** @description Errore del job (solo se `status=failed`), redatto; per un backup fallito `code` e' `backup_failed` (ErrorSummary.code e' libero). */
             error?: components["schemas"]["ErrorSummary"] | null;
         };
         /** @description Avvio backup. Con `include_secrets=true` il backup e' cifrato e la `passphrase` e' obbligatoria (write-only, mai restituita o loggata). */
@@ -6102,7 +6105,7 @@ export interface components {
             include_secrets: boolean;
             /** @description Passphrase write-only per il backup cifrato; mai restituita, loggata o emessa negli eventi. */
             passphrase?: string | null;
-            /** @description Etichetta opzionale del backup (proposta; da confermare). */
+            /** @description Etichetta opzionale del backup (max 200 caratteri; restituita nel campo `label` di `Backup`). */
             label?: string | null;
         };
         BackupPage: components["schemas"]["PageInfo"] & {
@@ -6114,10 +6117,10 @@ export interface components {
             confirm: boolean;
             /** @description Passphrase del backup cifrato (write-only); richiesta se il backup e' cifrato. */
             passphrase?: string | null;
-            /** @description Target del ripristino (es. directory dati/workspace); default: directory dati del backend. Da confermare. */
+            /** @description Directory di destinazione del layout ripristinato (vuota o inesistente, fuori dallo store dei backup e diversa dalla directory dati attiva del daemon; altrimenti 409 restore_failed). Default: directory dati del backend (restore in-place sconsigliato a daemon vivo; la CLI supporta in-place con --force a daemon fermo). */
             target?: string | null;
             /**
-             * @description Verifica l'integrita' (checksum) del backup prima del ripristino.
+             * @description Verifica l'integrita' (checksum) del backup prima del ripristino; con false `RestoreJob.integrity_verified` resta null ma i controlli strutturali/manifest/SQLite integrita' vengono comunque eseguiti all'applicazione.
              * @default true
              */
             verify_integrity: boolean;
