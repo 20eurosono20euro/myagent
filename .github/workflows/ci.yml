@@ -13,8 +13,10 @@ name: CI
 #     specifico (/usr/bin/chromium-browser, Fedora), un server `pnpm preview`
 #     attivo e asserzioni sul testo della UI; troppo fragile finche' non viene
 #     parametrizzato, quindi resta un controllo manuale;
-#   - guscio desktop Tauri (Rust: cargo fmt/clippy/test, build della app);
 #   - app Android (Gradle: lint, unit test, build debug);
+#   - guscio desktop Tauri: build Linux su ubuntu-24.04 (fmt/clippy/test/build
+#     release, con le librerie di sistema WebKitGTK/GTK/tray ed il dist Vite);
+#   - screenshot Playwright/Chromium;
 #   - packaging multi-OS (Windows/macOS/Linux) e firma/notarizzazione;
 #   - secret scan e SBOM/license policy.
 #
@@ -117,6 +119,70 @@ jobs:
       - name: Build
         run: pnpm build
 
+  tauri:
+    name: Desktop shell (Tauri 2, Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          run_install: false
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      # tauri.conf.json punta frontendDist a ../dist: va costruito prima di cargo.
+      - name: Build frontend dist (Vite)
+        run: pnpm build
+
+      - name: Install Tauri system libraries (Linux)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libsoup-3.0-dev libgtk-3-dev \
+            libayatana-appindicator3-dev librsvg2-dev libxdo-dev \
+            libssl-dev libdbus-1-dev pkg-config build-essential
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+
+      - name: Format check
+        working-directory: apps/desktop/src-tauri
+        run: cargo fmt --check
+
+      - name: Clippy
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Tests
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --locked
+
+      - name: Release build
+        working-directory: apps/desktop/src-tauri
+        run: cargo build --release --locked
+
   docs:
     name: Docs e contratto
     runs-on: ubuntu-latest
@@ -193,3 +259,9 @@ jobs:
 
       - name: Lint OpenAPI with Redocly (pinned)
         run: npx --yes @redocly/cli@2.97.0 lint docs/api/openapi.yaml --skip-rule no-unused-components
+
+      - name: Markdown relative link check
+        run: node scripts/docs-link-check.mjs
+
+      - name: Secret scan (high-confidence patterns)
+        run: node scripts/secret-scan.mjs
