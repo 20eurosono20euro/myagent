@@ -19,6 +19,8 @@
     "screenshot:providers": "pnpm --filter @myagent/desktop screenshot:providers",
     "verify": "pnpm typecheck && pnpm test && pnpm audit:css && pnpm build",
     "docs:links": "node scripts/docs-link-check.mjs",
-    "secret:scan": "node scripts/secret-scan.mjs"
+    "secret:scan": "node scripts/secret-scan.mjs",
+    "version:check": "node scripts/version-sync.mjs",
+    "version:write": "node scripts/version-sync.mjs --write"
   }
 }

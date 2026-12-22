@@ -293,3 +293,6 @@ jobs:
 
       - name: Secret scan (high-confidence patterns)
         run: node scripts/secret-scan.mjs
+
+      - name: Version consistency (VERSION -> manifests)
+        run: node scripts/version-sync.mjs

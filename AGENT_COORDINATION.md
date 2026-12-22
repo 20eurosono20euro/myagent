@@ -193,11 +193,18 @@ pnpm --filter @myagent/desktop preview --host 127.0.0.1 --port 4173
 
 ## Ultime modifiche a questo file
 
+- 2026-12-22 18:50 — aggiunti job **Android** in CI (Gradle JDK 17: unit
+  test + lint + debug APK, verde su `7ccf52b`), **Dependabot**
+  (`.github/dependabot.yml` per actions/pip/npm/cargo/gradle) e **fonte unica
+  di versione** `VERSION` (`0.1.0-preview`) con `scripts/version-sync.mjs`
+  (`pnpm version:check` in CI; mappa PEP 440 `0.1.0.dev0`, Cargo/Tauri/RPM
+  `0.1.0`, npm/Android `0.1.0-preview`). Corretto il falso positivo di
+  `secret-scan` su `AGENT_COORDINATION.md` (PEM sintetico citato come testo).
 - 2026-12-22 18:30 — **CI GitHub Actions verde su `infra/backend-mvp` (`6411053`)**:
   backend 3.12/3.13, frontend (`api:check` + test + audit:css + build), **Tauri
   Linux** (fmt/clippy/test/build release), docs (Redocly + link-check + secret
   scan). Correzione: `secret-scan` ignora PEM/`sk-` sintetici nei file di test
-  (il fixture `-----BEGIN PRIVATE KEY-----` di `test_backup.py`). `main` è
+  (il fixture PEM sintetico di `test_backup.py`). `main` è
   allineato a `infra/backend-mvp` (merge fast-forward): le modifiche sono solo
   backend/contratto/Tauri/CI/docs, **nessun file UI toccato**. Container
   docker di build rimossi; nessun artefatto nel repo.
