@@ -13,10 +13,11 @@ name: CI
 #     specifico (/usr/bin/chromium-browser, Fedora), un server `pnpm preview`
 #     attivo e asserzioni sul testo della UI; troppo fragile finche' non viene
 #     parametrizzato, quindi resta un controllo manuale;
-#   - app Android (Gradle: lint, unit test, build debug);
+#   - app Android (Gradle: lint, unit test, build debug APK su ubuntu-latest
+#     con JDK 17 e Android SDK preinstallato);
 #   - guscio desktop Tauri: build Linux su ubuntu-24.04 (fmt/clippy/test/build
 #     release, con le librerie di sistema WebKitGTK/GTK/tray ed il dist Vite);
-#   - screenshot Playwright/Chromium;
+#   - screenshot Playwright/Chromium e visual regression;
 #   - packaging multi-OS (Windows/macOS/Linux) e firma/notarizzazione;
 #   - secret scan e SBOM/license policy.
 #
@@ -182,6 +183,33 @@ jobs:
       - name: Release build
         working-directory: apps/desktop/src-tauri
         run: cargo build --release --locked
+
+  android:
+    name: Android (Gradle unit test, lint, debug APK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/android
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests, lint and debug APK
+        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug
 
   docs:
     name: Docs e contratto
