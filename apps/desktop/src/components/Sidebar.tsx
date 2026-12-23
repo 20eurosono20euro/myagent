@@ -151,16 +151,33 @@ export function Sidebar({
     const active =
       activeView === "conversations" && conversationId === conversation.id;
     const pinned = pinnedIds.includes(conversation.id);
+    // Anteprima vera: primo messaggio utente caricato, ripulito dal
+    // Markdown grezzo. Decorativa per gli screen reader (il titolo è
+    // già il nome del link), utile a colpo d'occhio per distinguere
+    // conversazioni con titoli simili.
+    const preview = conversation.messages
+      .find((message) => message.role === "user")
+      ?.text.replace(/[`*_>#[\]()~]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      // Il prefisso fixture è uguale per tutti: l'anteprima utile è il resto.
+      .replace(/^Esempio di richiesta:\s*/i, "");
     return (
       <li key={conversation.id} className="sidebar__recent-item">
         <a
           href={href}
           className={`recent-link${active ? " is-active" : ""}`}
           aria-current={active ? "page" : undefined}
+          aria-label={conversation.title}
           title={conversation.title}
           onClick={(event) => handleNavClick(event, href)}
         >
-          {conversation.title}
+          <span className="recent-link__title">{conversation.title}</span>
+          {preview ? (
+            <span className="recent-link__preview" aria-hidden="true">
+              {preview}
+            </span>
+          ) : null}
         </a>
         <button
           type="button"
@@ -326,6 +343,7 @@ export function Sidebar({
         })}
       </nav>
 
+      <div className="sidebar__foot">
       <p className="sidebar__status" role="status" title={connectionLabel}>
         <span
           className={`sidebar__status-dot sidebar__status-dot--${connection}`}
@@ -359,6 +377,7 @@ export function Sidebar({
           <span className="example-toggle__thumb" />
         </span>
       </button>
+      </div>
     </aside>
   );
 }

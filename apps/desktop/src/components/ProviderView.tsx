@@ -271,6 +271,28 @@ export function ProviderView({ status = "ready", onRetry }: ProviderViewProps = 
                                 · {keySpendWarning(key)}
                               </span>
                             ) : null}
+                            {key.budgetUsd > 0 ? (
+                              <span
+                                className={`provider-key__quota${
+                                  key.spentUsd / key.budgetUsd >= 0.9
+                                    ? " provider-key__quota--warn"
+                                    : ""
+                                }`}
+                                aria-hidden="true"
+                              >
+                                <span
+                                  className="provider-key__quota-fill"
+                                  style={{
+                                    width: `${Math.min(
+                                      100,
+                                      Math.round(
+                                        (key.spentUsd / key.budgetUsd) * 100,
+                                      ),
+                                    )}%`,
+                                  }}
+                                />
+                              </span>
+                            ) : null}
                           </span>
                         </li>
                       );

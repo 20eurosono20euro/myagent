@@ -2807,3 +2807,27 @@ GitHub; lavoro locale su `ui/muse-revisione`.
 - Nessun budget API (chiarito dall'utente): niente provider a
   pagamento/chiavi reali. Merge in attesa di ok utente sulla direzione
   visiva.
+
+## Redesign round 2 — 2026-12-23 (Muse, su richiesta utente)
+
+- L'utente ha visto gli screenshot del primo redesign e ha risposto
+  «ancora non mi convince, continua a migliorarla»: round 2 strutturale,
+  non ritocchi. Identità atelier notturno: accento caldo ambra/corallo
+  accanto al viola, titoli editoriali serif, Home con suggerimenti
+  icona+titolo+descrizione e permessi a pillola (ambito solo SR),
+  guida-stepper numerata, sidebar con anteprima vera del primo
+  messaggio e fondo in card, pin su hover/focus, chat con bolle
+  luminose/tool con filo caldo, Provider con barra di quota
+  spesa/budget, costo Utilizzo editoriale, status bar quasi invisibile
+  (conteggio/vista solo SR). File: `tokens.css` (token caldi),
+  nuovo `styles/redesign2.css`, `StartView.tsx`, `Sidebar.tsx`,
+  `ProviderView.tsx`, `main.tsx`, `docs/04-design-system.md`.
+- Nessun controllo finto nuovo, nessun dato inventato fuori esempio
+  marcato, perimetro UI rispettato, niente budget API.
+- Verifica: `pnpm verify` verde 299/299, `api:check` ok, regressione
+  Chromium 72 combinazioni 0 problemi, screenshot prima/dopo Home/chat/
+  Provider/Impostazioni/mobile 375 guardati con iterazioni.
+- Merge su `main` ancora in attesa di ok utente sulla direzione
+  visiva. PNG `docs/screenshots/` da pubblicare separatamente
+  (connettore solo UTF-8). Quando le API delle dritte arrivano su
+  `main`, collegarle senza toccare `api/**` a mano.

@@ -35,6 +35,17 @@
   --gradient-accent: linear-gradient(135deg, #9d7bff 0%, #7350d8 100%);
   --gradient-brand: linear-gradient(92deg, #f5f3fc 20%, #c4b0fb 90%);
 
+  /* Round 2 (utente: «ancora non mi convince»): accento secondario caldo
+     ambra/corallo accanto al viola, per un'identità meno generica.
+     Usato con misura: identità, numeri protagonisti, avvisi, dettagli. */
+  --warm: #f0a868;
+  --warm-strong: #f7bd85;
+  --warm-soft: rgba(240, 168, 104, 0.14);
+  --coral: #f08a7a;
+  --gradient-warm: linear-gradient(120deg, #f7bd85 0%, #f08a7a 100%);
+  --gradient-identity: linear-gradient(135deg, #a78bfa 0%, #7c5ce0 55%, #d97757 130%);
+  --font-editorial: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+
   /* Stato */
   --mint: #7fd6a4;
   --amber: #e8bc7a;

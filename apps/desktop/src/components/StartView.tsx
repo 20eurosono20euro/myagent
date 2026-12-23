@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, MouseEvent } from "react";
-import { ChevronRight } from "lucide-react";
+import { Bug, ChevronRight, CodeXml, FileText, ListChecks } from "lucide-react";
 import { routes } from "../config/navigation";
 import { conversations } from "../preview/conversations";
 import { useDataSource } from "../state/DataSourceProvider";
@@ -60,11 +60,31 @@ const permissionOptions: Array<{
  * riempiono la bozza locale e basta, non inviano nulla. Si mostrano solo
  * a campo vuoto, così non possono mai sovrascrivere testo dell'utente.
  */
-const promptSuggestions: Array<{ label: string; text: string }> = [
-  { label: "Riassumi un documento", text: "Riassumi questo documento in poche righe: " },
-  { label: "Spiega un errore", text: "Spiega questo errore e come correggerlo: " },
-  { label: "Rivedi del codice", text: "Rivedi questo codice e segnala i problemi: " },
-  { label: "Pianifica un'attività", text: "Pianifica questa attività passo passo: " },
+const promptSuggestions = [
+  {
+    label: "Riassumi un documento",
+    description: "Punti chiave e decisioni, in poche righe",
+    icon: FileText,
+    text: "Riassumi questo documento in poche righe: ",
+  },
+  {
+    label: "Spiega un errore",
+    description: "Causa probabile e correzione passo passo",
+    icon: Bug,
+    text: "Spiega questo errore e come correggerlo: ",
+  },
+  {
+    label: "Rivedi del codice",
+    description: "Bug, rischi e migliorie concrete",
+    icon: CodeXml,
+    text: "Rivedi questo codice e segnala i problemi: ",
+  },
+  {
+    label: "Pianifica un'attività",
+    description: "Passi ordinati, con verifiche a ogni tappa",
+    icon: ListChecks,
+    text: "Pianifica questa attività passo passo: ",
+  },
 ];
 
 interface HomeDraft {
@@ -425,16 +445,29 @@ export function StartView({ onNavigate, status = "ready", onRetry }: StartViewPr
                 sovrascrivere nulla. */}
             {draft.goal === "" ? (
               <div className="start-suggestions" role="group" aria-label="Suggerimenti per iniziare">
-                {promptSuggestions.map((suggestion) => (
-                  <button
-                    key={suggestion.label}
-                    type="button"
-                    className="start-suggestions__chip"
-                    onClick={() => applySuggestion(suggestion.text)}
-                  >
-                    {suggestion.label}
-                  </button>
-                ))}
+                {promptSuggestions.map((suggestion) => {
+                  const Icon = suggestion.icon;
+                  return (
+                    <button
+                      key={suggestion.label}
+                      type="button"
+                      className="start-suggestions__chip"
+                      onClick={() => applySuggestion(suggestion.text)}
+                    >
+                      <span className="start-suggestions__icon" aria-hidden="true">
+                        <Icon size={17} strokeWidth={1.8} />
+                      </span>
+                      <span className="start-suggestions__copy">
+                        <span className="start-suggestions__label">
+                          {suggestion.label}
+                        </span>
+                        <span className="start-suggestions__description">
+                          {suggestion.description}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             ) : null}
 
@@ -469,7 +502,9 @@ export function StartView({ onNavigate, status = "ready", onRetry }: StartViewPr
               <p className="start-permission__short" id="start-permission-description">
                 {selectedPermission?.short}
               </p>
-              <p className="start-permission__scope" id="start-permission-scope">
+              {/* Ambito dichiarato agli screen reader senza affollare la
+                  riga: la conseguenza visibile è già nella riga accanto. */}
+              <p className="start-permission__scope sr-only" id="start-permission-scope">
                 Vale per questa bozza: non viene applicato finché l'invio
                 non è collegato.
               </p>
