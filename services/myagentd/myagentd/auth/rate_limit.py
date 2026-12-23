@@ -4,6 +4,12 @@ Limitazioni dichiarate: è per-processo e non distribuito (v1: un solo processo
 `myagentd`); si azzera al riavvio. Protegge da brute force e abuso immediato di
 pairing/login/refresh; il blocco persistente dei tentativi è delegato a un
 rate-limit DB in una fase successiva.
+
+F-10: le chiavi possono essere per dispositivo/sessione di pairing, peer
+(solo bootstrap) oppure shard derivati da SHA-256 per token/ID sconosciuti
+(`api/routers/auth.py`): nessun token in chiaro nelle chiavi e cardinalità dei
+bucket sconosciuti limitata a 256 per tipo. Restano in memoria e non
+persistenti tra riavvii.
 """
 
 from __future__ import annotations

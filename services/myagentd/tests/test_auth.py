@@ -1038,14 +1038,20 @@ def test_refresh_rate_limit(tmp_path: Path) -> None:
             create_operator_app(container), base_url="http://127.0.0.1:8765", client=LOOPBACK_PEER
         )
         with admin, operator:
-            do_bootstrap(admin, container)  # consuma 1/2
+            do_bootstrap(admin, container)  # consuma 1/2 del bucket del peer
+            # F-10: un token sconosciuto ha un proprio shard (non il peer).
             first = operator.post("/api/v1/auth/refresh", json={"refresh_token": "rt_invalido"})
             assert first.status_code == 401
             second = operator.post("/api/v1/auth/refresh", json={"refresh_token": "rt_invalido"})
-            assert second.status_code == 429
-            assert second.json()["code"] == "rate_limited"
-            assert second.headers["X-RateLimit-Limit"] == "2"
-            assert "Retry-After" in second.headers
+            assert second.status_code == 401
+            third = operator.post("/api/v1/auth/refresh", json={"refresh_token": "rt_invalido"})
+            assert third.status_code == 429
+            assert third.json()["code"] == "rate_limited"
+            assert third.headers["X-RateLimit-Limit"] == "2"
+            assert "Retry-After" in third.headers
+            # Un token sconosciuto diverso non condivide il bucket del primo.
+            other = operator.post("/api/v1/auth/refresh", json={"refresh_token": "rt_invalido-2"})
+            assert other.status_code == 401
     finally:
         container.close()
 

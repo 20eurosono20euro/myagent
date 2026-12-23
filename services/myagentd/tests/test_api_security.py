@@ -407,11 +407,20 @@ def test_refresh_rate_limit_is_per_device_behind_shared_proxy(tmp_path: Path) ->
         # B, dietro lo stesso proxy, ha un bucket separato e può ruotare.
         other = operator.post("/api/v1/auth/refresh", json={"refresh_token": device_b["refresh_token"]})
         assert other.status_code == 200, other.text
-        # Un token sconosciuto ricade sul bucket del peer (già esaurito dal
-        # bootstrap): niente bucket arbitrari e brute force resta limitato.
+        # Un token sconosciuto non ricade più sul bucket del peer (F-10): va in
+        # uno shard derivato dall'hash del token, quindi il primo tentativo non
+        # è bloccato dal bootstrap; lo stesso token resta limitato (429).
         unknown = operator.post("/api/v1/auth/refresh", json={"refresh_token": "rt_sconosciuto"})
-        assert unknown.status_code == 429
-        assert unknown.json()["code"] == "rate_limited"
+        assert unknown.status_code == 401, unknown.text
+        assert unknown.json()["code"] == "unauthenticated"
+        again = operator.post("/api/v1/auth/refresh", json={"refresh_token": "rt_sconosciuto"})
+        assert again.status_code == 429, again.text
+        assert again.json()["code"] == "rate_limited"
+        # Un altro token sconosciuto ha un proprio shard e non è bloccato dal primo.
+        other_unknown = operator.post(
+            "/api/v1/auth/refresh", json={"refresh_token": "rt_sconosciuto-diverso"}
+        )
+        assert other_unknown.status_code == 401, other_unknown.text
 
 
 def test_pairing_rate_limit_is_per_pairing_behind_shared_proxy(tmp_path: Path) -> None:
@@ -456,15 +465,30 @@ def test_pairing_rate_limit_is_per_pairing_behind_shared_proxy(tmp_path: Path) -
             "/api/v1/auth/pairing/complete", json=body_b, headers={"Idempotency-Key": "proxy-b1"}
         )
         assert first_b.status_code == 410, first_b.text
-        # Un pairing_id inesistente ricade sul bucket del peer (esaurito) senza
-        # creare chiavi arbitrarie nel limiter.
+        # Un pairing_id inesistente non ricade sul bucket del peer (F-10): va in
+        # uno shard derivato dall'hash dell'ID. Il primo tentativo non è
+        # bloccato dal bootstrap; lo stesso ID resta limitato (429) e un altro
+        # ID sconosciuto non è bloccato dal primo.
         unknown = operator.post(
             "/api/v1/auth/pairing/complete",
             json={**body_a, "pairing_id": "pair_inesistente"},
             headers={"Idempotency-Key": "proxy-unknown"},
         )
-        assert unknown.status_code == 429
-        assert unknown.json()["code"] == "rate_limited"
+        assert unknown.status_code == 410, unknown.text
+        assert unknown.json()["code"] == "pairing_expired"
+        again = operator.post(
+            "/api/v1/auth/pairing/complete",
+            json={**body_a, "pairing_id": "pair_inesistente"},
+            headers={"Idempotency-Key": "proxy-unknown-2"},
+        )
+        assert again.status_code == 429, again.text
+        assert again.json()["code"] == "rate_limited"
+        other_unknown = operator.post(
+            "/api/v1/auth/pairing/complete",
+            json={**body_a, "pairing_id": "pair_inesistente-diverso"},
+            headers={"Idempotency-Key": "proxy-unknown-3"},
+        )
+        assert other_unknown.status_code == 410, other_unknown.text
 
 
 # =====================================================================

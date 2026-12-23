@@ -31,6 +31,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import timedelta
@@ -159,6 +160,29 @@ class _RunFailure(Exception):
 
 class _RunInterrupted(Exception):
     """Stream fermato da cancel/pausa del run: il loop esce senza marcare il run failed."""
+
+
+# F-05: il testo in streaming può contenere un segreto spezzato tra due delta.
+# Queste espressioni riconoscono una coda che potrebbe essere l'inizio (o il
+# corpo ancora aperto) di un segreto; la coda viene trattenuta finché non si
+# risolve, così nessun frammento compare nei `message.delta` già emessi.
+_STREAM_HOLD_MAX_CHARS = 4096
+_STREAM_TAIL_SCAN_CHARS = _STREAM_HOLD_MAX_CHARS + 64
+_STREAM_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_])(?:sk|pk|rk|ak)-[A-Za-z0-9_-]*$")
+_STREAM_TOKEN_START_RE = re.compile(r"(?<![A-Za-z0-9_])(?:s|p|r|a)k?$")
+_STREAM_AUTH_SCHEME_RE = re.compile(r"(?i)(?<![A-Za-z0-9_])(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]*$")
+_STREAM_ASSIGN_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9_])(api[_-]?key|token|secret|password|passphrase|authorization)"
+    r"(\s*[=:]\s*)([\"']?)([^\s\"',;]+)$"
+)
+
+
+@dataclass(slots=True)
+class _StreamEmission:
+    """Stato dell'emissione incrementale: byte raw confermati e testo già emesso."""
+
+    raw_len: int = 0
+    safe: str = ""
 
 
 @dataclass(slots=True)
@@ -878,23 +902,107 @@ class RunEngine:
         delta: str,
         accumulated: str,
     ) -> None:
-        """Persiste un delta: aggiorna il placeholder e committa l'evento SSE subito."""
+        """Persiste un delta già sicuro: aggiorna il placeholder e committa l'evento SSE subito.
+
+        `delta` e `accumulated` arrivano da `_emit_stream_ready`, che ha già
+        applicato la redazione (compresa la coda trattenuta, F-05): qui non si
+        redige di nuovo per non disallineare il testo concatenato dai delta.
+        """
 
         if not isinstance(assistant_message_id, str) or not assistant_message_id:
             return
-        safe_delta = self.redactor.redact_text(delta)
-        safe_accumulated = self.redactor.redact_text(accumulated)
         if placeholder is not None:
-            placeholder.content = [{"type": "text", "text": safe_accumulated}]
+            placeholder.content = [{"type": "text", "text": accumulated}]
         self.emit(
             session,
             workspace_id=run.workspace_id,
             type="message.delta",
             run=run,
-            data={"message_id": assistant_message_id, "delta": safe_delta, "kind": "text"},
+            data={"message_id": assistant_message_id, "delta": delta, "kind": "text"},
         )
         # Commit per delta: un client SSE connesso vede i delta mentre il run è in corso.
         session.commit()
+
+    def _stream_hold_start(self, raw: str) -> int:
+        """Indice da cui trattenere la coda di `raw` che potrebbe essere un segreto (F-05).
+
+        Ritorna `len(raw)` se nulla va trattenuto. Casi:
+
+        - segreti registrati nel `Redactor`: suffisso che è un prefisso proprio
+          di un segreto noto (il segreto può iniziare prima della fine);
+        - token in stile `sk-...`/`pk-`/`rk-`/`ak-` (anche solo `s`/`sk`/`sk-`
+          se la prossima chunk può completarli);
+        - `Bearer <token>` / `Basic <token>`;
+        - assegnazioni `password=...`, `token: ...`, `api_key=...` (la coda è
+          il valore, che verrà sostituito per intero);
+        - coda candidata più lunga di `_STREAM_HOLD_MAX_CHARS`: si smette di
+          trattenere (limite dichiarato) e la redazione per pattern agisce al
+          flush.
+        """
+
+        if not raw:
+            return 0
+        length = len(raw)
+        hold = length
+        # I pattern sono ancorati alla fine: basta la coda (bound dichiarato).
+        tail = raw[-_STREAM_TAIL_SCAN_CHARS:]
+        offset = length - len(tail)
+        # Accesso in sola lettura all'elenco dei segreti registrati: il Redactor
+        # non espone un accessor pubblico e non si modifica core/redaction.py in
+        # questo batch; la lista è ordinata e thread-safe.
+        for secret in self.redactor._known_secrets():
+            max_prefix = min(len(secret) - 1, length)
+            for size in range(max_prefix, 0, -1):
+                if raw.endswith(secret[:size]):
+                    hold = min(hold, length - size)
+                    break
+        for pattern in (_STREAM_TOKEN_RE, _STREAM_TOKEN_START_RE, _STREAM_AUTH_SCHEME_RE):
+            match = pattern.search(tail)
+            if match is not None:
+                hold = min(hold, offset + match.start())
+        assign = _STREAM_ASSIGN_RE.search(tail)
+        if assign is not None:
+            hold = min(hold, offset + assign.start(4))
+        if hold < length and length - hold > _STREAM_HOLD_MAX_CHARS:
+            return length
+        return hold
+
+    def _emit_stream_ready(
+        self,
+        session: Session,
+        run: Run,
+        assistant_message_id: str | None,
+        placeholder: Message | None,
+        raw: str,
+        emission: _StreamEmission,
+        *,
+        final: bool,
+    ) -> None:
+        """Emette il prefisso sicuro di `raw`; con `final=True` fa il flush della coda."""
+
+        if not raw:
+            return
+        if final:
+            confirmed_len = len(raw)
+            safe = self.redactor.redact_text(raw)
+        else:
+            hold = self._stream_hold_start(raw)
+            confirmed_len = max(emission.raw_len, min(hold, len(raw)))
+            if confirmed_len <= emission.raw_len:
+                return
+            safe = self.redactor.redact_text(raw[:confirmed_len])
+        if safe.startswith(emission.safe):
+            delta = safe[len(emission.safe) :]
+            new_safe = safe
+        else:
+            # Caso raro (segreti registrati sovrapposti): redigi il solo tratto
+            # nuovo; il contenuto finale viene comunque redatto dal chiamante.
+            delta = self.redactor.redact_text(raw[emission.raw_len : confirmed_len])
+            new_safe = emission.safe + delta
+        emission.raw_len = confirmed_len
+        emission.safe = new_safe
+        if delta:
+            self._stream_delta(session, run, assistant_message_id, placeholder, delta, new_safe)
 
     def _stream_complete(
         self,
@@ -916,53 +1024,81 @@ class RunEngine:
             else None
         )
         done_payload: dict[str, Any] | None = None
+        emission = _StreamEmission()
         stream = adapter.stream(self._call_for(target), request)
         close = getattr(stream, "close", None)
         try:
-            for event in stream:
-                session.refresh(run)
-                if run.status in ("cancelled", "paused"):
-                    raise _RunInterrupted()
-                if event.type == "text_delta":
-                    delta = str(event.data.get("delta") or "")
-                    if not delta:
-                        continue
-                    text_parts.append(delta)
-                    self._stream_delta(
+            try:
+                for event in stream:
+                    session.refresh(run)
+                    if run.status in ("cancelled", "paused"):
+                        raise _RunInterrupted()
+                    if event.type == "text_delta":
+                        delta = str(event.data.get("delta") or "")
+                        if not delta:
+                            continue
+                        text_parts.append(delta)
+                        self._emit_stream_ready(
+                            session,
+                            run,
+                            assistant_message_id if isinstance(assistant_message_id, str) else None,
+                            placeholder,
+                            "".join(text_parts),
+                            emission,
+                            final=False,
+                        )
+                    elif event.type == "error":
+                        data = event.data if isinstance(event.data, Mapping) else {}
+                        try:
+                            error_class = ErrorClass(str(data.get("error_class") or "unknown"))
+                        except ValueError:
+                            error_class = ErrorClass.UNKNOWN
+                        status_raw = data.get("status_code")
+                        raise ProviderError(
+                            error_class,
+                            str(data.get("message") or "errore dello stream"),
+                            status_code=int(status_raw) if isinstance(status_raw, int) else None,
+                        )
+                    elif event.type == "done":
+                        done_payload = dict(event.data or {})
+                        break
+                    # tool_call_start/delta/end e reasoning_delta: non mappati in eventi dal
+                    # motore (i tool call definitivi arrivano in `done` e l'esecuzione emette
+                    # tool_call.start/end propri: nessun evento ambiguo).
+                if done_payload is None:
+                    raise ProviderError(
+                        ErrorClass.NETWORK,
+                        "stream interrotto prima della fine (evento done mancante)",
+                    )
+                # Flush della coda trattenuta: il testo finale resta la verità.
+                self._emit_stream_ready(
+                    session,
+                    run,
+                    assistant_message_id if isinstance(assistant_message_id, str) else None,
+                    placeholder,
+                    "".join(text_parts),
+                    emission,
+                    final=True,
+                )
+            except BaseException:
+                # Cancel/pausa, errore provider o altro: la coda trattenuta non
+                # va persa né lasciata in chiaro; si emette redatta prima di
+                # propagare (flush su cancel/errore/limite).
+                if emission.raw_len < len("".join(text_parts)):
+                    self._emit_stream_ready(
                         session,
                         run,
                         assistant_message_id if isinstance(assistant_message_id, str) else None,
                         placeholder,
-                        delta,
                         "".join(text_parts),
+                        emission,
+                        final=True,
                     )
-                elif event.type == "error":
-                    data = event.data if isinstance(event.data, Mapping) else {}
-                    try:
-                        error_class = ErrorClass(str(data.get("error_class") or "unknown"))
-                    except ValueError:
-                        error_class = ErrorClass.UNKNOWN
-                    status_raw = data.get("status_code")
-                    raise ProviderError(
-                        error_class,
-                        str(data.get("message") or "errore dello stream"),
-                        status_code=int(status_raw) if isinstance(status_raw, int) else None,
-                    )
-                elif event.type == "done":
-                    done_payload = dict(event.data or {})
-                    break
-                # tool_call_start/delta/end e reasoning_delta: non mappati in eventi dal
-                # motore (i tool call definitivi arrivano in `done` e l'esecuzione emette
-                # tool_call.start/end propri: nessun evento ambiguo).
+                raise
         finally:
             if callable(close):
                 with contextlib.suppress(Exception):
                     close()
-        if done_payload is None:
-            raise ProviderError(
-                ErrorClass.NETWORK,
-                "stream interrotto prima della fine (evento done mancante)",
-            )
         text = self.redactor.redact_text("".join(text_parts))
         tool_calls: list[ToolCall] = []
         for item in done_payload.get("tool_calls") or []:
@@ -3912,7 +4048,11 @@ class RunEngine:
                     workspace_id=run.workspace_id,
                     type="message.delta",
                     run=run,
-                    data={"message_id": assistant_message_id, "delta": final_text, "kind": "text"},
+                    data={
+                        "message_id": assistant_message_id,
+                        "delta": self.redactor.redact_text(final_text),
+                        "kind": "text",
+                    },
                 )
             run.finished_at = utc_now()
             previous = run.status
@@ -4184,7 +4324,11 @@ class RunEngine:
                         workspace_id=run.workspace_id,
                         type="message.delta",
                         run=run,
-                        data={"message_id": assistant_message_id, "delta": text, "kind": "text"},
+                        data={
+                            "message_id": assistant_message_id,
+                            "delta": self.redactor.redact_text(text),
+                            "kind": "text",
+                        },
                     )
                 if self._stopped_status(session, run) is not None:
                     return
