@@ -33,14 +33,23 @@ con daemon in venv per-utente e unità `systemd --user` (verificato in container
 firma non ancora); la decisione sul flusso di autenticazione locale (ADR-0022);
 il **client TypeScript generato** da OpenAPI con ApiClient, auth e stato di
 connessione (B1); il **verifier indipendente configurabile** (C3); **backup e
-ripristino** con API admin + CLI e test in directory pulita (B-11); e la chiusura
-dei residui di sicurezza C5 (redazione audit/note/approvazioni, budget/token al
-provider, limiti, ticket/cursore SSE, rewind con dirfd). Le schermate della UI
-non sono ancora collegate al backend, ma la UI è onesta: default vuoto e
-`Non collegato`, fixture solo dietro «Mostra esempi» con un marker unico.
-Restano da fare il collegamento live della UI (B2/B3, B3/C1/C2 lato UI),
-l'ultima parte di B-14, la firma dell'RPM e la release 0.1.
-Installazione su Fedora: [`docs/user/fedora-install.md`](docs/user/fedora-install.md).
+ripristino** con API admin + CLI e test in directory pulita (B-11) e backup
+automatico pre-migrazione con fail-safe (SVC-06); il ciclo di vita
+`myagentd status/start/stop` con lock single-writer e unità systemd hardened
+(B-14); endpoint del contratto ora implementati (`GET /commands`, `/workspace`,
+`/projects/{id}/instructions`, `GET/PATCH /settings`); e la chiusura dei residui
+di sicurezza C5 + batch 2 (redazione centralizzata, budget/token al provider,
+limiti, ticket/cursore SSE, rewind con dirfd, segreti spezzati sui delta SSE,
+pairing, DNS/SSRF provider, rate limit). Il progetto ha **fonte unica di
+versione** (`VERSION`), **CI supply-chain** (azioni a SHA, `pip-audit`, SBOM
+CycloneDX, license policy, job Android/Tauri), **Dependabot**, e un **workflow
+di release** con runbook (RPM non firmato). Le schermate della UI non sono
+ancora collegate al backend, ma la UI è onesta: default vuoto e `Non collegato`,
+fixture solo dietro «Mostra esempi» con un marker unico. Restano da fare il
+collegamento live della UI (B2/B3/C1/C2 lato UI/Muse), la firma dell'RPM/COPR,
+screenshot/visual CI, il blocco su schema DB più nuovo e la release 0.1.
+Installazione su Fedora: [`docs/user/fedora-install.md`](docs/user/fedora-install.md);
+processo di release: [`docs/release.md`](docs/release.md).
 Home, Conversazioni, Provider e chiavi e Impostazioni > Utilizzo sono
 un'anteprima React reale in stile "strumento, non vetrina": Home = nuova
 conversazione con composer inline, chat a colonna singola, Utilizzo e Provider
@@ -215,12 +224,12 @@ repository; l'analisi e le raccomandazioni di riuso sono in
 | Logo provvisorio, design token, componenti React | Implementati |
 | Home, Conversazioni, Provider e chiavi, Impostazioni > Utilizzo compilate con screenshot reali | Implementate (anteprima onesta: default vuoto, esempi solo dietro «Mostra esempi»; stato live non ancora collegato) |
 | Test frontend, typecheck, build | Eseguiti (64 test Vitest in 6 file: 26 UI + 38 client API; guardia `audit:css`, `api:check` di drift OpenAPI→TS; CSS ~40 KB) |
-| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, pool multi-chiave, tool/policy/approvazioni, sandbox R2, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, verifier con evidenze reali, `http.fetch`, workflow CRUD/validazione, agenti/team CRUD/validazione, modalità di permesso e auto-review, hardening sicurezza, gate di conformità OpenAPI↔route e allineamento contratto API (A1), verifier indipendente configurabile (C3), backup/ripristino (B-11), chiusura residui C5, ciclo di vita `myagentd status/start/stop` + lock single-writer + unità systemd hardened (B-14); 431 test |
+| `myagentd` | Primo nucleo in `services/myagentd`: settings, DB, vault, auth/pairing, provider, pool multi-chiave, tool/policy/approvazioni, sandbox R2, runtime, chat/conversazioni, SSE, usage, step-up, Auto Prompting v2/loop annidati, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, verifier con evidenze reali, `http.fetch`, workflow CRUD/validazione, agenti/team CRUD/validazione, modalità di permesso e auto-review, hardening sicurezza, gate di conformità OpenAPI↔route e allineamento contratto API (A1), verifier indipendente configurabile (C3), backup/ripristino (B-11), chiusura residui C5, ciclo di vita `myagentd status/start/stop` + lock single-writer + unità systemd hardened (B-14); 483 test |
 | App Android | Onboarding Kotlin/Compose + layer Ktor per health/pairing (`client_nonce`, `Idempotency-Key`, `pending_confirmation`), 84 test JVM, APK debug, permesso INTERNET; **flusso testato solo con mock/fake**, niente backend vivo né dispositivo |
 | Tauri, packaging, release installabile | **Guscio Tauri 2 reale + RPM Fedora** (`apps/desktop/src-tauri`, tray/notifiche/autostart/keyring/comandi nativi, ADR-0024; build con `packaging/build-rpm.sh` in container `fedora:42`, venv per-utente per il daemon, unità `systemd --user`; firma RPM e repo non ancora; linking UI ai comandi nativi in B2/F-02) |
-| Backup e ripristino (B-11) | **Implementati**: API admin `/backup`, `/backups`, `/backups/{id}/restore`, `/restores/{id}`, CLI `myagentd backup/restore`, artefatto con checksum, segreti solo in backup cifrato (Argon2id + AES-256-GCM); 9 test in directory pulita |
-| CI/CD multi-piattaforma, firme, SBOM | CI con job backend (3.12/3.13), frontend (incluso `api:check`), **Tauri Linux** (fmt/clippy/test/build release), docs (OpenAPI, link-check Markdown, secret scan); Android/screenshot/SBOM/firme da completare |
-| Collegamento UI ↔ backend reale | **Parziale**: client TS generato + ApiClient/auth/stato connessione (B1, 38 test con fetch mock); le schermate non chiamano ancora il backend (B2/B3) |
+| Backup e ripristino (B-11) + SVC-06 | **Implementati**: API admin `/backup`, `/backups`, `/backups/{id}/restore`, `/restores/{id}`, CLI `myagentd backup/restore`, artefatto con checksum, segreti solo in backup cifrato (Argon2id + AES-256-GCM); restore atomico e upgrade/rollback testati (9 + 12 test); backup automatico SQLite pre-migrazione (manifest/sha256, ultimi 5, fail-safe, 22 test) |
+| CI/CD multi-piattaforma, firme, SBOM | CI con job backend (3.12/3.13), frontend (incluso `api:check`), **Tauri Linux**, **Android** (Gradle unit/lint/APK debug), docs (OpenAPI, link-check, secret scan, versione) e **supply-chain** (pip-audit, SBOM CycloneDX, license policy ADR-0011); azioni a SHA, Dependabot, workflow di release (`release.yml`); firme RPM/COPR, screenshot/visual CI da completare |
+| Collegamento UI ↔ backend reale | **Parziale**: client TS generato + ApiClient/auth/stato connessione (B1, 38 test con fetch mock) e API server pronte (`/commands`, `/workspace`, `/instructions`, `/settings`, `/conversations*`, `/runs*`); le schermate non chiamano ancora il backend/daemon (B2/B3/C1/C2 lato UI/Muse) |
 
 ## Licenza
 

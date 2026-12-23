@@ -89,8 +89,35 @@ Questi limiti vanno comunicati chiaramente nella documentazione utente.
   valida viene rifiutato. Le ACL Tailscale sono una seconda barriera, non
   l'unica.
 
-**Stato implementato (aggiornato al 22 dicembre 2026, C5).**
+**Stato implementato (aggiornato al 23 dicembre 2026, C5 + batch 2).**
 
+> **Aggiornamento batch 2 (23/12/2026)** — residui F-05/F-10/F-15/F-16:
+> - **Segreti spezzati sui delta SSE (F-05):** il motore trattiene una coda
+>   limitata (lookback) prima di emettere `message.delta`, così un segreto
+>   registrato o con pattern noto spezzato tra due chunk non compare in un
+>   delta già emesso; concatenati, i delta coincidono col testo finale. Coda
+>   rilasciata a fine stream/pausa/cancel. Test in
+>   `tests/test_security_residuals_2.py` (3). Residuo: piccola latenza dei
+>   delta; segreti non registrati e senza pattern noto non sono rilevabili.
+> - **Pairing (F-15):** `POST /auth/pairings/{id}/cancel` accetta solo una
+>   sessione admin del workspace o il richiedente con `code`+`client_nonce`
+>   (non un altro dispositivo operatore dello stesso workspace); 
+>   `GET /auth/pairings` è filtrato sul workspace dell'admin; l'hint di
+>   `assert_admin` quando la sessione non è recente punta a
+>   `myagentd admin-token` + `POST /auth/step-up` (non a `/auth/refresh`).
+> - **DNS/SSRF `base_url` provider (F-16):** `validate_provider_base_url`
+>   risolve DNS con timeout e rifiuta loopback/privato/link-local/metadata/
+>   riservato salvo adapter locale (`ollama`/`lmstudio`/`fake`) o
+>   `adapter_options.allow_private_endpoints=true`; link-local/metadata sempre
+>   rifiutati; NXDOMAIN fail-open dichiarato (la connessione fallisce finché
+>   non risolve); timeout DNS fail-closed. Residuo: nessun pinning DNS/TLS tra
+>   validazione e connessione (stessa finestra rebinding di http.fetch).
+> - **Rate limit (F-10):** token refresh e pairing_id sconosciuti non ricadono
+>   più nell'unico bucket del peer: vanno in 256 shard derivati da SHA-256
+>   (bucket per valore, cardinalità limitata); due token/ID sconosciuti diversi
+>   non si bloccano a vicenda; lo stesso valore resta limitato. Limiter sempre
+>   in memoria (azzerato al riavvio).
+>
 > **Aggiornamento C5 (22/12/2026)** — chiusi o ridotti i residui dichiarati:
 > - **Redazione centralizzata (F-06/N-01):** `AuditRepository.append` redige da
 >   sé `details` (hash calcolato sul dato redatto; fallback su un redactor di
@@ -584,6 +611,12 @@ resta una finestra di rebinding, senza pinning TLS in v1.
 - Backup non cifrati **non** contengono segreti né chiavi; un backup completo
   cifrato usa una passphrase o una chiave esportata esplicitamente. Il ripristino
   richiede la chiave del vault o la reimpostazione dei provider.
+- **Backup pre-migrazione (SVC-06, 23/12/2026):** `<data_dir>/backups/pre-migrations/
+  <from>_to_<head>_<UTC>.sqlite3` + manifest JSON (sha256) è uno snapshot
+  **completo e non cifrato** del DB (include `credential_secrets`), protetto
+  solo dai permessi (dir 0700, file 0600); non è esposto da API né elencato da
+  `GET /backups`; ripristino solo con daemon fermo; fail-safe se il backup non
+  riesce; `MYAGENTD_MIGRATION_BACKUP=0` disabilita. Ultimi 5 conservati.
 - **Audit log** append-only con hash chain e checkpoint periodico; eventi:
   pairing/revoca, accesso al vault, modifica provider/chiave, cambio policy,
   installazione/aggiornamento plugin, approvazione/rifiuto, tool call R2+,

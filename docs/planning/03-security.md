@@ -110,3 +110,34 @@ Verdetto aggiornato: i P0 di questo report sono chiusi; in locale loopback
 resta accettabile come beta con i residui dichiarati, mentre l'esposizione
 tailnet/Tauri/Android reale richiede ancora F-05/F-10/F-15/F-16 e la firma dei
 pacchetti (C4/Q-03).
+
+## Aggiornamento batch 2 (23 dicembre 2026)
+
+Dopo C5 restavano F-05, F-10, F-15, F-16 parziali. Stato corrente (test in
+`services/myagentd/tests/test_security_residuals_2.py`, 11 test):
+
+- **F-05 ridotto**: il motore trattiene una coda limitata (lookback) prima di
+  emettere `message.delta`; segreti registrati (`Redactor.register`) o con
+  pattern noto (`sk-...`, password/bearer/authorization) spezzati tra chunk non
+  compaiono in delta già emessi; i delta concatenati uguali al testo finale.
+  Residuo: latenza limitata dei delta; segreti sconosciuti/senza pattern non
+  rilevabili.
+- **F-15 chiuso**: `cancel_pairing` consente solo admin del workspace o
+  richiedente con `code`+`client_nonce` (altri dispositivi operatore → 403);
+  `list_pairings` filtrato per workspace; hint di `assert_admin` corretto verso
+  `myagentd admin-token` + `/auth/step-up`.
+- **F-16 ridotto**: `validate_provider_base_url` risolve DNS con timeout e
+  rifiuta loopback/privato/link-local/metadata/riservato (salvo adapter locale
+  o `allow_private_endpoints=true`); NXDOMAIN fail-open dichiarato; timeout
+  fail-closed. Residuo: nessun pinning DNS/TLS tra validazione e connessione.
+- **F-10 ridotto**: token refresh e pairing_id sconosciuti in 256 shard
+  SHA-256 (non più bucket unico del peer), cardinalità limitata; limiter in
+  memoria. Residui: azzeramento al riavvio, nessun IP reale da proxy fidato.
+- **SVC-06**: backup pre-migrazione completo non cifrato (0600/0700) con
+  manifest/retention/fail-safe; documentato in docs/03-security.md §12.
+
+Restano aperti/parziali: F-05 (segreti senza pattern), F-07 (finestra atomica
+cancel), F-08 (store checkpoint non cifrato), F-10 (limiter in memoria),
+F-12 (`usage_summary` in Python), F-13 (ticket query/bearer), F-16 (pinning),
+F-04 (digest/conferma istruzioni), F-15 (enable/disable reali systemd non
+testati), N-02/N-04 Android, firma pacchetti (Q-03).

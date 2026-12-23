@@ -133,10 +133,10 @@ casi senza conferma non esistono token.
 | `POST /api/v1/auth/bootstrap` | bootstrap locale, admin listener | Solo loopback e solo se non esistono dispositivi; body con segreto di bootstrap monouso; risposta con sessione admin locale. |
 | `POST /api/v1/auth/pairing/start` | admin | `{ "ttl_seconds": 120, "label"?: "...", "require_confirmation"?: true }` → `{ "pairing_id", "code", "qr_payload", "expires_at", "server": {"url","fingerprint"} }`. |
 | `POST /api/v1/auth/pairing/complete` | codice, operatore | `{ "pairing_id", "code", "device": {"name","platform","app_version"}, "client_nonce" }` → `{ "status": "pending_confirmation" | "paired", "pairing_id", "expires_at", "device_id"?, "access_token"?, "refresh_token"?, "token_type"?, "expires_in"? }`. Senza conferma non ci sono token. |
-| `GET /api/v1/auth/pairings` | admin | Richieste di pairing pendenti/concluse, con nome/piattaforma del dispositivo richiedente. |
+| `GET /api/v1/auth/pairings` | admin | Richieste di pairing pendenti/concluse del workspace dell'admin, con nome/piattaforma del dispositivo richiedente. |
 | `POST /api/v1/auth/pairings/{pairing_id}/confirm` | admin | Conferma il nuovo dispositivo; `204`; emette evento al richiedente. |
 | `POST /api/v1/auth/pairings/{pairing_id}/claim` | codice, operatore | Richiede la credenziale dopo la conferma: `{ "code", "client_nonce" }` → `{ "device_id", "access_token", "refresh_token", "token_type":"Bearer", "expires_in":900, "server_version" }`. |
-| `POST /api/v1/auth/pairings/{pairing_id}/cancel` | admin o dispositivo richiedente | Annulla; nessun token emesso. |
+| `POST /api/v1/auth/pairings/{pairing_id}/cancel` | admin o dispositivo richiedente con `code`+`client_nonce` | Annulla; nessun token emesso. Un altro dispositivo dello stesso workspace non può annullare; `GET /auth/pairings` è filtrato sul workspace dell'admin. |
 | `POST /api/v1/auth/refresh` | refresh token | `{ "refresh_token" }` → nuova coppia access/refresh (rotazione). Riuso → `401`, revoca famiglia. |
 | `POST /api/v1/auth/logout` | sì | Revoca sessione corrente; `204`. |
 | `POST /api/v1/auth/step-up` | sessione admin, admin listener | `{ "reauth_token": "..." }` → `{ "reauthenticated": true, "authenticated_at", "admin_recent_until" }`. Token locale monouso; invalido/scaduto/riusato → `403 reauth_token_invalid`. |
@@ -207,10 +207,10 @@ route admin rispondono `404` sul listener operatore.
 
 | Metodo e path | Auth | Descrizione |
 |---|---|---|
-| `GET /api/v1/workspace` | sì | Workspace corrente (v1: uno locale), versione schema, quota/limiti. |
+| `GET /api/v1/workspace` | sì | Workspace corrente (v1: uno locale `ws_local`), `schema_version` come stringa di `SCHEMA_VERSION` (oggi `"1"`), limiti reali del daemon: `max_concurrent_runs` (1 col worker seriale, 0 se disabilitato), `max_upload_bytes` (= limite body HTTP; upload multipart non ancora), `run_timeout_seconds`, `max_instructions_bytes`, `max_sse_connections_per_device`, `event_stream_max_seconds`, `max_agent_iterations`, `max_tool_calls`, `max_loop_rounds`. `max_projects`/`max_devices`/`max_context_tokens` sono omessi (non applicati), niente quote inventate. |
 | `GET /api/v1/projects` / `POST /api/v1/projects` | sì | Elenco/creazione progetto con root autorizzata, nome, istruzioni. |
 | `GET/PATCH/DELETE /api/v1/projects/{project_id}` | sì | Dettaglio, aggiornamento (ETag), eliminazione con conferma; delete non cancella file host senza opt-in esplicito. |
-| `GET /api/v1/projects/{project_id}/instructions` | sì | Istruzioni effettive (`AGENTS.md`, `CLAUDE.md`, memoria), con precedenza e provenienza. |
+| `GET /api/v1/projects/{project_id}/instructions` | sì | Istruzioni effettive con precedenza e provenienza: `native` (1, `project.instructions`), `AGENTS.md` (2), `CLAUDE.md` (3); `provenance: project_instructions`; `path` solo per i file; `truncated` con cap 16.000 caratteri (come il runtime F-04); `assembled` concatena con i delimitatori non fidati `<project_file source="..." trust="untrusted">` (omesso se vuoto). Memoria non ancora implementata: nessun item `memory`. Il contenuto dei file è dato non fidato del repository, restituito così com'è; path risolti dentro la root (symlink/escape saltati). 404 se progetto inesistente/eliminato. |
 | `POST /api/v1/projects/{project_id}/index` | sì | Indicizzazione esplicita per RAG (embedding); richiede consenso se provider remoto. |
 
 ## 5. Provider, credenziali, modelli
@@ -220,7 +220,7 @@ route admin rispondono `404` sul listener operatore.
 | Metodo e path | Descrizione |
 |---|---|
 | `GET /api/v1/providers` | Provider configurati con stato, adapter, endpoint, strategia, modello predefinito, conteggi credenziali (healthy/cooldown). |
-| `POST /api/v1/providers` | Crea provider: `{name, kind, base_url?, auth_scheme?, adapter_options?, strategy?, quota_group?, enabled?}`. |
+| `POST /api/v1/providers` | Crea provider: `{name, kind, base_url?, auth_scheme?, adapter_options?, strategy?, quota_group?, enabled?}`. `base_url` è validato contro SSRF: loopback/privati/link-local/metadata rifiutati salvo adapter locale o `adapter_options.allow_private_endpoints=true`; nomi risolti via DNS (timeout) e ripetuti su ogni connessione. |
 | `GET /api/v1/providers/{provider_id}` | Dettaglio; chiavi solo metadati mascherati. |
 | `PATCH /api/v1/providers/{provider_id}` | Modifica configurazione con `If-Match`; segreti in campi write-only, mai restituiti. |
 | `DELETE /api/v1/providers/{provider_id}` | Elimina configurazione e credenziali cifrate; `409` se run attivi. |
@@ -313,7 +313,7 @@ Regole:
 
 | Metodo e path | Descrizione |
 |---|---|
-| `GET /api/v1/commands` | Registro centralizzato dei comandi disponibili: `id`, `name` (`/help`, …), `description`, `category`, `available`, `origin` (builtin/plugin), `args_schema?`. Il client genera `/help` e l'autocompletamento da qui; i comandi non ancora disponibili sono restituiti come `planned` con il motivo, non come finti funzionanti. |
+| `GET /api/v1/commands` | Registro centralizzato statico dei comandi builtin (`id`, `name` con slash, `description`, `category` ∈ `help|navigation|chat|tools|memory`, `availability` ∈ `available|planned`, `available == (availability=="available")`, `origin: builtin`, `plugin_id: null`, `args_schema?` omesso se assente, `reason` non nullo sse `planned`). Oggi `available`: `/help`, `/nuova`, `/conversazioni`, `/provider`, `/utilizzo`, `/stato` (navigazione/supporto lato client); `planned` con motivo: `/compact`, `/export`, `/import`, `/files`, `/memory` (endpoint backend non ancora implementati). Operatore+admin (scope `read`), paginato (`limit` default 50, max 200; cursore `after` opaco, invalido → 400 `validation_error`). Nessun comando esegue azioni fuori da un run e dalla policy. |
 
 ## 7. Run, passi, eventi, approvazioni
 
@@ -563,6 +563,12 @@ text/event-stream`.
   durante il run. Il client concatena i delta; il contenuto finale del messaggio
   resta la verità. `Message.status` resta `pending` durante lo stream, poi
   `complete`/`failed`/`cancelled`; il parziale è conservato su errore/cancel.
+  **Segreti spezzati (F-05, 23/12/2026):** il motore trattiene una coda
+  limitata (lookback simile) prima di emettere un delta, così un segreto
+  registrato o con pattern noto spezzato tra due chunk non compare in un
+  `message.delta` già emesso; i delta possono arrivare con un ritardo
+  limitato, ma concatenati coincidono con il testo finale. La coda viene
+  rilasciata a fine stream/pausa/cancel.
   Failover solo prima del primo delta: dopo, l'errore è terminale per il
   tentativo (audit `run.stream_interrupted`), senza fallback silenzioso. Usage e
   costo sono registrati una volta a fine stream; nessun UsageEvent per stream
@@ -878,9 +884,9 @@ permessi.
 | `GET /api/v1/usage/summary` | Totali per finestra (`requests` incluso), serie giornaliera UTC `series[{bucket, totals}]`, breakdown per provider/modello (con `display_name`/`provider_name`), chiave, run; `measured`/`estimated`. |
 | `GET /api/v1/usage/events` | Dettaglio paginato delle chiamate. |
 | `GET /api/v1/audit/events` | Audit paginato con filtri; export con verifica hash. |
-| `GET/PATCH /api/v1/settings` | Impostazioni generali/policy/notifiche/telemetria (opt-in) con ETag. |
+| `GET/PATCH /api/v1/settings` | Impostazioni generali/policy/notifiche/telemetria con ETag forte `"<version>"`. Solo listener admin (404 sull'operatore), scope `admin` e sessione admin recente (403 `forbidden` se scaduta). `GET`: default deterministici in assenza di riga (versione 1, `updated_at` = creazione workspace), `additionalProperties: false`; `PATCH`: `If-Match` obbligatorio (`"<version>"`, `version`, `W/"<version>"` o `*`; mancante/errato → 412 `precondition_failed`), merge parziale per sezione/campo, sezione/campo sconosciuto o `null` esplicito o valore fuori dominio o body/sezione vuoti → 400 `validation_error`; ogni PATCH incrementa versione/ETag e produce audit `settings.updated` redatto. Storage `app_settings[key=settings]`. I valori sono persistiti ma **non ancora applicati al runtime** (env/settings del daemon restano live); telemetria opt-in false di default, notifiche desktop/push non implementate. |
 | `POST /api/v1/backup` / `GET /api/v1/backups` | Creazione/elenco backup asincroni (con passphrase write-only se `include_secrets=true`); `202` con `Backup`, `Idempotency-Key` opzionale, `Location` non previsto. Stato, `size_bytes`, `sha256`, `encrypted`, `label`, integrità; `error.code=backup_failed` se fallito. Solo listener admin. |
-| `POST /api/v1/backups/{backup_id}/restore` | Ripristino asincrono (`202` + `Location: /api/v1/restores/{id}`, `Idempotency-Key` opzionale): `confirm=true` obbligatorio, verifica integrità (`verify_integrity`), passphrase se cifrato, `target` = directory di destinazione (vuota/inesistente, fuori dallo store backup e diversa dalla directory dati attiva del daemon). Errori di validazione/integrità/passphrase/target prima dell'avvio: `409 restore_failed` (backup sconosciuto `404`); errori successivi nello stato del job. |
+| `POST /api/v1/backups/{backup_id}/restore` | Ripristino asincrono (`202` + `Location: /api/v1/restores/{id}`, `Idempotency-Key` opzionale): `confirm=true` obbligatorio, verifica integrità (`verify_integrity`), passphrase se cifrato, `target` = directory di destinazione (vuota/inesistente, fuori dallo store backup e diversa dalla directory dati attiva del daemon). Errori di validazione/integrità/passphrase/target prima dell'avvio: `409 restore_failed` (backup sconosciuto `404`); un altro restore `queued`/`running` vivo sullo stesso target → `409 restore_failed` (job stale riconciliati a `failed`); errori successivi nello stato del job. |
 | `GET /api/v1/restores/{restore_id}` | Stato del job di ripristino (durabile su disco; job interrotti dopo un riavvio vengono riconciliati a `failed`). |
 
 **Backup e ripristino (B-11, 22/12/2026).** Artifact singolo in
@@ -900,6 +906,32 @@ artifact 320 MiB, config 1 MiB/file (max 200 file / 8 MiB), vault/identity
 MYAGENTD_BACKUP_PASSPHRASE] [--force] [--no-verify]` (in-place sul daemon
 fermo, `--force` se la directory non è vuota; la passphrase non si passa in
 argv).
+
+**Restore atomico e `--force` (23/12/2026).** Su target nuovo/vuoto il restore
+è un singolo rename atomico della directory di staging; su target esistente con
+`--force` i file extra vengono hardlinkati (fallback copia) in staging senza
+seguire symlink, i file del backup vincono, i sidecar SQLite `-wal/-shm/-journal`
+stale non vengono propagati, poi swap `target -> .previous`, `staging ->
+target` con rollback se il secondo rename fallisce (residuo raro: directory
+`.myagentd-previous-*` recuperabile). `--no-verify` salta **solo** i checksum;
+struttura/manifest/integrità SQLite restano verificati. Un backup di un DB a
+revisione Alembic vecchia resta vecchio finché un `build_container`/avvio
+successivo non lo migra a head. Il ripristino in-place multi-processo da CLI
+non è serializzato da lock (l'API sì); lo swap resta completo per il vincitore.
+
+**Backup pre-migrazione (SVC-06, 23/12/2026).** Prima di un upgrade Alembic
+(DB esistente, revisione corrente ≠ head) il backend crea automaticamente uno
+snapshot SQLite online in `<data_dir>/backups/pre-migrations/
+<from>_to_<head>_<UTC>.sqlite3` (dir 0700, file 0600) con manifest JSON
+(`from_revision`, `to_revision`, `timestamp`, `created_at`, `sha256`,
+`size_bytes`, `db_file`, `source_db`, `tool_version`); tiene gli ultimi 5
+(pruning solo dei file pre-migrazione). Se il backup fallisce la migrazione si
+ferma (fail-safe); `MYAGENTD_MIGRATION_BACKUP=0` disabilita. DB nuovo o già a
+head non producono backup. È uno snapshot DB completo **non cifrato** (contiene
+anche `credential_secrets`): protezione 0600; ripristino manuale con daemon
+fermo o `restore_pre_migration_backup(...)` in `db/migrate.py`. Non è elencato
+da `GET /backups` (separato dagli artefatti B-11).
+
 | `GET /api/v1/diagnostics` | Report versioni, DB, migrazioni, provider raggiungibili (senza segreti), log recenti redatti. |
 
 Non esiste un endpoint per leggere il valore completo di una chiave provider;

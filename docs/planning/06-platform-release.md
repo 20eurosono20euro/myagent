@@ -57,6 +57,51 @@ Lo stato sopra è quello dell'analisi del 21/12; dopo C4 il quadro è cambiato:
   release con dist Vite); `httpx` è ora tra le dipendenze runtime in
   `services/myagentd/pyproject.toml` (rimosso il workaround dall'installer).
 
+### Aggiornamento 23/12/2026 — release, backup, SVC-06, supply chain
+
+- **B-14 fatto**: lock single-writer `flock` su `<data_dir>/myagentd.lock`,
+  `myagentd status [--json]/start/stop` (systemd --user con argomenti fissi o
+  fallback processo con pidfile 0600/log), unità hardened
+  (`NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=full`, `KillMode=mixed`;
+  `ProtectHome` assente per i progetti in `$HOME`), 8 test in
+  `tests/test_cli_lifecycle.py`; `systemd-analyze verify` ok (manca solo
+  `/usr/bin/myagentd` su host). Resta la verifica con `systemd --user` vivo.
+- **SVC-06 fatto**: backup automatico SQLite WAL-safe pre-migrazione in
+  `<data_dir>/backups/pre-migrations/` (manifest+sha256, ultimi 5, fail-safe,
+  `MYAGENTD_MIGRATION_BACKUP=0`), `restore_pre_migration_backup(...)`, 22 test in
+  `tests/test_migration_backup.py`; è uno snapshot DB completo non cifrato.
+  Resta il blocco esplicito su schema più nuovo del software.
+- **Backup hardening (B-11 follow-up)**: restore atomico (rename staging su
+  target nuovo/vuoto; swap `target → .previous → staging` con `--force`),
+  restore concorrente sullo stesso target → 409 `restore_failed`, fix URI SQLite
+  con spazi/`?`/`#`, 12 test in `tests/test_backup_upgrade.py`.
+- **API spec'd** implementate: `GET /commands`, `GET /workspace`,
+  `GET /projects/{id}/instructions`, `GET/PATCH /settings` (admin, ETag/If-Match,
+  merge parziale, audit, persistenza in `app_settings[key=settings]`; valori
+  persistiti ma non ancora applicati al runtime), 7 test in
+  `tests/test_spec_endpoints.py`.
+- **Sicurezza batch 2**: F-05 (coda trattenuta sui delta SSE), F-15 (cancel
+  pairing solo admin o richiedente con code+nonce; list filtrato per workspace;
+  hint admin corretto), F-16 (DNS/SSRF su `base_url` provider), F-10 (shard
+  256 per token/ID sconosciuti); 11 test in
+  `tests/test_security_residuals_2.py`. Residui in docs/03-security.md.
+- **CI/QA**: azioni GitHub pinnate a SHA; job `supply-chain` (Python 3.13
+  `pip-audit` senza vulnerabilità dopo pin `pip==26.3.1`, `pip-licenses`,
+  SBOM CycloneDX Python/Node/Rust, license-check ADR-0011 con eccezioni
+  permissive riviste e 10 warning MPL-2.0; artefatti `sbom-and-licenses` e
+  `python-supply-chain`); job **Android** verde; **Dependabot** (PR #2/#3
+  verdi); `VERSION` unico + `version-sync` in CI; `docs-link-check` e
+  `secret-scan` in CI.
+- **Release**: `.github/workflows/release.yml` (tag `v*` + dispatch; verifica
+  VERSION, `pnpm verify`, secret/link check, RPM in container `fedora:42`,
+  SHA256SUMS, release GitHub con note da CHANGELOG, prerelease se `-preview`,
+  SBOM best-effort dalla CI; RPM **non firmato**), `CHANGELOG.md`,
+  `docs/release.md` (runbook release/upgrade/rollback), `scripts/release-checksums.mjs`.
+  Non eseguito realmente (nessun tag); restano tag protection, GPG/COPR,
+  updater.
+- **Test**: backend **483 pytest**; UI 64 Vitest (branch UI di Muse in
+  revisione separata); Rust 26 test + 1 ignored.
+
 ## 3. Prerequisiti (prima dei pacchetti)
 
 1. Contratto stabile + client TS generato (T-05, chiusura drift in `api-conformance.md`); altrimenti il guscio si lega a un'API che cambia.

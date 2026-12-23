@@ -54,7 +54,7 @@ prodotto.
 | SVC-03 | Avvio automatico configurabile all'accesso (o al boot) | M | 4 | Su Fedora unità `systemd --user` abilitabile/disabilitabile da UI e CLI |
 | SVC-04 | Un solo processo scrittore per database/workspace | M | 4 | Un secondo `myagentd` sulla stessa directory viene rifiutato con errore chiaro |
 | SVC-05 | Configurazione e dati in directory XDG/OS corrette e sovrascrivibili | M | 4 | Percorsi documentati per Fedora; test di override |
-| SVC-06 | Migrazioni database versionate e backup automatico pre-migrazione | M | 4 | Upgrade da schema N-1 senza perdita; backup ripristinabile |
+| SVC-06 | Migrazioni database versionate e backup automatico pre-migrazione | M | 4 | **Implementato (23/12/2026):** `db/migrate.py` crea uno snapshot SQLite WAL-safe in `<data_dir>/backups/pre-migrations/` (manifest+sha256, ultimi 5, fail-safe, `MYAGENTD_MIGRATION_BACKUP=0`), `restore_pre_migration_backup(...)`; 22 test in `tests/test_migration_backup.py`; resta il blocco esplicito su schema più nuovo del software |
 | SVC-07 | Log strutturati con rotazione e redazione | M | 4 | Nessun segreto in log; file ruotati e dimensione limitata |
 | SVC-08 | API versionata e documentata (OpenAPI 3.1) | M | 4 | `openapi.json` valido; client TS/Kotlin generati in CI |
 | SVC-09 | Comunicazione in tempo reale con riconnessione | M | 4 | SSE con `Last-Event-ID` e heartbeat; eventi non persi dopo riconnessione breve |

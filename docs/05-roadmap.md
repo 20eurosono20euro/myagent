@@ -32,7 +32,7 @@
 | 1 — Ricerca | **Completata** | [`docs/research/`](research/README.md) |
 | 2 — Architettura e specifica | **Completata come documento** | [`01-requirements.md`](01-requirements.md), [`02-architecture.md`](02-architecture.md), [`03-security.md`](03-security.md), [`docs/api/contract.md`](api/contract.md), ADR |
 | 3 — Design UI/UX | **Quattro schermate in anteprima onesta** | logo, token, Home/Conversazioni/Provider e chiavi/Impostazioni > Utilizzo in React con screenshot reali, de-slop e audit; A4: default vuoto, «Mostra esempi», stati vuoti e marker; collegamento backend da fare (B2/B3) |
-| 4 — MVP desktop/backend | **In corso** | `myagentd` nucleo (431 test, Auto Prompting v2 con verifier indipendente C3, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, evidenze reali, sandbox R2, http.fetch, workflow e agenti/team CRUD/validazione, modalità di permesso stile DSH con auto-review, hardening sicurezza C5, gate OpenAPI A1, backup/ripristino B-11); UI anteprima onesta con 26 test UI + 38 client API (B1); guscio Tauri 2 reale (tray/notifiche/keyring/autostart/comandi nativi) + RPM Fedora con daemon e unità `systemd --user` (C4, ADR-0024, firma e linking UI nativi ancora da fare); Android onboarding + layer Ktor (mock); collegamento UI live lato UI (B2/B3), firma RPM, CI Android/screenshot/SBOM mancanti; B-14 (CLI status/start/stop, lock single-writer, unità hardened) fatto |
+| 4 — MVP desktop/backend | **In corso** | `myagentd` nucleo (483 test, Auto Prompting v2 con verifier indipendente C3, Plan Review, checkpoint/rewind, subagenti read-only, ask/waiting_input, streaming v1, evidenze reali, sandbox R2, http.fetch, workflow e agenti/team CRUD/validazione, modalità di permesso stile DSH con auto-review, hardening sicurezza C5, gate OpenAPI A1, backup/ripristino B-11); UI anteprima onesta con 26 test UI + 38 client API (B1); guscio Tauri 2 reale (tray/notifiche/keyring/autostart/comandi nativi) + RPM Fedora con daemon e unità `systemd --user` (C4, ADR-0024, firma e linking UI nativi ancora da fare); Android onboarding + layer Ktor (mock); collegamento UI live lato UI (B2/B3/C1/C2), firma RPM/COPR, screenshot/visual CI mancanti; B-14 (CLI status/start/stop, lock single-writer, unità hardened), SVC-06 (backup pre-migrazione), API spec'd (`/commands`, `/workspace`, `/instructions`, `/settings`), sicurezza batch 2, CI Android/Tauri/supply-chain (SBOM, license, pip-audit, azioni a SHA) e workflow di release fatti |
 | 5–10 | **Pianificate** | sotto |
 | 11 — Computer use desktop | **Obiettivo ultimo, post-1.0** | [DeskDive v0.2.0](research/deskdive-v0.2.0.md); bridge MCP opzionale, solo sessione locale |
 
@@ -56,7 +56,7 @@ streaming token v1, verifier con evidenze reali, sandbox R2, tool di rete
 contratto allineato e gate OpenAPI automatico (A1), verifier indipendente
 configurabile (C3), backup/ripristino (B-11) e chiusura dei residui di sicurezza
 C5 (redazione centralizzata, budget/token al provider, limiti, ticket/cursore
-SSE, rewind dirfd) — **431 test**. La UI ha 4 schermate in anteprima
+SSE, rewind dirfd) — **483 test**. La UI ha 4 schermate in anteprima
 "strumento, non vetrina" **onesta** (A4, 26 test UI): default vuoto/`Non
 collegato`, «Mostra esempi» con marker unico, stati vuoti e stati
 `loading/error/offline/permission` preparati, fixture generiche, target ≥40px;

@@ -120,3 +120,25 @@ Totale 321 = somma delle righe. **Coverage non misurata**: nessun `pytest-cov`, 
 **Top 5**: (1) matrice di tracciabilità, (2) contract test OpenAPI↔route, (3) E2E desktop↔backend con provider fake, (4) CI Android + Playwright/axe, (5) riconciliazione doc.
 
 **3 documenti più urgenti**: aggiornare `docs/README.md` (stato e indice ADR), `services/myagentd/README.md` (righe superate + conteggi test + sezioni storiche marcate), creare la matrice di tracciabilità dei requisiti (in `docs/01-requirements.md` o `docs/planning/`); subito dopo l'header di `docs/api/contract.md` e `CONTRIBUTING.md`.
+
+## Aggiornamento 23/12/2026 — CI/QA e test
+
+Stato corrente (il resto del documento è la fotografia del 21/12):
+- **Backend**: 483 pytest (ruff/format/mypy puliti), inclusi gate OpenAPI
+  (`test_openapi_conformance.py`), backup (`test_backup.py` 9 +
+  `test_backup_upgrade.py` 12), pre-migrazione SVC-06
+  (`test_migration_backup.py` 22), sicurezza C5 (`test_security_residuals.py`
+  19) e batch 2 (`test_security_residuals_2.py` 11), verifier indipendente
+  (`test_independent_verifier.py` 14), lifecycle/lock
+  (`test_cli_lifecycle.py` 8), endpoint spec'd (`test_spec_endpoints.py` 7).
+- **CI** (`.github/workflows/ci.yml`): backend Python 3.12/3.13, frontend
+  (`api:check` + typecheck/test/audit:css/build), **Tauri Linux**
+  (fmt/clippy/test/build release), **Android** (Gradle JDK17: unit+lint+debug
+  APK), docs (OpenAPI/Redocly, link-check Markdown, secret scan, version-sync),
+  **supply-chain** (pip-audit, SBOM CycloneDX Python/Node/Rust, license policy
+  ADR-0011). Azioni GitHub **pinnate a SHA**, **Dependabot** settimanale.
+- **Release**: `.github/workflows/release.yml` su tag `v*`/dispatch (RPM non
+  firmato + SHA256SUMS + note da CHANGELOG); `docs/release.md` runbook.
+- **Non ancora in CI**: screenshot Playwright/visual regression, test su
+  dispositivo/emulatore Android, harness E2E desktop (browser/Tauri reale),
+  coverage, secret scan gitleaks/trufflehog (solo scansione leggera a pattern).

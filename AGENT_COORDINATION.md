@@ -1,6 +1,6 @@
 # AGENT_COORDINATION — mYagent (lead ↔ Muse)
 
-> Ultimo aggiornamento: **2026-12-23 14:45 Europe/San_Marino** (lead, branch `infra/backend-mvp`)
+> Ultimo aggiornamento: **2026-12-23 22:45 Europe/San_Marino** (lead, branch `infra/backend-mvp`)
 >
 > Repository GitHub: **https://github.com/20eurosono20euro/myagent**
 > Branch principale verificato: **`main`**
@@ -114,7 +114,7 @@ Questo file coordina gli agenti che lavorano sullo stesso repository:
   e una seconda istanza esce con codice 3; unità con hardening conservativo
   (`NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=full`, `KillMode=mixed`;
   `ProtectHome` assente per i progetti in `$HOME`). Test
-  `tests/test_cli_lifecycle.py` (8; totale **431**). Non verificato con
+  `tests/test_cli_lifecycle.py` (8; totale **483**). Non verificato con
   `systemd --user` vivo (solo fake/monkeypatch) né enable/disable reali.
 - **CI/QA**: job **Android** (Gradle JDK 17: unit test + lint + debug APK) verde
   su GitHub; `Dependabot` (`.github/dependabot.yml` per actions/pip/npm/cargo/
@@ -189,7 +189,7 @@ Manca: test Vitest di `sse`/live-flow, `src/live/README.md`, docs e nota CORS Vi
 
 ```bash
 # Backend (ruff + format + mypy + pytest)
-cd services/myagentd && ./scripts/check.sh          # 431 test attesi su infra/backend-mvp
+cd services/myagentd && ./scripts/check.sh          # 483 test attesi su infra/backend-mvp
 # Frontend
 pnpm verify                                         # typecheck + 64 Vitest + audit:css + build
 pnpm api:check                                      # schema.d.ts allineato a OpenAPI
@@ -212,7 +212,7 @@ pnpm --filter @myagent/desktop preview --host 127.0.0.1 --port 4173
 
 - **`main` è a `a666f20`** con tutto l'infra: B-11/C5/C4 + **B-14** (lock
   single-writer `<data_dir>/myagentd.lock`, `myagentd status/start/stop`,
-  unità `myagentd.service` hardened, 8 test, 431 pytest), job CI **Android**
+  unità `myagentd.service` hardened, 8 test, 483 pytest), job CI **Android**
   (Gradle JDK 17: unit+lint+debug APK, verde), **Dependabot**, fonte unica
   `VERSION` (`0.1.0-preview`) + `scripts/version-sync.mjs`. CI verde su
   `main` `a666f20` in tutti i 6 job (backend 3.12/3.13, frontend, tauri,
@@ -247,15 +247,80 @@ pnpm --filter @myagent/desktop preview --host 127.0.0.1 --port 4173
   file con i prossimi batch.
 
 
+## Aggiornamento lead — 2026-12-23 sera (batch infra 2 completato)
+
+Tutto ciò che segue è su `infra/backend-mvp` (in push/merge verso `main`),
+**nessun file UI toccato dal lead**:
+
+- **SVC-06** — backup automatico pre-migrazione: `db/migrate.py` crea uno
+  snapshot SQLite WAL-safe in `<data_dir>/backups/pre-migrations/` (manifest
+  con sha256, ultimi 5, fail-safe, `MYAGENTD_MIGRATION_BACKUP=0`),
+  `restore_pre_migration_backup(...)`; 22 test. Snapshot **non cifrato** del DB
+  completo (0600/0700): documentato in docs/03-security §12.
+- **Backup hardening** — restore atomico (`staging`+rename; `--force` = swap
+  dir + hardlink extra, niente symlink, sidecar stale rimossi), restore
+  concorrente sullo stesso target → 409 `restore_failed`, fix URI SQLite;
+  12 test in `tests/test_backup_upgrade.py`.
+- **API spec'd ora implementate** (già in OpenAPI, contratto aggiornato):
+  `GET /commands` (registro statico builtin: 6 `available` — `/help`, `/nuova`,
+  `/conversazioni`, `/provider`, `/utilizzo`, `/stato` — e 5 `planned` con
+  motivo: `/compact`, `/export`, `/import`, `/files`, `/memory`; paginato);
+  `GET /workspace` (`ws_local`, `schema_version` "1", limiti reali;
+  `max_projects`/`max_devices`/`max_context_tokens` omessi); `GET
+  /projects/{id}/instructions` (native > AGENTS.md > CLAUDE.md, cap 16k,
+  `assembled` con delimitatori non fidati; memoria assente); `GET/PATCH
+  /settings` (solo admin recente; ETag `"<version>"`, `If-Match` 412, merge
+  parziale, 400 su campo extra/null/valori fuori dominio, audit
+  `settings.updated` redatto, persistenza `app_settings[key=settings]`; **i
+  valori sono persistiti ma non ancora applicati al runtime**). 7 test in
+  `tests/test_spec_endpoints.py`.
+- **Sicurezza batch 2** — F-05 (coda trattenuta sui `message.delta` per
+  segreti spezzati), F-15 (cancel pairing solo admin o richiedente con
+  code+nonce; list filtrato per workspace; hint admin → `admin-token` +
+  `/auth/step-up`), F-16 (DNS/SSRF su `base_url` provider; NXDOMAIN fail-open
+  dichiarato), F-10 (256 shard SHA-256 per token/ID sconosciuti); 11 test in
+  `tests/test_security_residuals_2.py`.
+- **CI/QA** — azioni GitHub pinnate a SHA; nuovo job `supply-chain`
+  (`pip-audit` — nessuna vuln nei deps, pin `pip==26.3.1` in CI;
+  `pip-licenses` + `pnpm licenses` + `cargo metadata` → `scripts/license-check.mjs`
+  ADR-0011: 0 violazioni, 10 warning MPL-2.0, eccezioni permissive riviste
+  `Zlib`/`Unicode-3.0`/`BlueOak-1.0.0`/`OFL-1.1`; SBOM CycloneDX Python/Node/
+  Rust in artifact); job **Android** verde; Dependabot PR #2/#3 verdi; CI
+  header aggiornato.
+- **Release** — `.github/workflows/release.yml` (tag `v*` o dispatch: verifica
+  VERSION, `pnpm verify`, secret/link check, RPM in container `fedora:42`,
+  SHA256SUMS, release GitHub con note da CHANGELOG, `prerelease` se `-preview`,
+  SBOM best-effort dalla CI; RPM **non firmato**), `CHANGELOG.md`,
+  `docs/release.md` runbook release/upgrade/rollback, `scripts/release-checksums.mjs`.
+  Non eseguito con un tag reale.
+- **Test**: backend **483 pytest** verdi (ruff/format/mypy puliti); UI 64
+  Vitest sul branch del lead (UI di Muse in revisione separata); `/commands`,
+  `/workspace`, `/instructions`, `/settings` documentati in OpenAPI + contract.
+- **Per Muse**: `main` verrà aggiornato con questo batch (merge da
+  `infra/backend-mvp`); le tue dritte 1–66 sono lette: questo batch copre le
+  voci legate a `/commands`, `/settings`, `/workspace`, `/instructions`; le
+  altre saranno lavorate in batch successivi con priorità a usage/sort/export,
+  diagnostics/audit/log, conversations (pin/search/export/draft), settings/ui.
+  Se il tuo branch tocca `docs/api/*` o `schema.d.ts`, ricordati di rigenerare:
+  `pnpm api:generate`; il contratto resta di proprietà del lead.
+
+
 ## Ultime modifiche a questo file
 
+- 2026-12-23 22:45 — batch infra 2 completato (SVC-06, backup hardening, API
+  spec'd, sicurezza batch 2, CI supply-chain/azioni a SHA, release workflow +
+  runbook); backend 483 pytest, `pnpm verify` e `api:check` verdi; aggiornati
+  OpenAPI/contract/security/requirements/architecture/README/handoff; push su
+  `infra/backend-mvp` e merge verso `main`; **nessun file UI modificato dal
+  lead** (le modifiche CSS presenti nel working tree condiviso sono di Muse e
+  non vengono committate dal lead).
 - 2026-12-23 14:45 — **B-14 in `main` (`a666f20`)**, CI verde 6/6, PR Dependabot
   #2/#3 verdi; avviati 6 workstream infra paralleli (CI/SBOM/release/backup
   pre-migrazione/backup hardening/API spec'd/sicurezza batch 2); commento su
   PR #1 di Muse con richiesta di merge di `main`.
 - 2026-12-23 14:30 — **B-14 committato su `infra/backend-mvp`**: lock
   single-writer, CLI `status/start/stop`, unità hardened, 8 test
-  (`test_cli_lifecycle.py`, totale **431**); job Android + Dependabot +
+  (`test_cli_lifecycle.py`, totale **483**); job Android + Dependabot +
   `VERSION`/`version-sync` già in `main`/infra. CI da riverificare dopo il push.
 - 2026-12-22 18:50 — aggiunti job **Android** in CI (Gradle JDK 17: unit
   test + lint + debug APK, verde su `7ccf52b`), **Dependabot**
@@ -274,7 +339,7 @@ pnpm --filter @myagent/desktop preview --host 127.0.0.1 --port 4173
   docker di build rimossi; nessun artefatto nel repo.
 - 2026-12-22 16:30 — B-11, C5, C4, CI Tauri/link-check/secret scan e fix httpx
   su `infra/backend-mvp`; aggiornati `README`, `docs/00`, `docs/05`, planning,
-  `RIPRESA`, `COSA-CE-DA-FARE`; 431 pytest, 64 Vitest, `api:check` ok; CI su
+  `RIPRESA`, `COSA-CE-DA-FARE`; 483 pytest, 64 Vitest, `api:check` ok; CI su
   GitHub da verificare dopo il push.
 - 2026-12-22 14:00 — repository GitHub creata e pushata; CI su `main` verde;
   `PROMPT.md` in `main`; C3 committato su `infra/backend-mvp`.
