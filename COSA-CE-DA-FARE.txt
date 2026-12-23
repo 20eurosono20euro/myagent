@@ -11,7 +11,7 @@ Dettaglio operativo e comandi: RIPRESA-PROGETTO.txt.
 
 DOVE SIAMO (in breve)
 ---------------------
-- Backend myagentd: **423 pytest** verdi sul branch infra. Nucleo solido: auth/pairing/
+- Backend myagentd: **431 pytest** verdi sul branch infra. Nucleo solido: auth/pairing/
   step-up, provider/pool, tool/policy/approvazioni, runtime durevole, streaming v1,
   Auto Prompting v2 con **verifier indipendente configurabile** (C3: `MYAGENTD_VERIFIER_*`
   + `input.verifier`, etichette veritiere `model_self_review`/`independent`/
@@ -67,10 +67,12 @@ DOVE SIAMO (in breve)
 COSA FARE, IN ORDINE (infrastruttura = lead; UI = Muse)
 ------------------------------------------------------
 LEAD (prossimi passi, non UI)
-  B-14  CLI `myagentd status/start/stop/doctor` + lock single-writer + hardening unità
-        systemd; verifica con systemd --user reale e systemd-analyze.
-  CI/QA job Android (Gradle lint/test/assembleDebug), screenshot/visual regression,
-        SBOM/license, Dependabot, GitHub Actions pinnate a SHA.
+  FATTO: B-14 (`status/start/stop`, lock single-writer `flock`, unità hardened, 8 test),
+         CI job Android, Dependabot, `VERSION` unico + `version-sync`.
+  CI/QA job screenshot/visual regression, SBOM/license, GitHub Actions pinnate a SHA,
+        pip-audit/pnpm audit, contract test estesi.
+  Release: `release.yml` (RPM non firmato + checksum + SBOM + changelog), runbook
+        install/upgrade/rollback, backup pre-migrazione SVC-06, test upgrade/rollback.
   Release: firma RPM/COPR, `release.yml`, changelog, versioning unico (pyproject
         `0.1.0.dev0` vs desktop `0.1.0` vs Android `0.1.0-preview`), docs runbook,
         backup pre-migrazione (SVC-06), test upgrade/rollback.
@@ -103,7 +105,7 @@ COME RIPRENDERE (checklist)
 2. Leggi questo file, `AGENT_COORDINATION.md`, RIPRESA-PROGETTO.txt (§0),
    docs/planning/09-priorities.md.
 3. Verifica baseline (branch `infra/backend-mvp`):
-     cd services/myagentd && ./scripts/check.sh        # 423 test attesi
+     cd services/myagentd && ./scripts/check.sh        # 431 test attesi
      cd ../.. && pnpm verify                            # typecheck + 64 test + audit:css + build
      pnpm api:check                                     # schema.d.ts allineato a OpenAPI
      node scripts/docs-link-check.mjs && node scripts/secret-scan.mjs
@@ -136,6 +138,6 @@ RIFERIMENTI RAPIDI
   apicluster/data, .venv.
 
 Numeri di riferimento al 22/12/2026 (dopo B-11/C5/C4 su `infra/backend-mvp`):
-backend 423 pytest; UI 64 Vitest (26 UI + 38 client API) + audit:css pulito + api:check ok;
+backend 431 pytest; UI 64 Vitest (26 UI + 38 client API) + audit:css pulito + api:check ok;
 Rust Tauri 26 test (+1 ignored); RPM POC reale 2,61 MB; Android 84 test JVM (mock);
 OpenAPI 88+ nuove route backup; 0 link markdown rotti; secret scan pulito.
