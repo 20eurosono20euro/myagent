@@ -1735,3 +1735,58 @@ Il risultato deve essere un vero prodotto software, non una demo, non una sempli
 Punta alla qualità architetturale, alla solidità tecnica, all'esperienza utente e alla possibilità di evoluzione del progetto.
 
 Inizia dalla ricerca, dall'ispezione del repository e dall'analisi progettuale. Poi passa alla realizzazione concreta, mostrando progressivamente ciò che sviluppi e verificando ogni componente prima di procedere.
+
+---
+
+## Aggiornamento direzione UI — 2026-12-23 (istruzioni dell'utente)
+
+Parole dell'utente (2026-12-23 19:39 CET), registrate su sua richiesta
+(«committa tutto quello che t ho detto nel prompt file»):
+
+> «devi copiare spudoratamente hermes e deepseek, utilizza una grafica che
+> si ispiri all'8 bit per e arealfruit agero, revisiona completamente i
+> colori voglio che prendi una direzione totalmente diversa da prima
+> utilizza colori chiari come bianco azzurro verde, la parola chiave d
+> tutto è l'estetica Frutiger Aero Aesthetic fai una ricerca approfondita
+> su questa componente e poi implementa anche il liquid glass di apple su
+> cui devi svolgere una ricerca artistica»
+
+Contesto: l'utente ha bocciato i redesign scuri precedenti (round 1 viola,
+round 2 atelier notturno, poi scelta terminale subito superata da questa
+direzione) e ha allegato 5 immagini di riferimento Frutiger Aero (bolle,
+acqua, pesci tropicali, delfini, cielo azzurro, prato verde, vetro lucido,
+icone glossy anni 2000, cromature).
+
+Interpretazione operativa vincolante:
+
+1. **Pattern Hermes/DeepSeek**: replicare fedelmente pattern di layout,
+   gerarchia e interazioni di quei prodotti agent, riscrivendoli da zero e
+   adattandoli a mYagent. Non si copiano codice, asset, loghi, nomi o testi
+   proprietari.
+2. **Frutiger Aero** come parola chiave estetica: natura + tecnologia,
+   acqua e bolle, cielo azzurro, verde prato, superfici glossy e
+   traslucide, luce solare, ottimismo anni 2004–2013. Ricerca approfondita
+   documentata nel repo prima dell'implementazione.
+3. **Apple Liquid Glass**: superfici in vetro liquido (traslucenza,
+   rifrazione simulata, riflessi speculari, bordi luminosi, profondità),
+   con ricerca artistica documentata e fallback solidi.
+4. **Colori chiari**: bianco, azzurro, verde. Direzione totalmente diversa
+   dai round scuri precedenti.
+5. **Accento 8-bit**: dettagli pixel (marchio, micro-pattern, indicatori)
+   integrati con gusto, senza sacrificare leggibilità.
+6. Vincoli invariati: niente controlli finti o dati inventati fuori dalla
+   modalità esempio marcata, default «Non collegato», target ≥40px, testo
+   ≥12px, italiano, verbo «Invia», contrasto AA verificato sul chiaro,
+   focus visibile, forced-colors, reduced-motion, preferenze Aspetto
+   funzionanti, nessun budget per provider a pagamento.
+
+Precisazione dell'utente (2026-12-23 19:40 CET): «È NECESSARIO CHE
+INTRODUCI QUESTA GRAFICA». Bolle, acqua, pesci e motivi Frutiger Aero
+vanno introdotti davvero come grafica decorativa evidente nell'interfaccia
+(Home e Chat: sfondo ambientale, composer, sidebar, stati vuoti), non solo
+come ispirazione per colori e vetro. Motivi originali disegnati da zero in
+SVG/CSS (bolle traslucide, onde, pesci tropicali stilizzati, foglie, luce
+solare, riflessi): niente asset copiati dalle immagini di riferimento o da
+terzi, niente loghi. Decorazioni `aria-hidden`, leggibilità e contrasto AA
+preservati, animazioni disattivate con movimento ridotto, fallback pulito
+in forced-colors.
