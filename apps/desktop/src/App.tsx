@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CommandPalette } from "./components/CommandPalette";
 import { ConversationView } from "./components/ConversationView";
+import { FrutigerScene } from "./components/FrutigerScene";
 import { ProviderView } from "./components/ProviderView";
 import { SettingsView } from "./components/SettingsView";
 import { Sidebar } from "./components/Sidebar";
@@ -575,6 +576,8 @@ function AppContent() {
 
   return (
     <>
+      {/* Scena decorativa Frutiger Aero (bolle/pesci/onde originali). */}
+      <FrutigerScene />
       <div
         className={`app-shell${exampleMode ? " app-shell--example" : ""}${
           sidebarCollapsed ? " app-shell--collapsed" : ""

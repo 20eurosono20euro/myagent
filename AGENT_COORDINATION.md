@@ -2831,3 +2831,69 @@ GitHub; lavoro locale su `ui/muse-revisione`.
   visiva. PNG `docs/screenshots/` da pubblicare separatamente
   (connettore solo UTF-8). Quando le API delle dritte arrivano su
   `main`, collegarle senza toccare `api/**` a mano.
+
+## Direzione Frutiger Aero + Liquid Glass — 2026-12-23 sera (Muse, scelta utente)
+
+- L'utente ha bocciato anche il round 2 e ha scelto una direzione
+  totalmente diversa, registrata in `PROMPT.md` (già pubblicato su
+  questo branch): colori chiari bianco/azzurro/verde, estetica
+  **Frutiger Aero** come parola chiave, **Apple Liquid Glass**, accento
+  8-bit, pattern Hermes/DeepSeek replicati fedelmente ma riscritti da
+  zero (niente codice/asset/loghi/nomi proprietari). Precisazione
+  utente: «È NECESSARIO CHE INTRODUCI QUESTA GRAFICA» — bolle, acqua,
+  pesci e motivi introdotti davvero come grafica decorativa evidente.
+- Ricerca documentata in `docs/research/frutiger-aero-liquid-glass.md`
+  (storia/tratti Frutiger Aero 2004–2013, Liquid Glass WWDC25, fonti).
+- Implementazione: nuovo `components/FrutigerScene.tsx` (SVG originali
+  aria-hidden: sole, nuvole, bolle traslucide animate, pesci tropicali
+  stilizzati, foglie con gocce, onde, prato; reduced-motion senza
+  animazioni, forced-colors senza scena), nuovo `styles/frutiger.css`
+  (token chiari, vetro liquido con backdrop blur+saturate/specular/
+  fallback solidi, pulsanti gel, marchio e indicatori pixel 8-bit),
+  `App.tsx`/`main.tsx`, `docs/04-design-system.md` aggiornato.
+  Struttura e pattern dei round precedenti invariati.
+- Vincoli rispettati: AA sul chiaro verificato (testo secondario
+  5,6:1 su bianco, primario bianco su azzurro 5,0:1, verde 5,0:1),
+  target ≥40px, testo ≥12px, italiano, «Invia», niente controlli
+  finti, default Non collegato, esempio marcato, perimetro UI,
+  nessun budget API.
+- Verifica: `pnpm verify` verde 299/299 (audit CSS pulito),
+  `pnpm api:check` ok, regressione Chromium 72 combinazioni 0
+  problemi, screenshot Home/chat/Provider/Impostazioni/Utilizzo/
+  mobile 375 guardati con iterazioni (fix: testo pulsante Nuova,
+  colonne tabella Utilizzo, segmentati selezionati).
+- Conflitto PR con `main` (`a666f20`): testuale su questo file; il
+  contenuto qui contiene già entrambe le cronologie (merge locale
+  `3188347`). La risoluzione formale va fatta al merge (lead/utente)
+  perché lo snapshot via connettore non trasporta la storia Git.
+- Merge su `main` in attesa di ok utente sugli screenshot di questa
+  direzione. PNG `docs/screenshots/` sempre separati (UTF-8 only).
+
+### Frutiger Aero round 2 — qualità esecutiva (2026-12-23 sera, Muse UI)
+
+- L'utente ha bocciato anche il primo Frutiger («no vabbe è troppo una
+  merda», 20:01 CET): restando nella sua direzione (Frutiger Aero +
+  Liquid Glass + 8-bit + pattern Hermes/DeepSeek, chiari
+  bianco/azzurro/verde, grafica vera), alzata drasticamente
+  l'esecuzione. Niente merge; push del redesign in attesa di
+  autorizzazione esplicita dell'utente (blocco sicurezza precedente).
+- Scena riscritta a strati (`FrutigerScene.tsx`, SVG originali):
+  cielo saturo, sole con alone/raggi/lens flare/bokeh, nuvole
+  volumetriche con ombra azzurra, colline lontane, acqua con schiuma
+  e caustiche, prato con luce, bolle glossy iridescenti con bordo
+  rifrattivo (grandi sfocate ai bordi per profondità), 5 pesci
+  dettagliati (gradienti, scaglie, pinne traslucide con raggi,
+  branchia, occhio glossy), foglie lucide con rugiada, scintille
+  pixel 8-bit.
+- Liquid Glass più vero (`frutiger.css`): pannelli più traslucidi
+  (blur 24px + saturate 185%), sheen diagonale, filo speculare,
+  riflesso inferiore, ombre colorate profonde; sidebar vetro azzurro
+  saturo; gel Aqua/Vista con riflesso e pressione; icone sfera con
+  anello cromato; bolla utente vetro acqua; divisori pixel; titolo
+  Aero con gradiente saturo e luce. Testo secondario scurito per AA
+  sul cielo saturo (muted 8,6:1 su bianco, 6,3:1 su cielo chiaro;
+  lede 5,1:1 su cielo medio; gel 5,0:1).
+- Verifica: typecheck ok, test verdi, audit CSS pulito (1234
+  regole), api:check ok, build ok, regressione Chromium 72
+  combinazioni 0 problemi, screenshot frutiger2-dopo guardati con
+  iterazioni (nuvole spostate dai titoli).

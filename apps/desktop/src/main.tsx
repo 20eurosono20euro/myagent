@@ -10,6 +10,7 @@ import "./styles/calm.css";
 import "./styles/providers.css";
 import "./styles/redesign.css";
 import "./styles/redesign2.css";
+import "./styles/frutiger.css";
 import "./styles/a11y.css";
 import "./styles/print.css";
 import { App } from "./App";
