@@ -1,6 +1,8 @@
 # Aggiornamenti automatici delle dipendenze (Q-01): backend Python, frontend
-# pnpm, guscio Tauri (Cargo), Android (Gradle) e azioni GitHub. Le PR generate
-# passano dalla CI (backend, frontend, tauri, android, docs) prima del merge.
+# pnpm, guscio Tauri (Cargo), Android (Gradle) e azioni GitHub. Le actions in
+# .github/workflows/ci.yml sono pinnate a commit SHA con commento di versione:
+# Dependabot aggiorna SHA e commento insieme. Le PR generate passano dalla CI
+# (backend, frontend, tauri, android, supply-chain, docs) prima del merge.
 version: 2
 updates:
   - package-ecosystem: github-actions
