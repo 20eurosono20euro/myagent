@@ -10,21 +10,7 @@ versionamento segue [Semantic Versioning](https://semver.org/lang/it/). Il file
 
 ## [Unreleased]
 
-Modifiche in lavorazione sul branch di integrazione, non ancora attribuite a una
-release. **Prima di creare il tag vanno spostate nella sezione della versione
-solo le voci effettivamente incluse nel commit taggato** (vedi
-[docs/release.md](docs/release.md)).
-
-- Backup automatico SQLite pre-migrazione (SVC-06: manifest/checksum,
-  retention, fail-safe, `MYAGENTD_MIGRATION_BACKUP=0` per disabilitarlo).
-- Hardening di backup/ripristino e test di upgrade/rollback.
-- Batch di sicurezza residuo: delta SSE con segreti spezzati (F-05), pairing
-  cancel/list/hint (F-15), DNS/SSRF su `base_url` provider (F-16), chiavi di
-  rate limit per token sconosciuti (F-10).
-- Endpoint API aggiuntivi già previsti dal contratto: `GET /commands`,
-  `GET /workspace`, `GET /projects/{id}/instructions`, `GET/PATCH /settings`.
-- CI/QA: azioni GitHub pinnate a SHA, `pip-audit`, SBOM CycloneDX e license
-  policy (ADR-0011).
+Nessuna modifica in lavorazione.
 
 ## [0.1.0-preview] - 2026-12-23
 
@@ -72,13 +58,31 @@ Non è una 1.0: vedi "Limiti noti" qui sotto.
   venv per-utente, unità `systemd --user`, desktop entry, AppStream e icone.
   Installazione pulita e smoke headless verificati in container; guida in
   [docs/user/fedora-install.md](docs/user/fedora-install.md).
+- **SVC-06 — Backup automatico pre-migrazione**: prima di un upgrade Alembic
+  (DB esistente, revisione != head) snapshot SQLite WAL-safe completo in
+  `<data_dir>/backups/pre-migrations/<from>_to_<head>_<UTC>.sqlite3` (dir 0700,
+  file 0600) con manifest JSON (sha256, size, db, versione), ultimi 5
+  conservati, fail-safe (se il backup fallisce la migrazione non parte),
+  `MYAGENTD_MIGRATION_BACKUP=0` per disabilitare, `restore_pre_migration_backup()`.
+  Snapshot non cifrato: contiene anche le tabelle dei segreti.
+- **API del contratto implementate**: `GET /commands` (registro slash statico
+  veritiero: 6 `available`, 5 `planned` con motivo), `GET /workspace`
+  (workspace locale, versione schema, limiti reali), `GET
+  /projects/{id}/instructions` (native > AGENTS.md > CLAUDE.md, cap 16k,
+  delimitatori non fidati), `GET/PATCH /settings` (solo admin recente, ETag
+  `"<version>"`, `If-Match` 412, merge parziale, audit redatto, persistenza in
+  `app_settings[key=settings]`; i valori non sono ancora applicati al runtime).
 - **B-14 — Ciclo di vita del daemon**: `myagentd status [--json]` (exit 0
   attivo / 4 non attivo), `start`, `stop`; lock single-writer
   `flock` su `<data_dir>/myagentd.lock` (una seconda istanza `serve` esce con
   codice 3); unità `systemd --user` con hardening conservativo.
 - **CI/QA**: job backend (Python 3.12 e 3.13), frontend, Tauri Linux (fmt,
   clippy, test, build release), Android (unit test, lint, APK debug), docs
-  (OpenAPI, link Markdown, secret scan, coerenza versione); Dependabot per
+  (OpenAPI, link Markdown, secret scan, coerenza versione) e **supply-chain**
+  (azioni GitHub pinnate a SHA; `pip-audit` senza vulnerabilità nei deps,
+  `pip` pinnato 26.3.1; SBOM CycloneDX Python/Node/Rust; license policy
+  ADR-0011 con 0 violazioni e 10 warning MPL-2.0; eccezioni permissive riviste
+  Zlib/Unicode-3.0/BlueOak-1.0.0/OFL-1.1); Dependabot per
   actions/pip/npm/cargo/gradle; fonte unica di versione `VERSION` con
   `scripts/version-sync.mjs`.
 - **Release**: workflow `release.yml` su tag `v*` e `workflow_dispatch`
@@ -112,6 +116,19 @@ Non è una 1.0: vedi "Limiti noti" qui sotto.
   `dirfd`/`O_NOFOLLOW`); F-04 (`AGENTS.md`/`CLAUDE.md` come contenuto non
   fidato delimitato). Test di regressione dedicati.
 - **Dipendenze**: `httpx` dichiarato tra le dipendenze runtime di `myagentd`.
+- **Hardening backup/ripristino**: restore atomico su target nuovo/vuoto
+  (rename della staging), `--force` = swap della directory con hardlink dei
+  file extra (niente symlink seguiti, sidecar SQLite stale rimossi), restore
+  concorrente sullo stesso target → `409 restore_failed`, fix URI SQLite per
+  target con spazi/`?`/`#`; `--no-verify` salta solo i checksum; test di
+  upgrade/rollback e CLI/corruzione.
+- **Sicurezza batch 2**: F-05 (coda trattenuta sui `message.delta` per segreti
+  spezzati tra chunk), F-15 (cancel pairing solo admin o richiedente con
+  code+nonce; `GET /auth/pairings` filtrato per workspace; hint step-up
+  corretto), F-16 (DNS/SSRF su `base_url` provider con timeout; loopback/
+  privati/link-local/metadata rifiutati salvo adapter locale),
+  F-10 (token/ID sconosciuti in 256 shard SHA-256 invece del bucket unico del
+  peer).
 
 ### Limiti noti (0.1.0-preview)
 
