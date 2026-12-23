@@ -20,6 +20,11 @@ L'estrazione è fail-closed: nomi dei membri allowlist, niente path assoluti,
 `..`, symlink o hardlink, limiti di dimensione, directory di staging 0700 e file
 0600. Non vengono mai seguiti symlink né letti file speciali dai percorsi
 sorgente.
+
+Il ripristino è applicato in modo atomico: target nuovo/vuoto con un singolo
+`os.replace` dello staging; con `overwrite` (CLI `--force`) i file extra del
+target vengono hardlinkati/copiati nello staging senza seguire symlink, i file
+del backup vincono e la directory viene scambiata con rollback in caso di errore.
 """
 
 from __future__ import annotations
@@ -892,7 +897,10 @@ def _check_sqlite(path: Path) -> None:
     if not path.exists() or not path.is_file():
         raise BackupError("database mancante nel backup")
     try:
-        connection = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
+        # `as_uri()` codifica spazi/`?`/`#` nel percorso: senza encoding SQLite
+        # interpreterebbe quei caratteri come query della URI e aprirebbe un
+        # file diverso (o nessun file) quando il target contiene tali caratteri.
+        connection = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
         try:
             rows = [tuple(row) for row in connection.execute("PRAGMA integrity_check").fetchall()]
             tables = {
@@ -968,56 +976,144 @@ def _ensure_dir(path: Path, mode: int = 0o700) -> None:
         path.chmod(mode)
 
 
-def _apply_staged(staging: Path, target: Path, db_name: str, *, overwrite: bool) -> None:
-    """Sposta i file validati da staging a target (atomico se il target è nuovo)."""
+def _staging_dest(staging: Path, rel: Path) -> Path | None:
+    """Ritorna `staging/rel` se nessun antenato in staging è symlink/file; None altrimenti."""
 
-    if target.exists() or target.is_symlink():
-        if target.is_symlink() or not target.is_dir():
-            raise BackupError("target del ripristino non valido", code="restore_failed")
-        contents = list(target.iterdir())
-        if contents and not overwrite:
-            raise BackupError("target del ripristino non vuoto", code="restore_failed")
-        if not contents:
-            # Sostituzione atomica della directory vuota con lo staging.
-            with contextlib.suppress(OSError):
-                target.rmdir()
-                os.replace(staging, target)
-                target.chmod(0o700)
-                return
-            _ensure_dir(target)
-    else:
-        parent = target.parent
-        if not parent.exists():
-            _ensure_dir(parent)
+    current = staging
+    for part in rel.parts[:-1]:
+        current = current / part
+        if current.is_symlink() or (current.exists() and not current.is_dir()):
+            return None
+    return staging / rel
+
+
+def _merge_existing_into(staging: Path, target: Path, db_name: str) -> None:
+    """Copia il contenuto extra del target esistente in staging, senza seguire symlink.
+
+    I file già presenti in staging (quelli del backup) vincono; i file extra del
+    target vengono preservati con hardlink (fallback: copia). I sidecar
+    WAL/SHM/journal del vecchio DB non vengono mai propagati al nuovo DB.
+    """
+
+    stale_sidecars = {
+        f"{db_name}-wal",
+        f"{db_name}-shm",
+        f"{db_name}-journal",
+    }
+
+    def _merge(source_dir: Path, rel_dir: Path) -> None:
         try:
-            os.replace(staging, target)
+            entries = sorted(source_dir.iterdir(), key=lambda item: item.name)
         except OSError as exc:
+            raise BackupError("target del ripristino non leggibile", code="restore_failed") from exc
+        for entry in entries:
+            rel = rel_dir / entry.name
+            if rel.parts == (entry.name,) and entry.name in stale_sidecars:
+                continue
+            try:
+                info = entry.lstat()
+            except OSError as exc:
+                raise BackupError("target del ripristino non leggibile", code="restore_failed") from exc
+            dest = _staging_dest(staging, rel)
+            if dest is None:
+                # Un antenato in staging è un file/symlink del backup: vince il backup.
+                continue
+            if stat.S_ISLNK(info.st_mode):
+                if not dest.exists() and not dest.is_symlink():
+                    try:
+                        os.symlink(os.readlink(entry), dest)
+                    except OSError as exc:
+                        raise BackupError(
+                            "copia del contenuto del target non riuscita", code="restore_failed"
+                        ) from exc
+                continue
+            if stat.S_ISDIR(info.st_mode):
+                if dest.is_symlink() or (dest.exists() and not dest.is_dir()):
+                    # Il backup ha un file in questo percorso: vince il backup.
+                    continue
+                _ensure_dir(dest)
+                _merge(entry, rel)
+                continue
+            if stat.S_ISREG(info.st_mode):
+                if dest.exists() or dest.is_symlink():
+                    # Percorso già ripristinato dal backup: vince il backup.
+                    continue
+                _ensure_dir(dest.parent)
+                try:
+                    os.link(entry, dest, follow_symlinks=False)
+                except OSError:
+                    try:
+                        shutil.copyfile(entry, dest)
+                    except OSError as exc:
+                        raise BackupError(
+                            "copia del contenuto del target non riuscita", code="restore_failed"
+                        ) from exc
+                    with contextlib.suppress(OSError):
+                        dest.chmod(0o600)
+                continue
+            # File speciali del target (socket, fifo, device): non propagati.
+
+    _merge(target, Path())
+
+
+def _apply_staged(staging: Path, target: Path, db_name: str, *, overwrite: bool) -> None:
+    """Applica staging a target in modo atomico per quanto possibile.
+
+    - target nuovo o directory vuota: una sola `os.replace(staging, target)`
+      (POSIX sostituisce atomicamente una directory vuota); in caso di errore il
+      target resta vuoto/assente e lo staging viene rimosso dal chiamante;
+    - target esistente non vuoto con `overwrite=True`: staging viene completato
+      con i file extra del target (senza seguire symlink, i file del backup
+      vincono) e poi si scambia la directory: `target -> .previous`,
+      `staging -> target`, con rollback se il secondo rename fallisce. In caso
+      di errore il target originale resta intatto e non rimangono directory
+      temporanee.
+    """
+
+    if target.is_symlink() or (target.exists() and not target.is_dir()):
+        raise BackupError("target del ripristino non valido", code="restore_failed")
+    non_empty = False
+    if target.exists():
+        try:
+            contents = list(target.iterdir())
+        except OSError as exc:
+            raise BackupError("target del ripristino non accessibile", code="restore_failed") from exc
+        non_empty = bool(contents)
+        if non_empty and not overwrite:
+            raise BackupError("target del ripristino non vuoto", code="restore_failed")
+    if non_empty:
+        _merge_existing_into(staging, target, db_name)
+        previous = Path(tempfile.mkdtemp(prefix=".myagentd-previous-", dir=str(target.parent)))
+        with contextlib.suppress(OSError):
+            previous.rmdir()
+        try:
+            os.replace(target, previous)
+        except OSError as exc:
+            with contextlib.suppress(OSError):
+                previous.rmdir()
             raise BackupError(
                 "ripristino nella directory target non riuscito", code="restore_failed"
             ) from exc
+        try:
+            os.replace(staging, target)
+        except OSError as exc:
+            with contextlib.suppress(OSError):
+                os.replace(previous, target)
+            raise BackupError(
+                "ripristino nella directory target non riuscito", code="restore_failed"
+            ) from exc
+        shutil.rmtree(previous, ignore_errors=True)
         with contextlib.suppress(OSError):
             target.chmod(0o700)
         return
-    # Target esistente non vuoto con overwrite: sostituisce solo i file ripristinati.
-    for source in sorted(staging.rglob("*")):
-        rel = source.relative_to(staging)
-        dest = target / rel
-        if source.is_dir():
-            _ensure_dir(dest)
-            continue
-        if not source.is_file() or source.is_symlink():
-            raise BackupError("contenuto di staging non valido", code="restore_failed")
-        _ensure_dir(dest.parent)
-        if rel.parts == (db_name,):
-            # Sidecar WAL/SHM del vecchio DB non devono essere applicati al nuovo.
-            for suffix in ("-wal", "-shm", "-journal"):
-                stale = dest.with_name(dest.name + suffix)
-                with contextlib.suppress(OSError):
-                    if stale.exists():
-                        stale.unlink()
-        os.replace(source, dest)
-        with contextlib.suppress(OSError):
-            dest.chmod(0o600)
+    # Target assente o vuoto: sostituzione atomica (rename di directory).
+    parent = target.parent
+    if not parent.exists():
+        _ensure_dir(parent)
+    try:
+        os.replace(staging, target)
+    except OSError as exc:
+        raise BackupError("ripristino nella directory target non riuscito", code="restore_failed") from exc
     with contextlib.suppress(OSError):
         target.chmod(0o700)
 
@@ -1039,7 +1135,7 @@ def restore_from_artifact(
     """
 
     target = Path(target)
-    if target.exists() and (target.is_symlink() or not target.is_dir()):
+    if target.is_symlink() or (target.exists() and not target.is_dir()):
         raise BackupError("target del ripristino non valido", code="restore_failed")
     _ensure_dir(target.parent)
     staging_dir: Path | None = None
