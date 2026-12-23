@@ -104,7 +104,9 @@ const rangeConfig: Record<
   },
 };
 
-const endDate = new Date(Date.UTC(2026, 11, 20));
+function utcDay(date: Date): Date {
+  return new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+}
 
 function addDays(date: Date, days: number): Date {
   return new Date(date.getTime() + days * 86_400_000);
@@ -124,12 +126,18 @@ function formatDayMonth(date: Date): string {
   return `${day} ${month}`;
 }
 
-function periodLabel(days: number): string {
+function periodLabel(days: number, endDate: Date): string {
   const start = addDays(endDate, -(days - 1));
-  return `${formatDayMonth(start)} – ${formatDayMonth(endDate)} ${endDate.getUTCFullYear()}`;
+  const startYear =
+    start.getUTCFullYear() === endDate.getUTCFullYear()
+      ? ""
+      : ` ${start.getUTCFullYear()}`;
+  return `${formatDayMonth(start)}${startYear} – ${formatDayMonth(endDate)} ${endDate.getUTCFullYear()}`;
 }
 
-export function buildUsageSnapshot(range: UsageRange): UsageSnapshot {
+export function buildUsageSnapshot(range: UsageRange, now: Date = new Date()): UsageSnapshot {
+  // «Ultimi N giorni» deve finire oggi, non a una data fissa della fixture.
+  const endDate = utcDay(now);
   const config = rangeConfig[range];
   const models = baseModels.map((model) => ({
     id: model.id,
@@ -153,7 +161,7 @@ export function buildUsageSnapshot(range: UsageRange): UsageSnapshot {
 
   return {
     rangeLabel: config.rangeLabel,
-    periodLabel: periodLabel(config.days),
+    periodLabel: periodLabel(config.days, endDate),
     totalRequests,
     totalCache,
     totalTokens,

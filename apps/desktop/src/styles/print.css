@@ -1,0 +1,245 @@
+/* Stampa: foglio chiaro con il solo contenuto. Sidebar, barra di stato,
+   composer e controlli non si stampano; il thread si espande per intero
+   invece di restare tagliato nella sua area scorrevole. Vale per ogni
+   vista (conversazione, Provider, Utilizzo, Impostazioni). */
+
+@media print {
+  :root {
+    color-scheme: light;
+
+    --bg: #ffffff;
+    --bg-deep: #ffffff;
+    --surface: #ffffff;
+    --surface-raised: #ffffff;
+    --surface-soft: rgba(0, 0, 0, 0.04);
+    --text: #17150f;
+    --text-2: #33302a;
+    --muted: #55524a;
+    --faint: #6b675e;
+    --violet-300: #6d5d79;
+    --violet-400: #6d5d79;
+    --mint: #3f5a38;
+    --amber: #7a5a1e;
+    --amber-soft: rgba(122, 90, 30, 0.08);
+    --rose: #7c4448;
+    --hover-bg: transparent;
+    --active-bg: transparent;
+    --selected-bg: rgba(0, 0, 0, 0.05);
+    --border: rgba(0, 0, 0, 0.18);
+    --border-strong: rgba(0, 0, 0, 0.32);
+    --border-subtle: rgba(0, 0, 0, 0.12);
+    --control-border: #8a857a;
+    --shadow-popover: none;
+  }
+
+  /* Contrasto elevato anche sul foglio: valori stampa più scuri dei
+     normali (la specificità di [data-contrast] vincerebbe sui token
+     chiari qui sopra, rendendo il testo secondario illeggibile). */
+  :root[data-contrast="elevato"] {
+    --text-2: #1f1d18;
+    --muted: #3d3a33;
+    --faint: #4c4840;
+    --border: rgba(0, 0, 0, 0.32);
+    --border-strong: rgba(0, 0, 0, 0.5);
+    --border-subtle: rgba(0, 0, 0, 0.22);
+    --control-border: #5c574d;
+  }
+
+  body {
+    background: #ffffff;
+  }
+
+  /* 100dvh a schermo include i margini pagina: in stampa generava una
+     seconda pagina bianca con contenuto corto. */
+  body,
+  #root {
+    min-height: 0;
+  }
+
+  /* Chrome dell'app e controlli: mai sul foglio. */
+  .sidebar,
+  .status-bar,
+  .skip-link,
+  .overlay,
+  .chat-head__controls,
+  .chat-head__meta,
+  .chat-find,
+  .chat-rename,
+  .chat-composer,
+  .chat-msg__actions,
+  .chat-prompt-rail,
+  .chat-scroll-bottom,
+  .chat-preview,
+  .chat-tool__preview,
+  .chat-code__feedback,
+  /* Segnaposto immagine: descrizione/dominio restano didascalia,
+     azioni, caricamento ed errore non vanno sul foglio. */
+  .chat-image__actions,
+  .chat-image__error,
+  .chat-tool__chevron,
+  /* Home e viste di gestione: composer (con la bozza), pulsanti, switch
+     e select sono controlli, non contenuto da stampare. */
+  .start-composer,
+  /* Toolbar Provider (ricerca/filtri/conteggio) e feedback
+     transitori: controlli ed esiti momentanei, non contenuto. */
+  .providers-toolbar,
+  .usage-export__feedback,
+  .doctor__feedback,
+  /* Anteprime bozze: testo di sessione, mai su carta/PDF. */
+  .doctor__drafts,
+  button,
+  select,
+  textarea,
+  input,
+  a.button {
+    /* !important: le classi dei controlli (.button, .switch) hanno
+       display proprio che batterebbe il selettore di elemento. */
+    display: none !important;
+  }
+
+  /* Il layout a schermo è una shell ad altezza fissa con aree scorrevoli:
+     in stampa tutto deve fluire sulla pagina. */
+  .app-shell {
+    display: block;
+    height: auto;
+    min-height: 0;
+  }
+
+  /* La tabella chat a schermo può scorrere in orizzontale; sul foglio
+     deve stare nella pagina. */
+  .chat-table {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .app-main,
+  .workspace {
+    display: block;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .chat-view {
+    display: block;
+    height: auto;
+  }
+
+  .chat-head {
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .chat-print-meta,
+  .print-meta {
+    display: block;
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: calc(12px * var(--text-scale, 1));
+  }
+
+  /* A larghezza stretta il titolo chat è un riquadro sr-only da 1px:
+     in stampa va ripristinato, o titolo e metadati restano ritagliati
+     (l'area stampabile A4 verticale è sotto i 760px). */
+  .chat-head:has(.chat-select) .chat-head__copy {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip: auto;
+    white-space: normal;
+  }
+
+  /* Le etichette di colonna Utilizzo stanno nei pulsanti di
+     ordinamento: in stampa restano come intestazioni, senza freccia. */
+  .settings-view .usage-table__sort {
+    display: inline-flex !important;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .settings-view .usage-table__sort-arrow {
+    display: none;
+  }
+
+  .chat-thread {
+    display: block;
+  }
+
+  .chat-thread__scroll {
+    display: block;
+    height: auto;
+    max-height: none;
+    padding: 16px 0 0;
+    overflow: visible;
+  }
+
+  .chat-msg {
+    margin: 0 0 20px;
+    padding: 0;
+    break-inside: auto;
+  }
+
+  /* Le azioni aperte da beforeprint: comando e output per intero,
+     a capo invece di tagliati. */
+  .chat-tool__command,
+  .chat-tool__output,
+  .chat-msg__text,
+  .chat-code__pre {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .chat-code__pre {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .chat-code__head {
+    min-height: 0;
+    padding: 6px 12px;
+  }
+
+  /* Tabella del messaggio: in stampa niente scorrimento, righe intere. */
+  .chat-table-wrap {
+    overflow: visible;
+  }
+
+  .chat-table tr {
+    break-inside: avoid;
+  }
+
+  /* Tabella Utilizzo: in stampa niente min-width né scorrimento, o a
+     testo molto grande le colonne di destra (Costo) vengono tagliate. */
+  .settings-view .usage-table-wrap {
+    overflow: visible;
+  }
+
+  .settings-view .usage-table {
+    min-width: 0;
+  }
+
+  .chat-tools-group,
+  .chat-tool {
+    break-inside: avoid;
+  }
+
+  a {
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  /* Link con etichetta nelle risposte: sul foglio l'URL deve restare
+     leggibile, il solo dominio tra parentesi non basta. */
+  .chat-msg__link--labelled::after {
+    content: " <" attr(href) ">";
+    overflow-wrap: anywhere;
+  }
+
+  /* Evidenziazione Trova: a schermo serve, sul foglio è rumore. */
+  .chat-find-mark {
+    color: inherit;
+    background: transparent;
+  }
+}

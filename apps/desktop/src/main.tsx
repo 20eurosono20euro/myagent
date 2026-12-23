@@ -9,7 +9,12 @@ import "./styles/conversation.css";
 import "./styles/calm.css";
 import "./styles/providers.css";
 import "./styles/a11y.css";
+import "./styles/print.css";
 import { App } from "./App";
+import { applyDisplayPrefs, loadDisplayPrefs } from "./state/displayPrefs";
+
+// Aspetto salvato applicato prima del primo render: niente salto di scala.
+applyDisplayPrefs(loadDisplayPrefs());
 
 const root = document.getElementById("root");
 if (!root) throw new Error("mYagent: #root non trovato");

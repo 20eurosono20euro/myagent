@@ -11,3 +11,158 @@
 .sidebar a {
   text-decoration: none;
 }
+
+/* Forced-colors (contrasto elevato di sistema): i fondi del tema spariscono,
+   quindi selezione, switch e stati devono reggere con bordi e colori di
+   sistema, non con le superfici. */
+/* Sotto 16px i browser mobile zoomano al focus: vale per ogni campo,
+   non solo le textarea (palette, select Permessi/opzioni/thread). */
+@media (max-width: 760px) {
+  .palette__search input,
+  .option-row select,
+  .permission-select,
+  .chat-select select {
+    font-size: calc(16px * var(--text-scale, 1));
+  }
+}
+
+@media (forced-colors: active) {
+  :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline-color: Highlight;
+  }
+
+  ::selection {
+    color: HighlightText;
+    background: Highlight;
+  }
+
+  /* Selezione corrente: senza fondo serve un contorno esplicito. */
+  .sidebar__link[aria-current="page"],
+  .sidebar__link.is-active,
+  .sidebar__new[aria-current="page"],
+  .recent-link.is-active,
+  .palette__item.is-active,
+  .slash-list__item.is-active,
+  .settings-view .usage-range__button[aria-checked="true"],
+  .settings-view .display-prefs__button[aria-checked="true"],
+  .providers-toolbar__filter[aria-checked="true"],
+  .recent-pin[aria-pressed="true"],
+  .chat-msg__copy[aria-pressed="true"] {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+
+  /* Switch: binario e pollice con colori di sistema, acceso = Highlight. */
+  .example-toggle__track,
+  .switch::before {
+    border-color: ButtonText;
+    background: Canvas;
+  }
+
+  .example-toggle__thumb,
+  .switch__thumb {
+    background: ButtonText;
+  }
+
+  .example-toggle[aria-checked="true"] .example-toggle__track,
+  .switch[aria-checked="true"]::before {
+    border-color: Highlight;
+    background: Highlight;
+  }
+
+  .example-toggle[aria-checked="true"] .example-toggle__thumb,
+  .switch[aria-checked="true"] .switch__thumb {
+    background: HighlightText;
+  }
+
+  /* Azione primaria e disabilitati: il tema non deve far sembrare attivo
+     un pulsante disabilitato. */
+  .button--primary:not(:disabled) {
+    color: ButtonText;
+    border-color: ButtonText;
+    background: ButtonFace;
+  }
+
+  .button:disabled,
+  button:disabled,
+  select:disabled,
+  textarea:disabled {
+    color: GrayText;
+    border-color: GrayText;
+  }
+
+  .switch:disabled .switch__thumb,
+  .example-toggle:disabled .example-toggle__thumb {
+    background: GrayText;
+  }
+
+  /* Acceso ma disabilitato: anche il binario deve sembrare inattivo,
+     non solo il pollice. */
+  .switch:disabled::before,
+  .example-toggle:disabled .example-toggle__track {
+    border-color: GrayText;
+    background: Canvas;
+  }
+
+  /* Pallini di stato e marker: il fondo viene forzato via, resta il bordo
+     (l'etichetta testuale accanto resta la fonte primaria). */
+  .provider-dot,
+  .sidebar__status-dot {
+    border: 1px solid CanvasText;
+  }
+
+  /* Chip stato guida iniziale: il colore «fatto» sparisce, restano
+     bordo di sistema e testo (Fatto/Da fare/Scelti). */
+  .start-guide__state {
+    color: CanvasText;
+    border-color: CanvasText;
+  }
+
+  /* Il focus palette è un box-shadow sul contenitore: in forced-colors
+     sparisce, serve un outline di sistema. */
+  .chat-find-mark {
+    color: MarkText;
+    background: Mark;
+  }
+
+  .chat-find-mark--active {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+
+  .palette__search:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .view-state,
+  .chat-preview,
+  .chat-code,
+  .chat-image,
+  .chat-table-wrap,
+  .chat-msg__quote,
+  .chat-msg__rule,
+  .chat-msg__task-box,
+  .chat-scroll-bottom,
+  .palette,
+  .slash-list,
+  .sidebar__example-marker,
+  kbd {
+    border-color: CanvasText;
+  }
+
+  /* Barra quota costo: binario e riempimento con colori di sistema,
+     il dato resta comunque nel testo accanto. */
+  .usage-table__share-bar {
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
+
+  .usage-table__share-fill {
+    background: Highlight;
+  }
+
+  * {
+    scrollbar-color: auto;
+  }
+}

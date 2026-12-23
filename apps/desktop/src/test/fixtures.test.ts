@@ -70,3 +70,16 @@ describe("fixture di esempio", () => {
     }
   });
 });
+
+describe("periodo di utilizzo di esempio", () => {
+  it("ends today instead of a fixed fixture date", () => {
+    const snapshot = buildUsageSnapshot("7d", new Date(2027, 0, 3));
+    expect(snapshot.periodLabel).toContain("3 gen 2027");
+    expect(snapshot.periodLabel).toContain("28 dic 2026");
+  });
+
+  it("keeps a single year inside the same year", () => {
+    const snapshot = buildUsageSnapshot("30d", new Date(2026, 11, 22));
+    expect(snapshot.periodLabel).toBe("23 nov – 22 dic 2026");
+  });
+});

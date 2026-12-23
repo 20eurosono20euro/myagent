@@ -8,7 +8,10 @@
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-width: 980px;
+  max-width: var(--doc-width, 980px);
+  /* Centrata come Home/Chat: a finestre larghe il vuoto non resta tutto
+     a destra e il titolo salta meno cambiando vista. */
+  margin-inline: auto;
   min-width: 0;
 }
 
@@ -17,14 +20,14 @@
 .providers-head {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--head-gap);
   min-width: 0;
 }
 
 .providers-head h1 {
   color: var(--text);
   font-family: var(--font-display);
-  font-size: clamp(22px, 2vw, 26px);
+  font-size: var(--h1-size);
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.2;
@@ -33,8 +36,154 @@
 .providers-intro {
   max-width: 68ch;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   line-height: 1.5;
+}
+
+/* Ricerca e filtri rapidi -------------------------------------------------- */
+
+.providers-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: end;
+  margin-top: 16px;
+  min-width: 0;
+}
+
+.providers-toolbar__search {
+  display: flex;
+  flex: 1 1 240px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-width: 360px;
+}
+
+.providers-toolbar__search label {
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale, 1));
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.providers-toolbar__search input {
+  width: 100%;
+  height: 40px;
+  padding: 0 10px;
+  color: var(--text);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  outline: none;
+  background: transparent;
+  font-family: var(--font-body);
+  font-size: calc(14px * var(--text-scale, 1));
+}
+
+.providers-toolbar__search input:focus-visible {
+  border-color: var(--border-strong);
+  outline: 2px solid var(--violet-300);
+  outline-offset: 2px;
+}
+
+.providers-toolbar__filters {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  align-items: center;
+  max-width: 100%;
+  padding: 2px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+}
+
+.providers-toolbar__filter {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 40px;
+  margin: 0;
+  padding: 0 10px;
+  color: var(--muted);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  box-shadow: none;
+  font-family: var(--font-body);
+  font-size: calc(12.5px * var(--text-scale, 1));
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease),
+    background var(--motion-fast) var(--ease);
+}
+
+.providers-toolbar__filter:hover {
+  color: var(--text);
+  background: var(--hover-bg);
+}
+
+.providers-toolbar__filter:active {
+  background: var(--active-bg);
+}
+
+.providers-toolbar__filter[aria-checked="true"] {
+  color: var(--text);
+  background: var(--selected-bg);
+  box-shadow: inset 0 -2px 0 var(--selected-bar);
+  font-weight: 600;
+}
+
+.providers-toolbar__filter:focus-visible {
+  outline: 2px solid var(--violet-300);
+  outline-offset: 2px;
+}
+
+.providers-toolbar__filter-count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.providers-toolbar__count {
+  margin-left: auto;
+  padding-bottom: 10px;
+  color: var(--muted);
+  font-size: calc(12.5px * var(--text-scale, 1));
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.providers-filter-empty {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  margin-top: 8px;
+  padding: 20px 0;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale, 1));
+  line-height: 1.5;
+}
+
+@media (max-width: 760px) {
+  .providers-toolbar__search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  /* Niente zoom automatico iOS sul campo di ricerca. */
+  .providers-toolbar__search input {
+    font-size: calc(16px * var(--text-scale, 1));
+  }
+
+  .providers-toolbar__count {
+    margin-left: 0;
+    padding-bottom: 0;
+  }
 }
 
 /* Lista provider ----------------------------------------------------------- */
@@ -42,7 +191,7 @@
 .provider-list {
   display: flex;
   flex-direction: column;
-  margin-top: 24px;
+  margin-top: 8px;
   min-width: 0;
 }
 
@@ -51,7 +200,7 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  padding: 20px 0;
+  padding: calc(20px * var(--density-scale, 1)) 0;
   border-top: 1px solid var(--border);
 }
 
@@ -78,8 +227,8 @@
 
 .provider-head h2 {
   color: var(--text);
-  font-family: var(--font-body);
-  font-size: 16px;
+  font-family: var(--font-display);
+  font-size: var(--h2-size);
   font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.3;
@@ -90,16 +239,16 @@
   gap: 6px;
   align-items: center;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   line-height: 1.4;
   white-space: nowrap;
 }
 
 .provider-endpoint {
   min-width: 0;
-  color: var(--muted);
+  color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -111,14 +260,14 @@
   align-items: baseline;
   min-width: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   line-height: 1.5;
 }
 
 .provider-specs code {
-  color: var(--muted);
+  color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   overflow-wrap: anywhere;
 }
 
@@ -156,15 +305,28 @@
   min-width: 0;
 }
 
+/* Provider senza chiavi: stato esplicito, niente intestazioni vuote. */
+.provider-keys-empty {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale, 1));
+  line-height: 1.5;
+}
+
 .provider-keys__head,
 .provider-key {
   display: grid;
+  /* Minimi invariati (664px con i gap): più spazio a Chiave e Stato, che
+     prima spezzavano identificatore e causa su due righe. */
+  /* Spesa 1fr: importo e avviso budget su due righe senza spezzare
+     l'avviso; lo spazio viene da Stato, che resta la colonna più larga
+     dopo Chiave. */
   grid-template-columns:
-    minmax(84px, 0.8fr)
-    minmax(132px, 1.1fr)
-    minmax(112px, 0.9fr)
-    minmax(150px, 1.4fr)
-    minmax(122px, 1fr);
+    minmax(80px, 0.6fr)
+    minmax(164px, 1.4fr)
+    minmax(92px, 0.6fr)
+    minmax(148px, 1.4fr)
+    minmax(116px, 1fr);
   gap: 0 16px;
   align-items: baseline;
   min-width: 0;
@@ -173,8 +335,13 @@
 .provider-keys__head {
   padding: 2px 0 7px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
+  font-weight: 500;
   line-height: 1.4;
+}
+
+.provider-keys__head span:last-child {
+  text-align: right;
 }
 
 .provider-key-list {
@@ -184,14 +351,14 @@
 .provider-key {
   padding: 9px 0;
   border-top: 1px solid var(--border-subtle);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   line-height: 1.45;
 }
 
 .provider-key__name {
   min-width: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   font-weight: 500;
   overflow-wrap: anywhere;
 }
@@ -200,16 +367,20 @@
   min-width: 0;
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   overflow-wrap: anywhere;
 }
 
 .provider-key__meta {
   min-width: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   font-variant-numeric: tabular-nums;
   line-height: 1.5;
+}
+
+.provider-key__meta-weight {
+  white-space: nowrap;
 }
 
 .provider-key__state {
@@ -218,7 +389,7 @@
   align-items: flex-start;
   min-width: 0;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   line-height: 1.5;
 }
 
@@ -235,17 +406,36 @@
   color: var(--muted);
 }
 
-.provider-key__spend {
-  color: var(--text-2);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.5;
-  white-space: nowrap;
+.provider-key__mobile-label {
+  display: none;
+  color: var(--muted);
 }
 
-/* Responsive: sotto 800px le righe chiave vanno a capo --------------------- */
+.provider-key__spend {
+  /* La cella resta nella sua colonna: con justify-self:end e nowrap
+     l'avviso budget (238px) sforava a sinistra nella colonna Stato (128px). */
+  min-width: 0;
+  text-align: right;
+  color: var(--text-2);
+  font-size: calc(12px * var(--text-scale, 1));
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 
-@media (max-width: 800px) {
+/* Avviso budget su riga propria a ogni larghezza: importo e avviso restano
+   leggibili senza invadere la colonna Stato. */
+.provider-key__spend-warning {
+  display: block;
+  color: var(--amber);
+  font-weight: 600;
+}
+
+/* Responsive: sotto 920px le righe chiave vanno a capo (la griglia a 5 colonne
+   richiede 664px; con sidebar 208px e padding workspace sotto 920px la
+   colonna Spesa veniva tagliata) ------------------------------------------ */
+
+@media (max-width: 920px) {
   .provider-list {
     margin-top: 18px;
   }
@@ -262,12 +452,20 @@
     display: none;
   }
 
+  .provider-key__mobile-label {
+    display: inline;
+  }
+
+  /* Ordine visivo = ordine DOM/lettura: etichetta, chiave, priorità,
+     poi stato e spesa in fondo. Prima spesa/stato saltavano in alto
+     a destra mentre la lettura li incontrava per ultimi. */
   .provider-key {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
-      "name spend"
-      "mask state"
-      "meta meta";
+      "name name"
+      "mask mask"
+      "meta meta"
+      "state spend";
     gap: 2px 12px;
     padding: 10px 0;
     border-top: 1px solid var(--border-subtle);
@@ -305,13 +503,15 @@
 @media (max-width: 420px) {
   .provider-key {
     grid-template-areas:
-      "name spend"
+      "name name"
       "mask mask"
+      "meta meta"
       "state state"
-      "meta meta";
+      "spend spend";
   }
 
   .provider-key__state {
     justify-self: start;
   }
 }
+

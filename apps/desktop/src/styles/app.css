@@ -12,20 +12,19 @@
 }
 
 html {
-  min-width: 320px;
   background: var(--bg-deep);
   -webkit-text-size-adjust: 100%;
 }
 
 body {
-  min-width: 320px;
   min-height: 100vh;
+  min-height: 100dvh;
   margin: 0;
   overflow-x: hidden;
   color: var(--text);
   background: var(--bg);
   font-family: var(--font-body);
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale, 1));
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
@@ -34,6 +33,7 @@ body {
 
 #root {
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 h1,
@@ -78,12 +78,12 @@ a {
 
 ::selection {
   color: var(--text);
-  background: rgba(195, 179, 206, 0.3);
+  background: var(--text-selection-bg);
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(241, 236, 228, 0.16) transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 *::-webkit-scrollbar {
@@ -94,7 +94,7 @@ a {
 *::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
   border-radius: 999px;
-  background: rgba(241, 236, 228, 0.16);
+  background: var(--scrollbar-thumb);
   background-clip: padding-box;
 }
 
@@ -122,7 +122,7 @@ a {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface-raised);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--text-scale, 1));
   text-decoration: none;
   transform: translateY(-200%);
   transition: transform var(--motion-fast) var(--ease);
@@ -140,6 +140,13 @@ a {
   display: grid;
   grid-template-columns: 208px minmax(0, 1fr);
   min-height: 100vh;
+  min-height: 100dvh;
+}
+
+html {
+  /* La barra di stato sticky non deve coprire il controllo focalizzato
+     al bordo inferiore mentre si tabula in una pagina lunga. */
+  scroll-padding-bottom: calc(var(--status-bar-height, 41px) + 12px);
 }
 
 .app-main {
@@ -153,11 +160,105 @@ a {
   width: 100%;
   max-width: 1240px;
   margin: 0 auto;
-  padding: 28px 32px 32px;
+  padding: calc(28px * var(--density-scale, 1)) 32px calc(32px * var(--density-scale, 1));
 }
 
-.workspace:focus {
+/* Il focus programmatico su <main> (navigazione, «Apri gli esempi») non
+   deve mostrare un anello dopo un clic, ma da tastiera il riferimento
+   visivo serve: outline inset solo per :focus-visible. */
+.workspace:focus:not(:focus-visible) {
   outline: none;
+}
+
+.workspace:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Barra di stato inferiore (pattern Hermes): sticky in fondo alla colonna
+   principale, così connessione e vista restano visibili anche con sidebar
+   compressa o pagina lunga. Su mobile il workspace scorre sopra di lei.
+   Solo stato vero: niente modello/contesto/costi senza backend. */
+.status-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: stretch;
+  min-height: 41px;
+  padding: 0 12px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-deep);
+  font-size: calc(12.5px * var(--text-scale, 1));
+}
+
+.status-bar__item {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 8px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.status-bar__link {
+  border-radius: var(--radius-sm);
+  background: transparent;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease),
+    background var(--motion-fast) var(--ease);
+}
+
+.status-bar__link:hover {
+  color: var(--text);
+  background: var(--hover-bg);
+}
+
+.status-bar__link:active {
+  background: var(--active-bg, var(--hover-bg));
+}
+
+.status-bar__example {
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.status-bar__spacer {
+  flex: 1 1 auto;
+}
+
+.status-bar__search kbd {
+  color: var(--faint);
+  font-family: var(--font-body);
+  font-size: calc(12px * var(--text-scale, 1));
+}
+
+@media (max-width: 980px) {
+  .status-bar__view {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  /* Su mobile la connessione è già nella barra superiore. */
+  .status-bar__connection {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .status-bar {
+    padding: 0 6px;
+  }
+
+  .status-bar__count {
+    display: none;
+  }
 }
 
 /* --------------------------------------------------------------------------
@@ -167,9 +268,9 @@ a {
 .page-head {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--head-gap);
   min-width: 0;
-  margin-bottom: 24px;
+  margin-bottom: calc(24px * var(--density-scale, 1));
 }
 
 .page-head__copy {
@@ -179,16 +280,15 @@ a {
 .page-head h1 {
   color: var(--text);
   font-family: var(--font-display);
-  font-size: clamp(22px, 2vw, 26px);
+  font-size: var(--h1-size);
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.2;
 }
 
 .page-head p {
-  margin-top: 6px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   line-height: 1.45;
 }
 
@@ -201,17 +301,20 @@ a {
   gap: 7px;
   align-items: center;
   justify-content: center;
-  height: 40px;
-  padding: 0 14px;
+  min-height: 40px;
+  max-width: 100%;
+  padding: 6px 14px;
+  text-align: center;
   color: var(--text);
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   font-family: var(--font-body);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   font-weight: 600;
   letter-spacing: -0.005em;
   text-decoration: none;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition:
     background var(--motion-fast) var(--ease),
@@ -220,13 +323,13 @@ a {
 }
 
 .button--primary {
-  color: #17150f;
+  color: var(--primary-text);
   border-color: transparent;
-  background: #e9dfcd;
+  background: var(--primary-bg);
 }
 
 .button--primary:hover:not(:disabled) {
-  background: #f4ebdc;
+  background: var(--primary-bg-hover);
 }
 
 .button--ghost {
@@ -237,13 +340,31 @@ a {
 
 .button--ghost:hover:not(:disabled) {
   color: var(--text);
-  border-color: var(--border-strong);
-  background: var(--surface-soft);
+  border-color: var(--muted);
+  background: var(--hover-bg);
+}
+
+/* Pressione: feedback immediato, senza spostare il layout. */
+.button:active:not(:disabled) {
+  background: var(--active-bg);
+}
+
+.button--primary:active:not(:disabled) {
+  background: var(--primary-bg-active);
 }
 
 .button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+/* Invia disabilitato: stesso trattamento in Home e chat, niente blocco
+   crema pieno che sembra attivo. */
+.button--primary:disabled {
+  color: var(--faint);
+  border-color: var(--border-subtle);
+  background: var(--surface-soft);
+  opacity: 1;
 }
 
 /* --------------------------------------------------------------------------
@@ -254,7 +375,7 @@ a {
   position: fixed;
   z-index: 100;
   inset: 0;
-  background: rgba(8, 7, 6, 0.62);
+  background: var(--overlay-bg);
   animation: overlay-in 140ms ease both;
 }
 
@@ -296,7 +417,7 @@ a {
   color: var(--text);
   border: 0;
   background: transparent;
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale, 1));
 }
 
 .palette__search input::placeholder {
@@ -313,9 +434,9 @@ a {
   padding: 1px 5px;
   color: var(--faint);
   border: 1px solid var(--border-subtle);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   line-height: 1.4;
 }
 
@@ -323,9 +444,25 @@ a {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 340px;
+  /* Landscape basso: la lista cede, ricerca e footer restano in vista. */
+  /* Minimo 128px: ad altezza estrema la voce attiva resta visibile;
+     l'overlay scorre se la palette supera il viewport. */
+  max-height: max(128px, min(340px, calc(100dvh - 190px)));
   padding: 6px;
   overflow-y: auto;
+}
+
+.palette__group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.palette__group-label {
+  padding: 8px 10px 2px;
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale, 1));
+  font-weight: 600;
 }
 
 .palette__item {
@@ -338,14 +475,23 @@ a {
   color: var(--text-2);
   border-radius: var(--radius-sm);
   background: transparent;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   text-align: left;
   cursor: pointer;
 }
 
+.palette__item:hover {
+  background: var(--hover-bg);
+}
+
 .palette__item.is-active {
   color: var(--text);
-  background: rgba(241, 236, 228, 0.07);
+  background: var(--selected-bg);
+  box-shadow: inset 2px 0 0 var(--selected-bar);
+}
+
+.palette__item.is-active .palette__label {
+  font-weight: 600;
 }
 
 .palette__icon {
@@ -362,7 +508,9 @@ a {
 }
 
 .palette__label {
-  flex: 1;
+  /* Basis sul contenuto: con basis 0 l'hint non si restringeva mai e
+     l'etichetta veniva troncata per prima. */
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   font-weight: 500;
@@ -371,16 +519,26 @@ a {
 }
 
 .palette__hint {
-  flex: 0 0 auto;
-  color: var(--faint);
-  font-size: 12px;
+  /* L'etichetta vince: a 375px l'hint lungo («Nessuna conversazione
+     ancora») troncava «Conversazioni» in «Conversazi…». Fattore di
+     restringimento alto: è l'hint a cedere spazio, non l'etichetta. */
+  flex: 0 10 auto;
+  min-width: 0;
+  /* Hint lunghi (prima richiesta di una conversazione) non devono
+     troncare il titolo: al massimo poco più di metà riga. */
+  max-width: 52%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale, 1));
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .palette__empty {
+  overflow-wrap: anywhere;
   padding: 24px 12px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   text-align: center;
 }
 
@@ -392,7 +550,7 @@ a {
   padding: 9px 14px;
   color: var(--muted);
   border-top: 1px solid var(--border-subtle);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
 }
 
 .palette__footer span {
@@ -448,7 +606,7 @@ a {
 .view-state__title {
   color: var(--text);
   font-family: var(--font-display);
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale, 1));
   font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.35;
@@ -457,14 +615,14 @@ a {
 .view-state__cause {
   max-width: 60ch;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
 .view-state__hint {
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   line-height: 1.45;
 }
 
@@ -496,21 +654,17 @@ a {
 
 @media (max-width: 980px) {
   .workspace {
-    padding: 24px 24px 28px;
+    padding: calc(24px * var(--density-scale, 1)) 24px calc(28px * var(--density-scale, 1));
   }
 }
 
 @media (max-width: 760px) {
-  .app-shell {
-    display: block;
-  }
-
   .workspace {
-    padding: 18px 16px 22px;
+    padding: calc(18px * var(--density-scale, 1)) 16px calc(22px * var(--density-scale, 1));
   }
 
   .page-head h1 {
-    font-size: 22px;
+    font-size: calc(22px * var(--text-scale, 1));
   }
 }
 
@@ -522,5 +676,134 @@ a {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+html[data-motion="ridotto"] *,
+html[data-motion="ridotto"] *::before,
+html[data-motion="ridotto"] *::after {
+  scroll-behavior: auto !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+/* Comandi rapidi «/» nel composer: stessa selezione della palette Ctrl K. */
+.slash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  /* Landscape basso: la lista scorre al suo interno invece di spingere
+     campo e Invia fuori schermo. */
+  max-height: min(176px, 40dvh);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.chat-composer .slash-list {
+  grid-column: 1 / -1;
+}
+
+/* Altezza molto bassa (320px, testo grande): la lista slash cede spazio
+   a campo e Invia, che devono restare in vista mentre si digita. */
+@media (max-height: 440px) {
+  .slash-list {
+    max-height: min(120px, 26dvh);
+  }
+}
+
+.slash-list__item {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 10px;
+  color: var(--text-2);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-size: calc(13px * var(--text-scale, 1));
+  text-align: left;
+  cursor: pointer;
+}
+
+.slash-list__item:hover {
+  background: var(--hover-bg);
+}
+
+.slash-list__item.is-active {
+  color: var(--text);
+  background: var(--selected-bg);
+  box-shadow: inset 2px 0 0 var(--selected-bar);
+}
+
+.slash-list__name {
+  flex: 0 0 auto;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: calc(13px * var(--text-scale, 1));
+  font-weight: 600;
+}
+
+.slash-list__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slash-list__item.is-active .slash-list__label {
+  font-weight: 600;
+}
+
+.slash-list__hint {
+  flex: 0 10 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale, 1));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slash-list__empty {
+  margin: 0;
+  padding: 12px;
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale, 1));
+}
+
+@media (max-height: 540px) {
+  .overlay--palette {
+    padding-top: 16px;
+  }
+}
+
+@media (max-width: 640px) {
+  .palette__hint {
+    max-width: 38%;
+  }
+}
+
+/* Su mobile il marker esempi sta già nella barra superiore: il chip in
+   barra di stato (sidebar compressa persistita) lo duplicherebbe e
+   raddoppierebbe l'altezza della barra. */
+@media (max-width: 760px) {
+  .status-bar__example {
+    display: none;
+  }
+}
+
+/* Rail anteprima aperta (>=1100px): anche la barra di stato cede i
+   380px del pannello, altrimenti Stato/Comandi finiscono sotto. */
+@media (min-width: 1100px) {
+  body.preview-rail-open .status-bar {
+    margin-right: 380px;
   }
 }
