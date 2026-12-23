@@ -60,7 +60,7 @@ export const providerStateLabels: Record<ProviderHealth, string> = {
 };
 
 export const keyStateLabels: Record<ProviderKeyState, string> = {
-  healthy: "Operativo",
+  healthy: "Operativa",
   cooldown: "In pausa",
   quarantined: "Bloccata",
 };

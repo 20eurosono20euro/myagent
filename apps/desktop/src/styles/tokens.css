@@ -12,8 +12,6 @@
   --surface: #1a1815;
   --surface-raised: #201d19;
   --surface-soft: rgba(241, 236, 228, 0.045);
-  --panel-top: #1a1815;
-  --panel-bottom: #1a1815;
 
   /* Inchiostro */
   --text: #f1ece4;
@@ -27,16 +25,28 @@
   --violet-400: #a793b6;
   --violet-500: #8b7899;
   --violet-600: #6d5d79;
-  --violet-700: #52465b;
 
   /* Stato: colori naturali, non fluorescenti. */
   --mint: #9db595;
-  --mint-soft: rgba(157, 181, 149, 0.12);
   --amber: #cfae7c;
   --amber-soft: rgba(207, 174, 124, 0.12);
-  --blue: #9aafba;
-  --blue-soft: rgba(154, 175, 186, 0.12);
   --rose: #c39c9e;
+
+  /* Primario unico (Invia Home e chat): crema caldo, mai bianco freddo. */
+  --primary-text: #17150f;
+  --primary-bg: #e9dfcd;
+  --primary-bg-hover: #f4ebdc;
+  --primary-bg-active: #ddd0ba;
+
+  /* Selezione unica ovunque (nav, recenti, palette, periodo Utilizzo):
+     fondo debole + barretta lilla; hover più debole, pressione più forte. */
+  --hover-bg: var(--surface-soft);
+  --active-bg: rgba(241, 236, 228, 0.1);
+  --selected-bg: rgba(241, 236, 228, 0.075);
+  --selected-bar: var(--violet-400);
+  --text-selection-bg: rgba(195, 179, 206, 0.3);
+  --scrollbar-thumb: rgba(241, 236, 228, 0.16);
+  --overlay-bg: rgba(8, 7, 6, 0.62);
 
   /* Bordi */
   --border: rgba(241, 236, 228, 0.11);
@@ -45,23 +55,73 @@
   --control-border: #7d7364;
 
   /* Raggi e ombre: pochi, discreti. */
+  --radius-xs: 4px;
   --radius-sm: 6px;
+  --radius-control: 8px;
   --radius-md: 10px;
   --radius-lg: 14px;
-  --radius-xl: 16px;
-  --shadow-panel: none;
   --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.35);
-  --shadow-violet: none;
 
   /* Movimento */
+  /* Scala titoli condivisa: h1 pagina e h2 sezione uguali in ogni vista
+     (la chat tiene un titolo più piccolo, è un documento non una pagina). */
+  --h1-size: clamp(
+    calc(22px * var(--text-scale, 1)),
+    calc(2vw * var(--text-scale, 1)),
+    calc(24px * var(--text-scale, 1))
+  );
+  --h2-size: calc(16px * var(--text-scale, 1));
+  --head-gap: 8px;
+
+  /* Aspetto (Impostazioni): valori predefiniti, sovrascritti in linea su
+     :root da state/displayPrefs quando l'utente sceglie altro. */
+  --text-scale: 1;
+  --doc-width: 980px;
+  --chat-width: 760px;
+  /* Densità (Aspetto): scala solo il ritmo verticale tra blocchi/messaggi.
+     Mai testo o altezze dei controlli: i target restano >= 40px. */
+  --density-scale: 1;
+
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --motion-fast: 120ms;
-  --motion-medium: 220ms;
+}
+
+/* Chi chiede più contrasto al sistema ottiene inchiostro e bordi più forti,
+   senza cambiare superfici o accento. */
+@media (prefers-contrast: more) {
+  :root {
+    --text-2: #e6ded0;
+    --muted: #c9c0b1;
+    --faint: #b8ae9f;
+    --border: rgba(241, 236, 228, 0.24);
+    --border-strong: rgba(241, 236, 228, 0.38);
+    --border-subtle: rgba(241, 236, 228, 0.16);
+    --control-border: #9a8d78;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
     --motion-fast: 0ms;
-    --motion-medium: 0ms;
   }
+}
+
+/* Scelta esplicita «Movimento ridotto» in Impostazioni > Aspetto:
+   stesso effetto della preferenza di sistema, anche se il sistema
+   non la dichiara. */
+:root[data-motion="ridotto"] {
+  --motion-fast: 0ms;
+}
+
+/* Scelta esplicita «Contrasto elevato» in Impostazioni > Aspetto:
+   inchiostro e bordi più forti della preferenza di sistema, anche
+   se il sistema non la dichiara. Superfici e accento invariati. */
+:root[data-contrast="elevato"] {
+  --text-2: #eee6d8;
+  --muted: #d8cfbe;
+  --faint: #c4b9a7;
+  --border: rgba(241, 236, 228, 0.3);
+  --border-strong: rgba(241, 236, 228, 0.45);
+  --border-subtle: rgba(241, 236, 228, 0.2);
+  --control-border: #a99a81;
 }

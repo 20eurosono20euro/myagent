@@ -21,41 +21,78 @@
 
 .sidebar__brand {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
-  padding: 2px 8px 14px;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 0 10px 8px;
 }
 
 .sidebar__name {
   color: var(--text);
   font-family: var(--font-display);
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale, 1));
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.2;
 }
 
+/* Comprimi/espandi barra laterale (solo desktop; su mobile è nascosto). */
+.sidebar__collapse {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  color: var(--muted);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease),
+    background var(--motion-fast) var(--ease);
+}
+
+.sidebar__collapse:hover {
+  color: var(--text);
+  background: var(--hover-bg);
+}
+
+.sidebar__collapse:active {
+  background: var(--active-bg);
+}
+
 .sidebar__nav {
   display: flex;
+  /* Non si comprime: ad altezza bassa scorre la sidebar (o il gruppo
+     conversazioni, vedi media max-height), mai target sotto 40px. */
+  flex: 0 0 auto;
   flex-direction: column;
   gap: 14px;
   min-width: 0;
 }
 
 .sidebar__new {
+  flex: 0 0 auto;
   width: 100%;
-  height: 40px;
+  /* Niente altezza fissa: a testo molto grande l'etichetta va su due
+     righe e sporgerebbe dal bordo. */
+  min-height: 40px;
   padding: 0 10px;
   gap: 8px;
   justify-content: flex-start;
-  border-color: var(--border);
-  font-size: 13px;
+  border-color: var(--control-border);
+  font-size: calc(13px * var(--text-scale, 1));
   font-weight: 500;
 }
 
 .sidebar__new[aria-current="page"] {
   color: var(--text);
-  border-color: var(--border);
-  background: var(--surface-soft);
+  border-color: var(--control-border);
+  background: var(--selected-bg);
+  box-shadow: inset 2px 0 0 var(--selected-bar);
+  font-weight: 600;
 }
 
 .sidebar__group {
@@ -68,7 +105,27 @@
 .sidebar__heading {
   padding: 0 8px 4px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.sidebar__date-group {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.sidebar__date-group + .sidebar__date-group {
+  margin-top: 10px;
+}
+
+.sidebar__date-heading {
+  padding: 0 8px 2px;
+  color: var(--faint);
+  font-size: calc(12px * var(--text-scale, 1));
   font-weight: 500;
   line-height: 1.3;
 }
@@ -81,14 +138,17 @@
 }
 
 .recent-link {
-  display: flex;
-  align-items: center;
+  display: block;
+  flex: 0 0 auto;
+  transition:
+    color var(--motion-fast) var(--ease),
+    background var(--motion-fast) var(--ease);
   min-height: 40px;
-  padding: 4px 8px;
+  padding: 11px 8px;
   overflow: hidden;
   color: var(--muted);
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   line-height: 1.35;
   text-decoration: none;
   text-overflow: ellipsis;
@@ -97,19 +157,72 @@
 
 .recent-link:hover {
   color: var(--text);
-  background: var(--surface-soft);
+  background: var(--hover-bg);
+}
+
+.recent-link:active,
+.sidebar__link:active,
+.sidebar__search:active,
+.example-toggle:active {
+  background: var(--active-bg);
 }
 
 .recent-link.is-active {
   color: var(--text);
-  background: rgba(241, 236, 228, 0.06);
+  background: var(--selected-bg);
+  box-shadow: inset 2px 0 0 var(--selected-bar);
   font-weight: 600;
+}
+
+/* Riga conversazione con pulsante «Fissa» (pattern cronologia):
+   il link cede spazio, il pulsante resta un target pieno da 40px. */
+.sidebar__recent-item {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sidebar__recent-item .recent-link {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.recent-pin {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 40px;
+  min-height: 40px;
+  padding: 0;
+  color: var(--faint);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease),
+    background var(--motion-fast) var(--ease);
+}
+
+.recent-pin:hover {
+  color: var(--text);
+  background: var(--hover-bg);
+}
+
+.recent-pin:active {
+  background: var(--active-bg);
+}
+
+.recent-pin.is-pinned {
+  color: var(--text);
+  background: var(--selected-bg);
 }
 
 .sidebar__empty {
   padding: 4px 8px;
   color: var(--faint);
-  font-size: 12.5px;
+  font-size: calc(13px * var(--text-scale, 1));
   line-height: 1.45;
 }
 
@@ -120,24 +233,25 @@
 
 .sidebar__search {
   display: flex;
+  flex: 0 0 auto;
   gap: 8px;
   align-items: center;
   width: 100%;
   min-height: 40px;
-  margin-top: 10px;
+  margin-top: 0;
   padding: 0 8px;
   color: var(--muted);
-  border-top: 1px solid var(--border-subtle);
+  border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  font-size: 12.5px;
+  font-size: calc(13px * var(--text-scale, 1));
   text-align: left;
   cursor: pointer;
 }
 
 .sidebar__search:hover {
   color: var(--text);
-  background: var(--surface-soft);
+  background: var(--hover-bg);
 }
 
 .sidebar__search kbd {
@@ -146,6 +260,7 @@
 
 .sidebar__secondary {
   display: flex;
+  flex: 0 0 auto;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
@@ -153,13 +268,16 @@
 
 .sidebar__link {
   display: flex;
+  transition:
+    color var(--motion-fast) var(--ease),
+    background var(--motion-fast) var(--ease);
   gap: 8px;
   align-items: center;
   min-height: 40px;
   padding: 0 8px;
   color: var(--muted);
   border-radius: var(--radius-sm);
-  font-size: 12.5px;
+  font-size: calc(13px * var(--text-scale, 1));
   text-decoration: none;
 }
 
@@ -170,16 +288,19 @@
 
 .sidebar__link:hover {
   color: var(--text);
-  background: var(--surface-soft);
+  background: var(--hover-bg);
 }
 
-.sidebar__link[aria-current="page"] {
+.sidebar__link[aria-current="page"],
+.sidebar__link.is-active {
   color: var(--text);
-  background: rgba(241, 236, 228, 0.06);
-  font-weight: 500;
+  background: var(--selected-bg);
+  box-shadow: inset 2px 0 0 var(--selected-bar);
+  font-weight: 600;
 }
 
-.sidebar__link[aria-current="page"] svg {
+.sidebar__link[aria-current="page"] svg,
+.sidebar__link.is-active svg {
   color: var(--text-2);
 }
 
@@ -191,17 +312,52 @@
 }
 
 .sidebar__status {
-  margin-top: 8px;
-  padding: 0 8px;
+  display: flex;
+  flex: 0 0 auto;
+  gap: 7px;
+  align-items: center;
+  margin-top: 10px;
+  padding: 10px 8px 0;
+  border-top: 1px solid var(--border-subtle);
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   line-height: 1.4;
+}
+
+/* Pallino di connessione: accompagna l'etichetta testuale, mai da solo. */
+.sidebar__status-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar__status-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+
+.sidebar__status-dot--collegato {
+  background: var(--mint);
+}
+
+.sidebar__status-dot--collegamento,
+.sidebar__status-dot--riconnessione {
+  background: var(--amber);
+}
+
+.sidebar__status-dot--errore {
+  background: var(--rose);
 }
 
 /* Marker unico della modalità esempio: resta nella sidebar sticky, quindi è
    visibile su desktop e mobile in tutte le viste. */
 .sidebar__example-marker {
   display: flex;
+  flex: 0 0 auto;
   gap: 6px;
   align-items: flex-start;
   margin: 8px 0 2px;
@@ -210,7 +366,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--amber-soft);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   line-height: 1.4;
 }
 
@@ -234,7 +390,7 @@
   color: var(--muted);
   border-radius: var(--radius-sm);
   background: transparent;
-  font-size: 12.5px;
+  font-size: calc(13px * var(--text-scale, 1));
   text-align: left;
   cursor: pointer;
   transition:
@@ -244,7 +400,7 @@
 
 .example-toggle:hover {
   color: var(--text);
-  background: var(--surface-soft);
+  background: var(--hover-bg);
 }
 
 .example-toggle__label {
@@ -296,14 +452,15 @@
   width: 100%;
   max-width: 720px;
   margin: 0 auto;
-  padding: clamp(12px, 6vh, 64px) 0 32px;
+  /* Stessa y dell'h1 delle altre viste: niente abbassamento extra. */
+  padding: 0 0 32px;
 }
 
 .start-view__title {
-  margin-bottom: 8px;
+  margin-bottom: var(--head-gap);
   color: var(--text);
   font-family: var(--font-display);
-  font-size: 24px;
+  font-size: var(--h1-size);
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.25;
@@ -313,7 +470,7 @@
   max-width: 56ch;
   margin-bottom: 22px;
   color: var(--muted);
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale, 1));
   line-height: 1.5;
 }
 
@@ -334,7 +491,7 @@
   border-radius: var(--radius-md);
   background: var(--surface);
   font-family: var(--font-body);
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale, 1));
   line-height: 1.55;
 }
 
@@ -347,29 +504,109 @@
   outline-offset: 2px;
 }
 
-.start-composer__footer {
+/* Chip suggerimento: target pieno 40px, bordo di controllo, hover neutro;
+   il lilla resta a focus/selezione. */
+.start-suggestions {
   display: flex;
   flex-wrap: wrap;
+  gap: 8px;
+}
+
+.start-suggestions__chip {
+  min-height: 40px;
+  padding: 8px 14px;
+  color: var(--text-2);
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-family: var(--font-body);
+  font-size: calc(13px * var(--text-scale, 1));
+  line-height: 1.35;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.start-suggestions__chip:hover {
+  color: var(--text);
+  background: var(--hover-bg);
+}
+
+.start-suggestions__chip:active {
+  background: var(--surface-raised);
+}
+
+.start-suggestions__chip:focus-visible {
+  outline: 2px solid var(--violet-300);
+  outline-offset: 2px;
+}
+
+/* Allega testo: pulsante reale con icona, target pieno come le altre azioni. */
+.text-attach-input {
+  display: none;
+}
+
+.text-attach {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 0 auto;
+}
+
+/* Trascinamento file sopra il composer: contorno tratteggiato, niente glow. */
+.start-composer.is-dropping,
+.chat-composer.is-dropping {
+  outline: 2px dashed var(--violet-300);
+  outline-offset: 4px;
+}
+
+.start-composer__footer {
+  display: flex;
+  /* Niente wrap: quando il contatore caratteri compare (≥3.600) è la
+     nota ad andare a capo, Invia non scende mentre si scrive. */
+  flex-wrap: nowrap;
   gap: 10px 16px;
   align-items: center;
   justify-content: space-between;
 }
 
+.start-composer__footer .start-note {
+  min-width: 0;
+}
+
+.start-composer__footer .button {
+  flex: 0 0 auto;
+}
+
+/* Stretto: il contatore (aria-hidden) va su riga propria invece di
+   schiacciare la nota a ~55px a 320px; Invia resta in prima riga. */
+@media (max-width: 700px) {
+  .start-composer__footer {
+    flex-wrap: wrap;
+  }
+
+  .start-composer__footer .start-note {
+    flex: 1 1 180px;
+  }
+
+  .start-composer__count {
+    flex: 1 1 100%;
+    order: 3;
+    text-align: right;
+  }
+}
+
 .start-note {
+  overflow-wrap: anywhere;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12.5px * var(--text-scale, 1));
   line-height: 1.45;
 }
 
-.start-feedback {
-  margin: 0;
-  padding: 10px 12px;
+/* Feedback: stessa taglia della nota, cambia solo peso e inchiostro,
+   così il footer non salta al primo Invia. */
+.start-note--feedback {
   color: var(--text-2);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--surface-soft);
-  font-size: 13px;
-  line-height: 1.45;
+  font-weight: 500;
 }
 
 /* Esempi in Home: secondari rispetto al composer, con nomi generici. */
@@ -386,7 +623,7 @@
 .start-examples__title {
   color: var(--text-2);
   font-family: var(--font-body);
-  font-size: 13px;
+  font-size: calc(14px * var(--text-scale, 1));
   font-weight: 600;
   letter-spacing: 0;
   line-height: 1.35;
@@ -401,19 +638,150 @@
 
 .start-examples__link {
   display: flex;
+  gap: 8px;
   align-items: center;
+  justify-content: space-between;
   min-height: 40px;
   padding: 4px 8px;
   color: var(--muted);
   border-radius: var(--radius-sm);
-  font-size: 13.5px;
+  font-size: calc(13px * var(--text-scale, 1));
   line-height: 1.4;
   text-decoration: none;
 }
 
 .start-examples__link:hover {
   color: var(--text);
-  background: var(--surface-soft);
+  background: var(--hover-bg);
+}
+
+.start-examples__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.start-examples__chevron {
+  flex: 0 0 auto;
+  color: var(--faint);
+}
+
+.start-examples__link:hover .start-examples__chevron,
+.start-examples__link:focus-visible .start-examples__chevron {
+  color: var(--muted);
+}
+
+/* Guida iniziale: passi con stato testuale e azione reale, sotto il
+   composer; si nasconde in modo persistente (riapribile da Stato). */
+
+.start-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.start-guide__head {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.start-guide__title {
+  color: var(--text-2);
+  font-family: var(--font-body);
+  font-size: calc(14px * var(--text-scale, 1));
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.start-guide__steps {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.start-guide__step {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+  padding: 8px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.start-guide__step:first-child {
+  border-top: 0;
+}
+
+.start-guide__state {
+  flex: 0 0 auto;
+  min-width: 64px;
+  padding: 3px 8px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  font-size: calc(12px * var(--text-scale, 1));
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.start-guide__state--done {
+  color: var(--mint);
+  border-color: var(--mint);
+}
+
+.start-guide__copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.start-guide__label {
+  color: var(--text);
+  font-size: calc(13.5px * var(--text-scale, 1));
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.start-guide__detail {
+  color: var(--muted);
+  font-size: calc(12.5px * var(--text-scale, 1));
+  line-height: 1.45;
+}
+
+.start-guide__step .button {
+  flex: 0 0 auto;
+}
+
+/* Stretto: l'azione va sotto il testo invece di schiacciarlo. */
+@media (max-width: 560px) {
+  .start-guide__step {
+    flex-wrap: wrap;
+  }
+
+  .start-guide__copy {
+    flex: 1 1 calc(100% - 76px);
+  }
+
+  .start-guide__step .button {
+    margin-left: 0;
+  }
+}
+
+/* Stato vuoto Home: secondario, sotto il composer. */
+.start-view .view-state {
+  margin: 20px 0 0;
 }
 
 /* Opzioni avanzate: chiuse di default. */
@@ -423,14 +791,15 @@
 }
 
 .start-advanced__summary {
-  display: inline-flex;
+  display: flex;
+  width: 100%;
   gap: 6px;
   align-items: center;
   min-height: 40px;
   padding: 8px 0;
   color: var(--muted);
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   font-weight: 500;
   list-style: none;
   cursor: pointer;
@@ -442,6 +811,19 @@
 
 .start-advanced__summary:hover {
   color: var(--text);
+}
+
+/* Stato non predefinito visibile anche a pannello chiuso. */
+.start-advanced__state {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.start-composer__count {
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale, 1));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .start-advanced__chevron {
@@ -461,26 +843,7 @@
   padding: 4px 0 14px;
 }
 
-/* Campi, opzioni, switch, autonomia --------------------------------------- */
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-
-.field--fieldset {
-  padding: 0;
-  border: 0;
-}
-
-.field__label {
-  padding: 0;
-  color: var(--text-2);
-  font-size: 12.5px;
-  font-weight: 600;
-}
+/* Campi, opzioni, switch, permessi ---------------------------------------- */
 
 .option-row {
   display: flex;
@@ -490,6 +853,7 @@
 }
 
 .option-row--select {
+  flex-wrap: wrap;
   align-items: center;
 }
 
@@ -504,30 +868,34 @@
 .option-row__label,
 .option-row--select label {
   color: var(--text);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   font-weight: 500;
 }
 
 .option-row__description {
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   line-height: 1.45;
 }
 
-.option-row.is-disabled .option-row__label {
-  color: var(--muted);
+.option-row.is-disabled .option-row__label,
+.option-row--select.is-disabled label {
+  /* Etichetta leggibile anche da disabilitata; la descrizione resta muted. */
+  color: var(--text-2);
 }
 
 .option-row select {
+  /* Colonna controlli coerente con switch e select permesso a destra. */
+  width: min(340px, 100%);
   min-width: 0;
   height: 40px;
   padding: 0 8px;
   color: var(--text);
   border: 1px solid var(--control-border);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg-deep);
   font-family: var(--font-body);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--text-scale, 1));
 }
 
 .option-row select:disabled {
@@ -584,59 +952,130 @@
 }
 
 .switch:disabled {
-  opacity: 0.55;
   cursor: not-allowed;
 }
 
+.switch:disabled::before {
+  border-color: var(--border-strong);
+  background: transparent;
+}
+
 .switch:disabled .switch__thumb {
-  background: var(--muted);
+  background: var(--faint);
+}
+
+/* Livello di permesso nel composer: etichetta, selettore e conseguenza
+   sulla stessa riga; su schermi stretti la conseguenza va a capo. */
+.start-permission {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  min-width: 0;
+}
+
+.start-permission__label {
+  color: var(--muted);
+  font-size: calc(12.5px * var(--text-scale, 1));
+  font-weight: 500;
+}
+
+.start-permission__select {
+  flex: 0 1 auto;
+}
+
+.start-permission__scope {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: 1.45;
+}
+
+.start-permission__short {
+  /* Base 200px: a 761px la conseguenza resta sulla riga del selettore
+     invece di andare a capo da sola sotto i Permessi. */
+  flex: 1 1 200px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: 1.45;
+}
+
+/* Accesso completo non deve sembrare una scelta come le altre. */
+.start-permission--danger .start-permission__select {
+  border-color: var(--amber);
+}
+
+.start-permission--danger .start-permission__short {
+  color: var(--amber);
+  font-weight: 600;
 }
 
 .permission-select {
-  width: 100%;
+  width: auto;
+  max-width: 100%;
   height: 40px;
   padding: 0 10px;
   color: var(--text);
   border: 1px solid var(--control-border);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg-deep);
   font-family: var(--font-body);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
 }
 
 .permission-select:focus-visible {
   border-color: var(--violet-300);
 }
 
-.autonomy-description {
-  min-height: 36px;
-  margin: 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
+/* Su desktop i thread di esempio sono già in sidebar: la lista in Home
+   serve solo dove il gruppo sidebar è nascosto (≤760px). */
+@media (min-width: 761px) {
+  .start-examples {
+    display: none;
+  }
 }
 
 /* Responsive --------------------------------------------------------------- */
 
 @media (max-width: 760px) {
-  /* Altezze della barra sticky: conversation.css le usa per il composer. */
+  /* Shell a colonna alta quanto il viewport: la barra mobile prende
+     l'altezza che le serve (etichette lunghe, zoom) e il workspace scorre
+     sotto. Niente altezze fisse da tenere sincronizzate a mano. */
   .app-shell {
-    --mobile-header-height: 105px;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
   }
 
-  .app-shell--example {
-    --mobile-header-height: 144px;
+  .app-main {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .workspace {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
   }
 
   .sidebar {
-    position: sticky;
+    flex: 0 0 auto;
+    position: static;
     top: 0;
     z-index: 20;
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    /* Ordine visivo = ordine DOM/tab: brand, Nuova, Cerca, sezioni,
+       stato, marker, switch. Prima Nuova (seconda riga) riceveva il
+       focus prima di Cerca/sezioni (prima riga): salto visivo. */
+    grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-areas:
-      "brand status search secondary"
-      "nav nav toggle toggle";
+      "brand new search"
+      "secondary status toggle";
     gap: 8px 6px;
     align-items: center;
     height: auto;
@@ -649,9 +1088,9 @@
 
   .sidebar--example {
     grid-template-areas:
-      "brand status search secondary"
-      "nav nav toggle toggle"
-      "marker marker marker marker";
+      "brand new search"
+      "secondary status toggle"
+      "marker marker marker";
   }
 
   .sidebar__brand {
@@ -659,27 +1098,43 @@
     padding: 0;
   }
 
-  .sidebar__name {
-    font-size: 14px;
+  /* La barra mobile è già compatta: niente compressione da offrire. */
+  .sidebar__collapse {
+    display: none;
   }
 
+  .sidebar__name {
+    font-size: calc(14px * var(--text-scale, 1));
+  }
+
+  /* Cerca sta nel nav (desktop: sotto Nuova conversazione); su mobile il
+     nav si dissolve e i figli prendono le loro grid-area. */
   .sidebar__nav {
-    grid-area: nav;
-    flex-direction: row;
-    gap: 0;
-    align-items: center;
-    min-width: 0;
+    display: contents;
   }
 
   .sidebar__new {
+    grid-area: new;
     flex: 1 1 auto;
     width: auto;
     min-width: 0;
-    height: 40px;
+    min-height: 40px;
     padding: 0 8px;
     gap: 5px;
-    font-size: 12px;
+    justify-content: center;
+    font-size: calc(12px * var(--text-scale, 1));
     white-space: nowrap;
+  }
+
+  /* Etichette corte sulla barra stretta: i nomi accessibili completi
+     restano negli aria-label di Sidebar.tsx. */
+  .sidebar__new-more,
+  .example-toggle__verb {
+    display: none;
+  }
+
+  .example-toggle__label {
+    text-transform: capitalize;
   }
 
   /* Gli esempi si aprono da Home e dal select in Conversazione; la barra
@@ -723,12 +1178,18 @@
 
   .sidebar__status {
     grid-area: status;
-    justify-self: end;
+    /* Stretch + min-width 0: con justify-self start la cella si
+       dimensionava sul testo e copriva lo switch a 256px. */
+    justify-self: stretch;
+    justify-content: flex-start;
+    min-width: 0;
+    overflow: hidden;
     margin: 0;
     padding: 0 2px;
-    font-size: 12px;
-    text-align: right;
-    white-space: nowrap;
+    border-top: 0;
+    font-size: calc(12px * var(--text-scale, 1));
+    text-align: left;
+    overflow-wrap: anywhere;
   }
 
   .sidebar__example-marker {
@@ -744,24 +1205,173 @@
     margin: 0;
     padding: 0 2px;
     gap: 6px;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale, 1));
   }
 
   .start-view {
-    padding-top: 8px;
+    padding-top: 0;
   }
 
   .start-view__title {
-    font-size: 22px;
+    font-size: calc(22px * var(--text-scale, 1));
   }
 
   .start-composer__input {
-    font-size: 16px;
+    font-size: calc(16px * var(--text-scale, 1));
   }
 }
 
-/* Barra mobile più larga: le voci secondarie tornano con l'etichetta. */
-@media (min-width: 520px) and (max-width: 760px) {
+/* Viewport basso: Home compatta così Invia resta sopra la piega anche
+   a 256px e in landscape basso; target invariati (40px). */
+@media (max-height: 540px) {
+  /* Landscape basso: la lede cede il posto al composer, Invia sopra
+     la piega anche a 640x320 (audit 2026-12-23). */
+  .start-view__lede {
+    display: none;
+  }
+
+  .start-view__title {
+    margin-bottom: 8px;
+  }
+
+  .start-view__lede {
+    margin-bottom: 12px;
+  }
+
+  .start-composer {
+    gap: 8px;
+  }
+
+  .start-composer__input {
+    /* rows=4 darebbe ~125px: a viewport basso il campo si accorcia
+       (resta ridimensionabile e scorrevole). */
+    height: 56px;
+    min-height: 48px;
+  }
+
+  /* Suggerimenti nascosti a viewport basso: sono scorciatoie, il
+     composer con Permessi e Invia ha la precedenza sulla piega. */
+  .start-suggestions {
+    display: none;
+  }
+}
+
+@media (max-width: 460px) and (max-height: 540px) {
+  /* A 256px la lede occupa cinque righe: cede il posto al composer. */
+  .start-view__lede {
+    display: none;
+  }
+
+  /* Stato connessione su una riga: a 256px si spezzava in tre. */
+  .sidebar__status-label {
+    white-space: nowrap;
+  }
+
+  /* Permessi: etichetta e selettore sulla stessa riga, conseguenza
+     sotto a tutta larghezza ma senza impilare tre blocchi. */
+  .start-permission__select {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+
+  .start-permission__short {
+    flex-basis: 100%;
+  }
+
+  /* Nota su riga propria sotto le azioni: affiancata si schiacciava
+     a 7px a 256px e si sovrapponeva ad Allega testo (audit
+     2026-12-23). Campo più basso per tenere Invia sopra la piega. */
+  .start-composer__input {
+    height: 56px;
+    min-height: 48px;
+  }
+
+  .start-composer__footer {
+    flex-wrap: wrap;
+  }
+
+  .start-composer__footer .start-note {
+    flex: 1 1 100%;
+    order: 3;
+  }
+}
+
+/* Viewport basso: barra mobile più compatta, target invariati (40px). */
+@media (max-width: 760px) and (max-height: 540px) {
+  .sidebar {
+    gap: 4px 6px;
+    padding: 6px 10px;
+  }
+
+  /* Landscape basso: meno padding verticale, più thread visibile. */
+  .workspace {
+    padding-top: 10px;
+    padding-bottom: 12px;
+  }
+
+  .sidebar__example-marker {
+    padding: 4px 8px;
+  }
+}
+
+/* Permessi a tutta larghezza su stretto: il valore scelto (controllo
+   di sicurezza) non deve troncarsi a 256px (audit 2026-12-23). */
+@media (max-width: 360px) {
+  .start-permission__label {
+    flex: 1 1 100%;
+  }
+
+  .start-permission__select {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+}
+
+/* Barra mobile larga (≥640px): una riga sola per brand/Nuova/Cerca/
+   sezioni con etichette intere, stato e switch sotto; il marker esempio
+   sta tra stato e switch (ordine DOM) senza una terza riga, così in
+   landscape basso il thread non viene schiacciato a zero. */
+@media (min-width: 640px) and (max-width: 760px) {
+  .sidebar {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "brand new search secondary"
+      "status status toggle toggle";
+  }
+
+  .sidebar--example {
+    grid-template-areas:
+      "brand new search secondary"
+      "status marker marker toggle";
+  }
+
+  .example-toggle {
+    justify-self: end;
+  }
+
+  .sidebar__example-marker {
+    align-self: center;
+  }
+
+  .sidebar__new-more,
+  .example-toggle__verb {
+    display: inline;
+  }
+
+  .example-toggle__label {
+    text-transform: none;
+  }
+
+  .sidebar__search {
+    gap: 6px;
+    width: auto;
+    padding: 0 10px;
+  }
+
+  .sidebar__search-label {
+    display: inline;
+  }
+
   .sidebar__link {
     gap: 6px;
     width: auto;
@@ -770,5 +1380,186 @@
 
   .sidebar__link-label {
     display: inline;
+  }
+}
+
+/* Fascia 761–980px: sidebar più snella e padding workspace ridotto,
+   così la colonna contenuto non crolla di ~200px appena sopra il
+   breakpoint mobile (553px a 761px prima, ~529px utili dopo). */
+@media (min-width: 761px) and (max-width: 980px) {
+  .app-shell {
+    grid-template-columns: 192px minmax(0, 1fr);
+  }
+
+  .sidebar {
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+
+  .workspace {
+    padding-right: 20px;
+    padding-left: 20px;
+  }
+}
+
+/* Sidebar desktop in altezza ridotta (landscape/zoom 200%): marker
+   esempio e switch devono restare visibili senza scorrere la sidebar;
+   a scorrere è solo l'elenco conversazioni. Target invariati (40px). */
+@media (min-width: 761px) and (max-height: 600px) {
+  .sidebar {
+    padding-top: 10px;
+    padding-bottom: 8px;
+    overflow-y: hidden;
+  }
+
+  .sidebar__brand {
+    padding-bottom: 8px;
+  }
+
+  .sidebar__nav {
+    flex: 0 1 auto;
+    gap: 8px;
+    min-height: 0;
+  }
+
+  .sidebar__group {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .sidebar__spacer {
+    flex: 1 1 0;
+    min-height: 4px;
+  }
+
+  .sidebar__status {
+    margin-top: 4px;
+    padding-top: 6px;
+  }
+
+  .sidebar__example-marker {
+    margin-top: 4px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+}
+
+/* Altezza estrema (landscape basso, zoom 400%, testo molto grande): le
+   righe fisse superano il viewport e overflow hidden renderebbe switch
+   e sezioni irraggiungibili. Qui scorre tutta la sidebar. */
+@media (min-width: 761px) and (max-height: 400px) {
+  .sidebar {
+    overflow-y: auto;
+  }
+}
+
+/* Barra laterale compressa a icone (pattern personalizzazione ClawUI):
+   solo desktop, scelta salvata su dispositivo. Le etichette restano nei
+   nomi accessibili e nei title; la lista conversazioni sparisce del tutto
+   (display:none la toglie anche dall'ordine di tabulazione), il marker
+   esempio resta annunciato ma non occupa la colonna. */
+@media (min-width: 761px) {
+  /* 61px: con padding 10+10 e bordo 1px restano 40px utili ai target. */
+  .app-shell--collapsed {
+    grid-template-columns: 61px minmax(0, 1fr);
+  }
+
+  .sidebar--collapsed {
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+
+  .sidebar--collapsed .sidebar__brand {
+    justify-content: center;
+    padding-left: 0;
+  }
+
+  .sidebar--collapsed .sidebar__name,
+  .sidebar--collapsed .sidebar__new span,
+  .sidebar--collapsed .sidebar__search-label,
+  .sidebar--collapsed .sidebar__search kbd,
+  .sidebar--collapsed .sidebar__link-label,
+  .sidebar--collapsed .sidebar__status-label,
+  .sidebar--collapsed .example-toggle__label {
+    display: none;
+  }
+
+  .sidebar--collapsed .sidebar__group {
+    display: none;
+  }
+
+  .sidebar--collapsed .sidebar__new,
+  .sidebar--collapsed .sidebar__search,
+  .sidebar--collapsed .sidebar__link {
+    justify-content: center;
+    padding-right: 0;
+    padding-left: 0;
+  }
+
+  .sidebar--collapsed .sidebar__status {
+    justify-content: center;
+    padding-right: 0;
+    padding-left: 0;
+  }
+
+  .sidebar--collapsed .sidebar__example-marker {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .sidebar--collapsed .example-toggle {
+    justify-content: center;
+    padding-right: 0;
+    padding-left: 0;
+  }
+}
+
+/* Altezza molto bassa su mobile (landscape stretto, zoom alto): barra di
+   stato nascosta (connessione/vista già nella barra superiore, Comandi
+   resta su Cerca) e paddings compatti, altrimenti intestazione+Trova+
+   composer superano il workspace e il thread si schiaccia a zero. */
+@media (max-width: 760px) and (max-height: 440px) {
+  .status-bar {
+    display: none;
+  }
+
+  .sidebar {
+    gap: 3px 6px;
+    padding: 4px 10px;
+  }
+
+  .sidebar__example-marker {
+    padding: 2px 8px;
+    font-size: calc(12px * var(--text-scale, 1));
+    line-height: 1.25;
+  }
+
+  .workspace {
+    padding: 4px 12px;
+  }
+
+  .chat-head {
+    padding-bottom: 4px;
+  }
+
+  .chat-find {
+    padding: 3px 0;
+  }
+
+  .chat-composer {
+    gap: 2px 10px;
+    padding-top: 4px;
+  }
+
+  .chat-composer__notice {
+    line-height: 1.25;
   }
 }

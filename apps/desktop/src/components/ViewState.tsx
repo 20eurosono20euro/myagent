@@ -44,17 +44,21 @@ export function ViewState({ kind, title, cause, action, hint }: ViewStateProps) 
   return (
     <section
       className={`view-state view-state--${kind}`}
-      role={stateRoles[kind]}
       aria-labelledby={titleId}
     >
       <span className="view-state__icon" aria-hidden="true">
         <Icon size={18} strokeWidth={1.75} />
       </span>
       <div className="view-state__copy">
-        <h2 className="view-state__title" id={titleId}>
-          {title}
-        </h2>
-        <p className="view-state__cause">{cause}</p>
+        {/* Live region solo sul testo: titolo e azione restano fuori,
+            altrimenti l'annuncio include il pulsante e la sezione
+            perde la sua semantica. */}
+        <div role={stateRoles[kind]}>
+          <h2 className="view-state__title" id={titleId}>
+            {title}
+          </h2>
+          <p className="view-state__cause">{cause}</p>
+        </div>
         {hint ? <p className="view-state__hint">{hint}</p> : null}
         {action ? <div className="view-state__action">{action}</div> : null}
       </div>

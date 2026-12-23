@@ -9,15 +9,17 @@
 
 .chat-view {
   /* Altezza disponibile: padding del workspace dello shell (niente topbar). */
-  --chat-viewport-gap: 60px;
+  /* Padding workspace (28+32) + barra di stato (altezza reale misurata,
+     può andare a capo: vedi StatusBar). */
+  --chat-viewport-gap: calc(60px * var(--density-scale, 1) + var(--status-bar-height, 41px));
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-width: 760px;
+  max-width: var(--chat-width, 760px);
   height: calc(100vh - var(--chat-viewport-gap));
   height: calc(100dvh - var(--chat-viewport-gap));
   min-width: 0;
-  min-height: 320px;
+  min-height: 0;
   margin: 0 auto;
 }
 
@@ -46,10 +48,17 @@
   overflow-wrap: anywhere;
   color: var(--text);
   font-family: var(--font-display);
-  font-size: 21px;
+  font-size: calc(21px * var(--text-scale, 1));
   font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.25;
+}
+
+.chat-head__meta {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: 1.4;
 }
 
 .chat-head__controls {
@@ -80,12 +89,12 @@
   padding: 0 28px 0 10px;
   overflow: hidden;
   color: var(--text-2);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
   outline: none;
   background-color: transparent;
   font-family: var(--font-body);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -95,7 +104,7 @@
 
 .chat-select select:hover {
   color: var(--text);
-  border-color: var(--border-strong);
+  border-color: var(--muted);
 }
 
 .chat-select select:focus-visible {
@@ -127,9 +136,188 @@
   border: 0;
 }
 
+
+/* Trova nella conversazione ---------------------------------------------- */
+
+.chat-find-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 6px;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 12px;
+  color: var(--text-2);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  background: transparent;
+  font-family: var(--font-body);
+  font-size: calc(13px * var(--text-scale, 1));
+  cursor: pointer;
+}
+
+.chat-find-button:hover {
+  color: var(--text);
+  border-color: var(--muted);
+  background: var(--hover-bg);
+}
+
+.chat-find-button:active {
+  background: var(--active-bg);
+}
+
+.chat-find-button:focus-visible,
+.chat-find__step:focus-visible {
+  outline: 2px solid var(--violet-300);
+  outline-offset: 2px;
+}
+
+.chat-export-feedback {
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale, 1));
+}
+
+.chat-find {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.chat-find input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px;
+  color: var(--text);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  outline: none;
+  background: transparent;
+  font-family: var(--font-body);
+  font-size: calc(14px * var(--text-scale, 1));
+}
+
+.chat-find input:focus-visible {
+  border-color: var(--border-strong);
+  outline: 2px solid var(--violet-300);
+  outline-offset: 2px;
+}
+
+/* Rinomina conversazione (pattern cronologia DeepSeek) ------------------- */
+
+.chat-rename {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  align-items: center;
+  min-width: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.chat-rename__label {
+  flex: 0 0 auto;
+  color: var(--text-2);
+  font-size: calc(13px * var(--text-scale, 1));
+  font-weight: 600;
+}
+
+.chat-rename__input {
+  flex: 1 1 220px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px;
+  color: var(--text);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  outline: none;
+  background: transparent;
+  font-family: var(--font-body);
+  font-size: calc(14px * var(--text-scale, 1));
+}
+
+.chat-rename__input:focus-visible {
+  border-color: var(--border-strong);
+  outline: 2px solid var(--violet-300);
+  outline-offset: 2px;
+}
+
+.chat-rename__hint {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale, 1));
+}
+
+.chat-rename__actions {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-left: auto;
+}
+
+.chat-rename-feedback {
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale, 1));
+}
+
+.chat-find__count {
+  flex: 0 0 auto;
+  min-width: 0;
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale, 1));
+  white-space: nowrap;
+}
+
+.chat-find__step {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  color: var(--text-2);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  background: transparent;
+  cursor: pointer;
+}
+
+.chat-find__step:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--muted);
+  background: var(--hover-bg);
+}
+
+.chat-find__step:disabled {
+  color: var(--faint);
+  border-color: var(--border);
+  cursor: default;
+}
+
+.chat-find-mark {
+  padding: 0 1px;
+  color: inherit;
+  border-radius: var(--radius-xs);
+  background: var(--text-selection-bg);
+}
+
+.chat-find-mark--active {
+  color: var(--primary-text);
+  background: var(--violet-300);
+}
+
 /* Thread ------------------------------------------------------------------ */
 
 .chat-thread {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -137,14 +325,88 @@
   min-height: 0;
 }
 
+/* Timeline dei prompt: rail sottile a destra, un marker per richiesta
+   utente caricata. Lo spazio è riservato nel padding del thread, così il
+   testo non scorre mai sotto i marker. */
+.chat-thread--with-rail .chat-thread__scroll {
+  padding-right: 54px;
+}
+
+.chat-prompt-rail {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  z-index: 1;
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  transform: translateY(-50%);
+}
+
+.chat-prompt-rail__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-prompt-rail__marker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+}
+
+.chat-prompt-rail__marker:hover {
+  background: var(--hover-bg);
+}
+
+.chat-prompt-rail__marker:active {
+  background: var(--active-bg);
+}
+
+.chat-prompt-rail__marker:focus-visible {
+  outline: 2px solid var(--violet-300);
+  outline-offset: -2px;
+}
+
+.chat-prompt-rail__tick {
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--faint);
+  transition:
+    width var(--motion-fast) var(--ease),
+    background var(--motion-fast) var(--ease);
+}
+
+.chat-prompt-rail__marker:hover .chat-prompt-rail__tick {
+  background: var(--text-2);
+}
+
+/* Prompt corrente: tick più lungo e lilla, come le altre selezioni. */
+.chat-prompt-rail__marker--active .chat-prompt-rail__tick {
+  width: 22px;
+  background: var(--selected-bar);
+}
+
 .chat-thread__scroll {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 24px;
+  gap: calc(24px * var(--density-scale, 1));
   min-width: 0;
   min-height: 0;
-  padding: 22px 4px 18px 2px;
+  /* 14px ai lati: il messaggio sporge di 10px (margine negativo) e
+     outline di focus/evidenziazione devono restare dentro. */
+  padding: calc(22px * var(--density-scale, 1)) 14px calc(18px * var(--density-scale, 1));
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -152,6 +414,25 @@
 .chat-msg {
   flex: 0 0 auto;
   min-width: 0;
+  /* Padding compensato dal margine: l'evidenziazione da timeline/focus ha
+     aria attorno al testo senza spostare il layout dei messaggi. */
+  margin: -6px -10px;
+  padding: 6px 10px;
+  /* Salto dalla timeline: il messaggio non si incolla al bordo alto. */
+  scroll-margin-top: 12px;
+  border-radius: var(--radius-sm);
+}
+
+/* Arrivo da un marker della timeline: evidenziazione temporanea, poi il
+   focus (che segue il salto) resta l'indicatore per la tastiera. */
+.chat-msg--highlighted {
+  background: var(--selected-bg);
+  box-shadow: inset 2px 0 0 var(--selected-bar);
+}
+
+.chat-msg:focus {
+  outline: 2px solid var(--violet-300);
+  outline-offset: 1px;
 }
 
 .chat-msg__byline {
@@ -163,7 +444,7 @@
 .chat-msg__author {
   color: var(--muted);
   font-family: var(--font-body);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   font-weight: 500;
   letter-spacing: 0;
   line-height: 1.4;
@@ -171,17 +452,260 @@
 }
 
 .chat-msg__text {
+  display: flex;
+  flex-direction: column;
+  gap: calc(10px * var(--density-scale, 1));
+  min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
   color: var(--text);
   font-family: var(--font-body);
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale, 1));
   line-height: 1.65;
-  white-space: pre-wrap;
 }
 
 .chat-msg--assistant .chat-msg__text {
   color: var(--text-2);
+}
+
+.chat-msg__paragraph {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+/* Enfasi inline delle risposte: grassetto a pieno contrasto sul testo
+   attenuato dell'assistente, corsivo e barrato espliciti (niente lilla:
+   resta a focus/selezione). */
+.chat-msg__text strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.chat-msg__text em {
+  font-style: italic;
+}
+
+.chat-msg__text s {
+  text-decoration: line-through;
+}
+
+.chat-msg__heading {
+  margin: 0;
+  color: var(--text);
+  font-size: calc(16px * var(--text-scale, 1));
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.chat-msg__list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4px * var(--density-scale, 1));
+  margin: 0;
+  padding-left: 22px;
+  white-space: pre-wrap;
+}
+
+/* Il reset globale toglie i marcatori: nei messaggi servono. */
+ul.chat-msg__list {
+  list-style: disc;
+}
+
+ol.chat-msg__list {
+  list-style: decimal;
+}
+
+.chat-msg__list li::marker {
+  color: var(--muted);
+}
+
+/* Lista di controllo («- [ ]»/«- [x]»): casella disegnata di sola
+   lettura al posto del marcatore, niente controllo finto cliccabile.
+   Lo stato completata è attenuato ma resta leggibile (niente lilla:
+   non è selezione). */
+.chat-msg__task {
+  list-style: none;
+  margin-left: -22px;
+}
+
+.chat-msg__task-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+/* Sotto-elenchi: rientro proprio dentro la voce padre. */
+.chat-msg__list .chat-msg__list {
+  margin-top: calc(4px * var(--density-scale, 1));
+}
+
+.chat-msg__task-box {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  color: var(--text);
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: 1;
+}
+
+.chat-msg__task--done .chat-msg__task-text {
+  color: var(--muted);
+}
+
+.chat-msg__task-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Citazione Markdown: barra laterale neutra (niente lilla fuori da
+   focus/selezione), testo con lo stesso contrasto del messaggio. */
+.chat-msg__quote {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--density-scale, 1));
+  margin: 0;
+  padding: 2px 0 2px 14px;
+  border-left: 3px solid var(--border-strong);
+}
+
+/* Separatore orizzontale Markdown (---): linea neutra a tutta colonna. */
+.chat-msg__rule {
+  width: 100%;
+  margin: 2px 0;
+  border: 0;
+  border-top: 1px solid var(--border-strong);
+}
+
+/* Blocco di codice (pattern risposte Hermes/DeepSeek): etichetta
+   linguaggio, copia locale, scorrimento interno focusabile. */
+.chat-code {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-deep);
+}
+
+.chat-code__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.chat-code__lang {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: calc(12px * var(--text-scale, 1));
+}
+
+.chat-code__feedback {
+  margin-left: auto;
+  color: var(--text-2);
+  font-size: calc(12px * var(--text-scale, 1));
+}
+
+.chat-code__copy {
+  min-height: 40px;
+  padding: 0 8px;
+  color: var(--muted);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-size: calc(12.5px * var(--text-scale, 1));
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease),
+    background var(--motion-fast) var(--ease);
+}
+
+.chat-code__copy:hover {
+  color: var(--text);
+  background: var(--hover-bg);
+}
+
+.chat-code__copy:active {
+  background: var(--active-bg);
+}
+
+.chat-code__copy:focus-visible,
+.chat-code__pre:focus-visible {
+  outline: 2px solid var(--violet-300);
+  outline-offset: -2px;
+}
+
+.chat-code__pre {
+  max-height: 420px;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: calc(13px * var(--text-scale, 1));
+  line-height: 1.55;
+  white-space: pre;
+}
+
+/* Tabella del messaggio: scorrimento interno, intestazione distinta,
+   allineamenti dal separatore Markdown. Niente lilla: è contenuto. */
+.chat-table-wrap {
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-deep);
+}
+
+.chat-table-wrap:focus-visible {
+  outline: 2px solid var(--violet-300);
+  outline-offset: -2px;
+}
+
+.chat-table {
+  /* max-content: con molte colonne il contenitore scorre davvero
+     invece di schiacciare le celle a poche lettere. */
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: calc(13.5px * var(--text-scale, 1));
+  line-height: 1.5;
+}
+
+.chat-table th,
+.chat-table td {
+  padding: calc(8px * var(--density-scale, 1)) 12px;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+
+.chat-table th {
+  color: var(--text);
+  font-weight: 600;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-soft);
+}
+
+.chat-table tbody tr + tr td {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.chat-table th.chat-table__cell--center,
+.chat-table td.chat-table__cell--center {
+  text-align: center;
+}
+
+.chat-table th.chat-table__cell--right,
+.chat-table td.chat-table__cell--right {
+  text-align: right;
 }
 
 .chat-msg__tools {
@@ -195,10 +719,194 @@
 .chat-inline-code {
   padding: 1px 4px;
   color: var(--text);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--surface-soft);
   font-family: var(--font-mono);
   font-size: 0.9em;
+}
+
+/* Link nelle risposte: sottolineato (non solo colore, e il lilla resta
+   a focus/selezione), dominio attenuato accanto all'etichetta. Area
+   cliccabile >=40px con padding compensato da margini negativi: il
+   testo non si sposta, il target cresce sopra/sotto la riga. */
+.chat-msg__link {
+  display: inline-block;
+  max-width: 100%;
+  padding: 11px 2px;
+  margin: -11px -2px;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+  vertical-align: baseline;
+}
+
+.chat-msg__link:hover {
+  text-decoration-thickness: 2px;
+}
+
+.chat-msg__link-host {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+/* Immagine di risposta: segnaposto finché l'utente non la mostra. */
+.chat-image {
+  display: block;
+  max-width: 100%;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.chat-image__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+  min-width: 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.chat-image__head svg {
+  flex: none;
+  align-self: center;
+  color: var(--muted);
+}
+
+.chat-image__host {
+  color: var(--muted);
+  font-size: calc(12.5px * var(--text-scale, 1));
+}
+
+.chat-image__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  margin-top: 4px;
+}
+
+.chat-image__toggle,
+.chat-image__retry {
+  min-height: 40px;
+  padding: 0 10px;
+  color: var(--text);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  background: transparent;
+  font: inherit;
+  font-size: calc(13px * var(--text-scale, 1));
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease);
+}
+
+.chat-image__toggle:hover,
+.chat-image__retry:hover {
+  background: var(--hover-bg);
+}
+
+.chat-image__toggle:active,
+.chat-image__retry:active {
+  background: var(--active-bg);
+}
+
+.chat-image__toggle:focus-visible,
+.chat-image__retry:focus-visible,
+.chat-image__original:focus-visible {
+  outline: 2px solid var(--violet-300);
+  outline-offset: 2px;
+}
+
+.chat-image__status {
+  color: var(--muted);
+  font-size: calc(12.5px * var(--text-scale, 1));
+}
+
+.chat-image__error {
+  display: block;
+  margin-top: 4px;
+  color: var(--rose);
+  overflow-wrap: anywhere;
+}
+
+.chat-image__original {
+  display: inline-block;
+  padding: 11px 2px;
+  margin: -11px -2px;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.chat-image__img {
+  display: block;
+  max-width: 100%;
+  max-height: 480px;
+  margin-top: 8px;
+  border-radius: var(--radius-sm);
+  object-fit: contain;
+}
+
+/* Timeline azioni collassata: blocco unico «N azioni» espandibile. */
+.chat-tools-group {
+  min-width: 0;
+}
+
+.chat-tools-group__summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  min-height: 40px;
+  padding: 2px 0;
+  color: var(--muted);
+  border-radius: var(--radius-xs);
+  list-style: none;
+  cursor: pointer;
+}
+
+.chat-tools-group__summary::-webkit-details-marker {
+  display: none;
+}
+
+.chat-tools-group__summary::marker {
+  content: "";
+}
+
+.chat-tools-group__summary:hover .chat-tools-group__count {
+  color: var(--text);
+}
+
+.chat-tools-group__summary:focus-visible {
+  outline: 2px solid var(--violet-300);
+  outline-offset: 2px;
+}
+
+.chat-tools-group__count {
+  color: var(--text-2);
+  font-size: calc(13px * var(--text-scale, 1));
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.chat-tools-group[open] .chat-tool__chevron {
+  transform: rotate(180deg);
+}
+
+.chat-tools-group__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding-left: 14px;
+  border-left: 1px solid var(--border-subtle);
 }
 
 /* Tool call: riga singola espandibile, senza contenitore ---------------- */
@@ -216,7 +924,7 @@
   margin: 0;
   padding: 2px 0;
   color: var(--muted);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   list-style: none;
   cursor: pointer;
 }
@@ -249,7 +957,7 @@
   overflow: hidden;
   color: var(--text-2);
   font-family: var(--font-body);
-  font-size: 13.5px;
+  font-size: calc(13px * var(--text-scale, 1));
   font-weight: 500;
   line-height: 1.4;
   text-overflow: ellipsis;
@@ -260,7 +968,7 @@
   flex: 0 0 auto;
   margin-left: auto;
   font-family: var(--font-body);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   line-height: 1.4;
   white-space: nowrap;
 }
@@ -276,7 +984,7 @@
 .chat-tool__chevron {
   flex: 0 0 auto;
   color: var(--faint);
-  transition: transform var(--motion-fast) ease;
+  transition: transform var(--motion-fast) var(--ease);
 }
 
 .chat-tool[open] .chat-tool__chevron {
@@ -297,7 +1005,7 @@
   overflow-wrap: anywhere;
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   line-height: 1.55;
   white-space: pre-wrap;
 }
@@ -308,9 +1016,109 @@
   overflow-wrap: anywhere;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   line-height: 1.55;
   white-space: pre-wrap;
+}
+
+/* Azioni sotto la risposta: solo quelle vere (Copia e Leggi locali). */
+.chat-msg__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 2px;
+}
+
+.chat-msg__copy {
+  min-height: 40px;
+  /* Niente margine negativo: il thread ha 2px di padding e overflow-x
+     hidden, il bordo/outline sinistro veniva tagliato. */
+  margin-left: 0;
+  padding: 0 8px;
+  color: var(--muted);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-size: calc(12.5px * var(--text-scale, 1));
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease),
+    background var(--motion-fast) var(--ease);
+}
+
+.chat-msg__copy:hover {
+  color: var(--text);
+  background: var(--hover-bg);
+}
+
+.chat-msg__copy:active {
+  background: var(--active-bg);
+}
+
+/* Lettura in corso: selezione lilla come gli altri stati attivi. */
+.chat-msg__copy[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--selected-bg, var(--hover-bg));
+  box-shadow: inset 0 -2px 0 var(--selected-bar);
+}
+
+.chat-msg__copy-feedback {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+  font-size: calc(12px * var(--text-scale, 1));
+}
+
+/* Live region vuote restano nell'albero di accessibilità (annunci
+   affidabili) ma non devono consumare il gap della riga azioni. */
+.chat-msg__copy-feedback:has(> span:empty) {
+  margin-left: -8px;
+}
+
+/* Torna all'ultimo messaggio: pillola sopra il fondo del thread, solo
+   quando si è scorsi indietro (stato vero, niente conteggi inventati). */
+.chat-scroll-bottom {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  z-index: 2;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 14px;
+  color: var(--text);
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
+  font-size: calc(13px * var(--text-scale, 1));
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transform: translateX(-50%);
+  transition:
+    color var(--motion-fast) var(--ease),
+    background var(--motion-fast) var(--ease);
+}
+
+.chat-scroll-bottom:hover {
+  background: var(--hover-bg);
+}
+
+.chat-scroll-bottom:active {
+  background: var(--active-bg);
+}
+
+.chat-scroll-bottom:focus-visible {
+  outline: 2px solid var(--violet-300);
+  outline-offset: 2px;
+}
+
+/* Con la rail dei prompt il centro si sposta: la pillola non la copre. */
+.chat-thread--with-rail .chat-scroll-bottom {
+  left: calc(50% - 27px);
 }
 
 /* Composer ---------------------------------------------------------------- */
@@ -322,17 +1130,18 @@
   gap: 8px 10px;
   align-items: end;
   min-width: 0;
-  padding: 12px 2px 2px;
+  padding: calc(12px * var(--density-scale, 1)) 2px 2px;
   border-top: 1px solid var(--border-subtle);
 }
 
 .chat-composer__field {
+  display: flex;
   min-width: 0;
-  padding: 9px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  padding: 0;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
   background: var(--bg-deep);
-  transition: border-color var(--motion-fast) ease;
+  transition: border-color var(--motion-fast) var(--ease);
 }
 
 .chat-composer__field:focus-within {
@@ -344,9 +1153,10 @@
 .chat-composer textarea {
   display: block;
   width: 100%;
-  min-height: 23px;
+  /* Il campo intero è il target: niente padding morto attorno alla textarea. */
+  min-height: 42px;
   max-height: 160px;
-  padding: 0;
+  padding: 9px 12px;
   overflow-y: auto;
   resize: none;
   color: var(--text);
@@ -354,7 +1164,7 @@
   outline: none;
   background: transparent;
   font-family: var(--font-body);
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale, 1));
   line-height: 1.5;
 }
 
@@ -365,55 +1175,32 @@
 
 .chat-composer__actions {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: flex-end;
+  gap: 10px;
   min-width: 0;
 }
 
-.chat-composer__send {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 40px;
-  padding: 0 16px;
-  color: var(--bg-deep);
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: var(--text);
+/* Contatore caratteri: compare solo vicino al limite, mai in scena a riposo. */
+.chat-composer__count {
+  color: var(--muted);
   font-family: var(--font-body);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.2;
+  font-size: calc(12px * var(--text-scale, 1));
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color var(--motion-fast) ease,
-    color var(--motion-fast) ease;
-}
-
-.chat-composer__send:hover:not(:disabled) {
-  background: #ffffff;
-}
-
-.chat-composer__send:focus-visible {
-  outline: 2px solid var(--violet-200);
-  outline-offset: 2px;
-}
-
-.chat-composer__send:disabled {
-  color: var(--faint);
-  border-color: var(--border-subtle);
-  background: var(--surface-soft);
-  cursor: not-allowed;
 }
 
 .chat-composer__notice {
+  display: flex;
   grid-column: 1 / -1;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
   margin: 0;
   overflow-wrap: anywhere;
   color: var(--text-2);
   font-family: var(--font-body);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   line-height: 1.45;
 }
 
@@ -421,14 +1208,17 @@
 
 @media (max-width: 980px) {
   .chat-view {
-    --chat-viewport-gap: 52px;
+    --chat-viewport-gap: calc(52px * var(--density-scale, 1) + var(--status-bar-height, 41px));
   }
 }
 
 @media (max-width: 760px) {
   .chat-view {
-    /* 40px di padding del workspace + altezza della barra sticky mobile. */
-    --chat-viewport-gap: calc(40px + var(--mobile-header-height, 105px));
+    /* Il workspace mobile scorre sotto la barra: la chat occupa tutta
+       l'altezza visibile del workspace, composer sempre a schermo. */
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
   }
 
   .chat-head {
@@ -437,22 +1227,107 @@
 
   .chat-select {
     display: inline-flex;
+    /* Basis 0: condivide la riga con le icone invece di andare a capo
+       a tutta larghezza quando i controlli possono wrappare. */
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  /* Cerca e select sulla stessa riga: niente altezza rubata al thread. */
+  .chat-head__controls {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+  }
+
+  /* Il feedback di esportazione va su riga propria: in riga schiacciava
+     il selettore conversazione a pochi pixel (audit 2026-12-23). */
+  .chat-export-feedback,
+  .chat-rename-feedback {
+    order: 5;
+    flex: 1 1 100%;
+  }
+
+  /* Niente display:none: la live region deve restare nell'albero di
+     accessibilità prima dell'annuncio, o su mobile non viene letta. */
+  .chat-export-feedback:not(.chat-export-feedback--visible),
+  .chat-rename-feedback:not(.chat-rename-feedback--visible) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Tre azioni + selettore non stanno a 375px con le etichette: restano
+     le icone (aria-label completi), il selettore tiene il titolo. */
+  .chat-find-button {
+    padding: 0 12px;
+  }
+
+  .chat-find-button__label {
+    display: none;
+  }
+
+  /* Su mobile il select mostra già il titolo del thread: l'h1 resta per
+     screen reader, niente duplicazione visiva in pila. Senza select
+     (stato vuoto) l'h1 resta visibile. */
+  .chat-head:has(.chat-select) .chat-head__copy {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
   }
 
   .chat-thread__scroll {
-    gap: 22px;
-    padding: 18px 2px 14px;
+    gap: calc(22px * var(--density-scale, 1));
+    padding: calc(18px * var(--density-scale, 1)) 14px calc(14px * var(--density-scale, 1));
   }
 
   .chat-composer {
-    padding-top: 10px;
+    padding-top: calc(10px * var(--density-scale, 1));
+  }
+
+  /* Come Home: sotto 16px i browser mobile zoomano al focus. */
+  .chat-composer textarea,
+  .chat-find input,
+  .chat-rename__input {
+    font-size: calc(16px * var(--text-scale, 1));
+  }
+
+  .chat-rename__actions {
+    margin-left: 0;
+  }
+}
+
+/* Su mobile stretto la rail ruberebbe larghezza al testo: il thread si
+   scorre, e Cerca resta il modo per ritrovare un prompt. */
+@media (max-width: 640px) {
+  .chat-prompt-rail {
+    display: none;
+  }
+
+  .chat-thread--with-rail .chat-thread__scroll {
+    padding-right: 14px;
   }
 }
 
 @media (max-width: 480px) {
+  /* Campo a tutta larghezza, azioni su riga propria: affiancate
+     lasciavano 79px al campo a 320px (audit 2026-12-23). */
+  .chat-composer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chat-composer__actions {
+    justify-content: flex-end;
+  }
+
   .chat-head__title {
     flex-basis: 100%;
-    font-size: 20px;
+    font-size: calc(20px * var(--text-scale, 1));
   }
 
   .chat-head__controls {
@@ -461,34 +1336,305 @@
     gap: 8px 12px;
   }
 
-  .chat-select {
-    flex-basis: 200px;
+  .chat-thread__scroll {
+    gap: calc(20px * var(--density-scale, 1));
+    padding: calc(16px * var(--density-scale, 1)) 14px calc(12px * var(--density-scale, 1));
+  }
+
+}
+
+/* Viewport basso (landscape, zoom alto): intestazione e composer compatti,
+   il thread resta l'unica zona che scorre. */
+@media (max-height: 540px) {
+  .chat-head {
+    padding-bottom: 8px;
+  }
+
+  .chat-head__title {
+    font-size: calc(17px * var(--text-scale, 1));
   }
 
   .chat-thread__scroll {
-    gap: 20px;
-    padding: 16px 2px 12px;
+    gap: 14px;
+    padding-top: 12px;
+    padding-bottom: 10px;
   }
 
-  .chat-composer__field {
-    padding: 8px 10px;
+  .chat-composer {
+    padding-top: 8px;
   }
 
-  .chat-composer__send {
-    padding: 0 12px;
-  }
-}
-
-@media (max-width: 380px) {
-  .chat-select {
-    flex-basis: 168px;
+  .chat-composer__field textarea {
+    max-height: 72px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .chat-tool__chevron,
   .chat-composer__field,
-  .chat-composer__send {
+  .chat-prompt-rail__tick {
     transition: none;
   }
+}
+
+/* Forced-colors: tick e attivo con colori di sistema, evidenziazione con
+   contorno esplicito (i fondi del tema spariscono). */
+@media (forced-colors: active) {
+  .chat-prompt-rail__tick {
+    background: ButtonText;
+  }
+
+  .chat-prompt-rail__marker--active .chat-prompt-rail__tick {
+    background: Highlight;
+  }
+
+  .chat-prompt-rail__marker:focus-visible,
+  .chat-msg:focus {
+    outline-color: Highlight;
+  }
+
+  .chat-msg--highlighted {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+    box-shadow: none;
+  }
+}
+
+/* Barra Trova stretta: campo a tutta larghezza, conteggio e pulsanti
+   sotto; a 320px il campo non deve ridursi a pochi pixel. */
+@media (max-width: 480px) {
+  .chat-find {
+    flex-wrap: wrap;
+  }
+
+  .chat-find input {
+    flex: 1 1 100%;
+  }
+
+  .chat-find__count {
+    margin-right: auto;
+  }
+}
+
+/* Anteprima azione (preview rail): pannello laterale con comando/output
+   reali dell'azione scelta; la chat resta visibile a sinistra. */
+.chat-tool__preview {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  align-self: flex-start;
+  min-height: 40px;
+  padding: 0 10px;
+  color: var(--text-2);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  background: transparent;
+  font-size: calc(12.5px * var(--text-scale, 1));
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.chat-tool__preview:hover {
+  color: var(--text);
+  border-color: var(--muted);
+  background: var(--hover-bg);
+}
+
+.chat-tool__preview:active {
+  background: var(--active-bg);
+}
+
+.chat-tool__preview:focus-visible,
+.chat-preview__close:focus-visible,
+.chat-preview__copy-button:focus-visible,
+.chat-preview__body:focus-visible {
+  outline: 2px solid var(--violet-300);
+  outline-offset: 2px;
+}
+
+.chat-preview {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: min(380px, 100vw);
+  height: 100vh;
+  height: 100dvh;
+  min-width: 0;
+  border-left: 1px solid var(--border-subtle);
+  background: var(--surface);
+}
+
+.chat-preview__head {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.chat-preview__copy {
+  min-width: 0;
+}
+
+.chat-preview__title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: calc(15px * var(--text-scale, 1));
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.chat-preview__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: 1.4;
+}
+
+.chat-preview__close {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  color: var(--text-2);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  background: transparent;
+  cursor: pointer;
+}
+
+.chat-preview__close:hover {
+  color: var(--text);
+  border-color: var(--muted);
+  background: var(--hover-bg);
+}
+
+.chat-preview__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 0;
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.chat-preview__section {
+  min-width: 0;
+}
+
+.chat-preview__section-head {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  margin-bottom: 8px;
+}
+
+.chat-preview__section-head h3 {
+  margin: 0;
+  color: var(--text-2);
+  font-size: calc(12px * var(--text-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.chat-preview__copy-button {
+  min-height: 40px;
+  padding: 0 10px;
+  color: var(--muted);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-size: calc(12.5px * var(--text-scale, 1));
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.chat-preview__copy-button:hover {
+  color: var(--text);
+  background: var(--hover-bg);
+}
+
+.chat-preview__code {
+  display: block;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-deep);
+  font-family: var(--font-mono);
+  font-size: calc(13px * var(--text-scale, 1));
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.chat-preview__feedback {
+  color: var(--text-2);
+  font-size: calc(12px * var(--text-scale, 1));
+}
+
+/* Su schermi larghi la chat cede spazio al pannello invece di finirci
+   sotto; sotto i 1100px il pannello è un foglio laterale sopra la chat. */
+@media (min-width: 1100px) {
+  .chat-view--preview {
+    width: calc(100% - 396px);
+    margin-right: 396px;
+    margin-left: auto;
+  }
+}
+
+/* Riga data/marcatura: esiste solo sul foglio stampato (print.css). */
+.chat-print-meta,
+.print-meta {
+  display: none;
+}
+
+/* Altezza bassa: la barra Trova resta su una riga (campo che si restringe,
+   conteggio compatto), altrimenti a 375x320 spinge il composer fuori
+   viewport e schiaccia il thread a pochi pixel. */
+@media (max-height: 540px) {
+  .chat-find {
+    flex-wrap: nowrap;
+    padding: 6px 0;
+  }
+
+  .chat-find input {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .chat-find__count {
+    /* Il conteggio cede prima del campo: ellissi invece di schiacciarlo. */
+    flex: 0 1 auto;
+    margin-right: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-find input {
+    flex-basis: 96px;
+  }
+}
+
+/* Sotto-elenco di una voce di controllo: allineato oltre la casella. */
+.chat-msg__task > .chat-msg__list {
+  margin-left: 24px;
 }

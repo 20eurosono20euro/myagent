@@ -20,6 +20,12 @@ export interface DataSourceContextValue {
   connectionLabel: string;
   setExampleMode: (enabled: boolean) => void;
   toggleExampleMode: () => void;
+  /**
+   * Accende gli esempi dagli stati vuoti («Apri gli esempi»): il pulsante si
+   * smonta, quindi il focus va portato sul contenuto principale invece di
+   * cadere su <body> senza annuncio del cambio.
+   */
+  openExamples: () => void;
 }
 
 const DataSourceContext = createContext<DataSourceContextValue | null>(null);
@@ -49,6 +55,13 @@ export function DataSourceProvider({
     });
   }, []);
 
+  const openExamples = useCallback(() => {
+    setExampleMode(true);
+    window.requestAnimationFrame(() => {
+      document.getElementById("main-content")?.focus();
+    });
+  }, [setExampleMode]);
+
   const source = resolveDataSource(exampleMode, connection);
 
   const value = useMemo<DataSourceContextValue>(
@@ -59,8 +72,9 @@ export function DataSourceProvider({
       connectionLabel: connectionLabels[connection],
       setExampleMode,
       toggleExampleMode,
+      openExamples,
     }),
-    [connection, exampleMode, setExampleMode, source, toggleExampleMode],
+    [connection, exampleMode, openExamples, setExampleMode, source, toggleExampleMode],
   );
 
   return <DataSourceContext.Provider value={value}>{children}</DataSourceContext.Provider>;

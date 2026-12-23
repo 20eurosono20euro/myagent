@@ -1,5 +1,11 @@
 import type { LucideIcon } from "lucide-react";
-import { KeyRound, MessagesSquare, Plus, Settings2 } from "lucide-react";
+import {
+  KeyRound,
+  MessagesSquare,
+  Plus,
+  Settings2,
+  Stethoscope,
+} from "lucide-react";
 
 export type ViewId = "home" | "conversations" | "providers" | "settings";
 
@@ -15,10 +21,11 @@ export interface NavItem {
  */
 export const routes = {
   home: "#/",
-  conversations: "#/conversations/usage-client",
+  conversations: "#/conversations",
   conversation: (id: string) => `#/conversations/${encodeURIComponent(id)}`,
   providers: "#/providers",
   settings: "#/settings/usage",
+  settingsStatus: "#/settings/stato",
 } as const;
 
 /** Voci secondarie della sidebar: solo schermate esistenti. */
@@ -36,13 +43,18 @@ export interface CommandItem {
 
 /** Comandi della palette (Ctrl K): le stesse destinazioni della navigazione. */
 export const paletteCommands: CommandItem[] = [
-  { id: "new-conversation", label: "Nuova conversazione", hint: "Apri", icon: Plus },
-  { id: "conversations", label: "Conversazioni", hint: "Apri", icon: MessagesSquare },
-  { id: "providers", label: "Provider e chiavi", hint: "Apri", icon: KeyRound },
-  { id: "settings", label: "Impostazioni", hint: "Apri", icon: Settings2 },
+  { id: "new-conversation", label: "Nuova conversazione", hint: "Inizia da zero", icon: Plus },
+  { id: "conversations", label: "Conversazioni", hint: "Riprendi una conversazione", icon: MessagesSquare },
+  { id: "providers", label: "Provider e chiavi", hint: "Chiavi e spesa", icon: KeyRound },
+  { id: "settings", label: "Impostazioni", hint: "Utilizzo e costi", icon: Settings2 },
+  { id: "settings-status", label: "Stato e diagnostica", hint: "Impostazioni", icon: Stethoscope },
 ];
 
 export function routeForCommand(id: string): string {
+  // Voci conversazione della palette: `conversation:<id>` apre quel thread.
+  if (id.startsWith("conversation:")) {
+    return routes.conversation(id.slice("conversation:".length));
+  }
   switch (id) {
     case "conversations":
       return routes.conversations;
@@ -50,6 +62,8 @@ export function routeForCommand(id: string): string {
       return routes.providers;
     case "settings":
       return routes.settings;
+    case "settings-status":
+      return routes.settingsStatus;
     default:
       return routes.home;
   }
