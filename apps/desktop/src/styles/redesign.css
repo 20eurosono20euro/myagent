@@ -1,0 +1,1276 @@
+/* ==========================================================================
+   Redesign visivo 2026-12-23 — richiesta esplicita dell'utente («la ui è
+   troppo una merda, vedi di migliorarla»).
+   Linguaggio nuovo, riscritto da zero ispirandosi ai pattern dei prodotti
+   agent moderni: inchiostro viola profondo, superfici stratificate con
+   ombre morbide, accento viola con intenzione (identità, primario,
+   selezione), tipografia più grande e gerarchia chiara, composer eroe,
+   bolle utente, azioni discrete. Caricato dopo i fogli esistenti e prima
+   di a11y.css/print.css, che restano l'ultima parola su forced-colors e
+   stampa. Restano vincolanti: niente controlli finti, target >= 40px,
+   testo >= 12px, focus visibile, contrasto AA, preferenze Aspetto.
+   ========================================================================== */
+
+/* Fondo e ambiente ------------------------------------------------------- */
+
+body {
+  font-size: calc(15px * var(--text-scale, 1));
+  background:
+    radial-gradient(1100px 520px at 72% -10%, rgba(124, 92, 224, 0.16), transparent 62%),
+    radial-gradient(800px 480px at -10% 110%, rgba(84, 60, 180, 0.1), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+.app-shell {
+  grid-template-columns: 248px minmax(0, 1fr);
+}
+
+.workspace {
+  padding: calc(36px * var(--density-scale, 1)) 40px calc(40px * var(--density-scale, 1));
+}
+
+h1,
+h2,
+h3 {
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+
+.page-head h1,
+.providers-head h1,
+.settings-view .page-head h1 {
+  font-size: var(--h1-size);
+  line-height: 1.15;
+}
+
+.page-head p,
+.providers-intro {
+  color: var(--muted);
+  font-size: calc(15px * var(--text-scale, 1));
+  line-height: 1.55;
+}
+
+/* Bottoni ---------------------------------------------------------------- */
+
+.button {
+  min-height: 42px;
+  padding: 0 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-raised);
+  font-size: calc(14px * var(--text-scale, 1));
+  font-weight: 550;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  transition:
+    background var(--motion-fast) var(--ease),
+    border-color var(--motion-fast) var(--ease),
+    transform var(--motion-fast) var(--ease),
+    box-shadow var(--motion-fast) var(--ease);
+}
+
+.button:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: #262138;
+}
+
+.button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.button--primary {
+  border-color: transparent;
+  background: var(--gradient-accent);
+  color: var(--primary-text);
+  font-weight: 650;
+  box-shadow: var(--shadow-primary);
+}
+
+.button--primary:hover:not(:disabled) {
+  border-color: transparent;
+  background: linear-gradient(135deg, #ab8cff 0%, #7c5ce0 100%);
+  box-shadow: 0 10px 28px -8px rgba(124, 92, 224, 0.8);
+}
+
+.button--primary:active:not(:disabled) {
+  background: linear-gradient(135deg, #8b6ff0 0%, #6a48cc 100%);
+}
+
+.button--primary:disabled {
+  border-color: var(--border-subtle);
+  background: var(--surface);
+  color: var(--faint);
+  box-shadow: none;
+}
+
+.button--ghost {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.button--ghost:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--hover-bg);
+}
+
+/* Sidebar ---------------------------------------------------------------- */
+
+.sidebar {
+  padding: 20px 14px 16px;
+  border-right: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, #12101d 0%, var(--bg-deep) 55%);
+}
+
+.sidebar__brand {
+  padding: 2px 6px 16px;
+}
+
+.sidebar__name {
+  display: inline-flex;
+  gap: 9px;
+  align-items: center;
+  font-size: calc(17px * var(--text-scale, 1));
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  background: var(--gradient-brand);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Marchio: rombo viola prima del wordmark (decorativo, aria dal testo). */
+.sidebar__name::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background:
+    radial-gradient(circle at 50% 50%, #fff 0 2.5px, transparent 3px),
+    var(--gradient-accent);
+  box-shadow: 0 4px 14px -2px rgba(124, 92, 224, 0.75);
+}
+
+.sidebar__collapse {
+  border-radius: 10px;
+}
+
+.sidebar__nav {
+  gap: 18px;
+}
+
+/* Nuova conversazione: azione primaria della sidebar. */
+.sidebar__new {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--gradient-accent);
+  color: #fff;
+  font-size: calc(14px * var(--text-scale, 1));
+  font-weight: 650;
+  box-shadow: var(--shadow-primary);
+}
+
+.sidebar__new:hover:not(:disabled) {
+  border-color: transparent;
+  background: linear-gradient(135deg, #ab8cff 0%, #7c5ce0 100%);
+}
+
+.sidebar__new[aria-current="page"] {
+  border-color: rgba(196, 176, 251, 0.55);
+  background: linear-gradient(135deg, #ab8cff 0%, #7c5ce0 100%);
+  box-shadow: var(--shadow-primary), inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+.sidebar__search {
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: rgba(183, 166, 255, 0.05);
+  color: var(--muted);
+  font-size: calc(14px * var(--text-scale, 1));
+}
+
+.sidebar__search:hover {
+  border-color: var(--border);
+  background: var(--hover-bg);
+  color: var(--text-2);
+}
+
+.sidebar__search kbd,
+.palette kbd {
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: rgba(183, 166, 255, 0.07);
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: calc(12px * var(--text-scale, 1));
+}
+
+.sidebar__heading,
+.sidebar__date-heading {
+  padding: 0 10px 6px;
+  color: var(--faint);
+  font-size: calc(12px * var(--text-scale, 1));
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.recent-link {
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  color: var(--text-2);
+  font-size: calc(14px * var(--text-scale, 1));
+}
+
+.recent-link:hover {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+
+.recent-link.is-active {
+  background: var(--selected-bg);
+  color: var(--text);
+  font-weight: 650;
+  box-shadow: inset 3px 0 0 var(--accent-strong), 0 4px 14px -8px rgba(124, 92, 224, 0.8);
+}
+
+.recent-pin {
+  border-radius: 10px;
+}
+
+.recent-pin.is-pinned {
+  color: var(--violet-300);
+}
+
+.sidebar__link {
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  color: var(--text-2);
+  font-size: calc(14px * var(--text-scale, 1));
+  font-weight: 550;
+}
+
+.sidebar__link:hover {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+
+.sidebar__link[aria-current="page"],
+.sidebar__link.is-active {
+  background: var(--selected-bg);
+  color: var(--text);
+  font-weight: 650;
+  box-shadow: inset 3px 0 0 var(--accent-strong);
+}
+
+.sidebar__link[aria-current="page"] svg,
+.sidebar__link.is-active svg {
+  color: var(--violet-300);
+}
+
+.sidebar__status {
+  padding: 10px 12px 2px;
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale, 1));
+}
+
+.sidebar__example-marker {
+  margin: 8px 2px 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(232, 188, 122, 0.28);
+  border-radius: 12px;
+  background: var(--amber-soft);
+  color: var(--text-2);
+  font-size: calc(13px * var(--text-scale, 1));
+  line-height: 1.45;
+}
+
+.example-toggle {
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  font-size: calc(14px * var(--text-scale, 1));
+}
+
+.example-toggle:hover {
+  background: var(--hover-bg);
+}
+
+/* Switch: binario viola quando acceso. */
+.switch::before,
+.example-toggle__track {
+  background: #322c47;
+}
+
+.switch[aria-checked="true"]::before,
+.example-toggle[aria-checked="true"] .example-toggle__track {
+  background: var(--gradient-accent);
+}
+
+/* Barra di stato: sobria, vetro scuro. */
+.status-bar {
+  border-top: 1px solid var(--border-subtle);
+  background: rgba(10, 9, 16, 0.86);
+  backdrop-filter: blur(10px);
+  font-size: calc(13px * var(--text-scale, 1));
+}
+
+.status-bar__item {
+  color: var(--faint);
+}
+
+.status-bar__link {
+  border-radius: 8px;
+}
+
+.status-bar__link:hover {
+  color: var(--text-2);
+  background: var(--hover-bg);
+}
+
+/* Home: titolo eroe + composer card -------------------------------------- */
+
+.start-view {
+  max-width: 760px;
+  padding-top: calc(28px * var(--density-scale, 1));
+}
+
+.start-view__title {
+  font-size: clamp(
+    calc(32px * var(--text-scale, 1)),
+    calc(4vw * var(--text-scale, 1)),
+    calc(40px * var(--text-scale, 1))
+  );
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+}
+
+.start-view__lede {
+  margin-bottom: 28px;
+  color: var(--muted);
+  font-size: calc(16px * var(--text-scale, 1));
+  line-height: 1.55;
+}
+
+/* Il form intero è la card: campo, suggerimenti, permessi e toolbar
+   vivono dentro una superficie elevata con anello viola al focus. */
+.start-composer {
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: linear-gradient(180deg, #1d1a2c 0%, var(--surface) 100%);
+  box-shadow: var(--shadow-composer);
+  transition:
+    border-color var(--motion-fast) var(--ease),
+    box-shadow var(--motion-fast) var(--ease);
+}
+
+.start-composer:focus-within {
+  border-color: rgba(167, 139, 250, 0.55);
+  box-shadow: var(--shadow-composer), 0 0 0 4px rgba(139, 111, 240, 0.18);
+}
+
+.start-composer.is-dropping,
+.chat-composer.is-dropping {
+  outline: 2px dashed var(--violet-400);
+  outline-offset: 4px;
+}
+
+.start-composer__input {
+  min-height: 104px;
+  padding: 6px 6px 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: calc(16.5px * var(--text-scale, 1));
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.start-composer__input::placeholder {
+  color: var(--faint);
+}
+
+.start-composer__input:focus-visible {
+  outline: none;
+}
+
+/* Suggerimenti: card a griglia, non chip scatolosi. */
+.start-suggestions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.start-suggestions__chip {
+  min-height: 52px;
+  padding: 12px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: rgba(183, 166, 255, 0.05);
+  color: var(--text-2);
+  font-size: calc(14.5px * var(--text-scale, 1));
+  font-weight: 550;
+  text-align: left;
+  transition:
+    background var(--motion-fast) var(--ease),
+    border-color var(--motion-fast) var(--ease),
+    transform var(--motion-fast) var(--ease);
+}
+
+.start-suggestions__chip:hover {
+  border-color: rgba(167, 139, 250, 0.45);
+  background: var(--accent-softer);
+  color: var(--text);
+  transform: translateY(-1px);
+}
+
+.start-suggestions__chip:active {
+  background: var(--accent-soft);
+  transform: translateY(0);
+}
+
+/* Permessi: riga toolbar dentro la card. */
+.start-permission {
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.permission-select,
+.option-row select,
+.chat-select select {
+  min-height: 42px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background-color: rgba(183, 166, 255, 0.06);
+  color: var(--text);
+  font-size: calc(14px * var(--text-scale, 1));
+  font-weight: 550;
+}
+
+.permission-select:hover,
+.option-row select:hover {
+  border-color: var(--border-strong);
+}
+
+.start-permission__label {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.start-permission__short {
+  color: var(--text-2);
+  font-size: calc(13.5px * var(--text-scale, 1));
+}
+
+.start-permission__scope,
+.start-note {
+  color: var(--faint);
+  font-size: calc(13px * var(--text-scale, 1));
+}
+
+.start-composer__footer {
+  padding-top: 2px;
+}
+
+.start-advanced {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.start-advanced__summary {
+  color: var(--muted);
+  font-weight: 550;
+}
+
+.start-advanced__summary:hover {
+  color: var(--text);
+}
+
+/* Guida iniziale: tre card affiancate, niente righe affollate. */
+.start-guide {
+  gap: 14px;
+  margin-top: 34px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.start-guide__title {
+  color: var(--text);
+  font-size: calc(17px * var(--text-scale, 1));
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.start-guide__steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.start-guide__step,
+.start-guide__step:first-child {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 18px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(180deg, rgba(183, 166, 255, 0.06), rgba(183, 166, 255, 0.02));
+  box-shadow: 0 10px 28px -18px rgba(0, 0, 0, 0.8);
+}
+
+.start-guide__state {
+  min-width: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(183, 166, 255, 0.07);
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale, 1));
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.start-guide__state--done {
+  border-color: rgba(127, 214, 164, 0.45);
+  background: rgba(127, 214, 164, 0.12);
+  color: var(--mint);
+}
+
+.start-guide__label {
+  font-size: calc(15px * var(--text-scale, 1));
+  font-weight: 650;
+}
+
+.start-guide__detail {
+  color: var(--muted);
+  font-size: calc(13.5px * var(--text-scale, 1));
+  line-height: 1.55;
+}
+
+.start-guide__step .button {
+  margin-top: auto;
+}
+
+.start-examples {
+  margin-top: 28px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.start-examples__link {
+  border-radius: 12px;
+}
+
+/* Stati di vista: card elevata centrata nel contenuto. */
+.view-state {
+  padding: 36px 32px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  background: linear-gradient(180deg, rgba(183, 166, 255, 0.06), rgba(183, 166, 255, 0.02));
+  box-shadow: var(--shadow-card);
+}
+
+.view-state__title {
+  font-size: calc(18px * var(--text-scale, 1));
+  font-weight: 650;
+}
+
+.view-state__cause,
+.view-state__hint {
+  color: var(--muted);
+  font-size: calc(14.5px * var(--text-scale, 1));
+  line-height: 1.6;
+}
+
+/* Palette comandi --------------------------------------------------------- */
+
+.overlay {
+  background: var(--overlay-bg);
+  backdrop-filter: blur(6px);
+}
+
+.palette {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xl);
+  background: linear-gradient(180deg, #211d33 0%, #171522 100%);
+  box-shadow: var(--shadow-popover);
+  overflow: hidden;
+}
+
+.palette__item {
+  border-radius: 10px;
+  font-size: calc(14.5px * var(--text-scale, 1));
+}
+
+.palette__item.is-active {
+  background: var(--selected-bg);
+  box-shadow: inset 3px 0 0 var(--accent-strong);
+}
+
+.palette__group-label {
+  color: var(--faint);
+  font-weight: 650;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.slash-list {
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: #1d1a2c;
+  box-shadow: var(--shadow-popover);
+}
+
+.slash-list__item.is-active {
+  background: var(--selected-bg);
+  box-shadow: inset 3px 0 0 var(--accent-strong);
+}
+
+/* Chat -------------------------------------------------------------------- */
+
+.chat-head {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.chat-head__title {
+  font-size: calc(23px * var(--text-scale, 1));
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.chat-head__meta {
+  color: var(--faint);
+  font-size: calc(13px * var(--text-scale, 1));
+}
+
+/* Azioni intestazione: ghost compatti, niente scatole. */
+.chat-head__controls .button,
+.chat-find-button {
+  min-height: 40px;
+  padding: 0 12px;
+  border-color: transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: calc(13.5px * var(--text-scale, 1));
+  font-weight: 550;
+  box-shadow: none;
+}
+
+.chat-head__controls .button:hover:not(:disabled),
+.chat-find-button:hover {
+  border-color: transparent;
+  background: var(--hover-bg);
+  color: var(--text);
+}
+
+.chat-find {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-card);
+}
+
+.chat-thread__scroll {
+  gap: calc(28px * var(--density-scale, 1));
+  padding-top: calc(26px * var(--density-scale, 1));
+}
+
+/* Messaggi: utente a bolla destra, assistente pulito con identità. */
+.chat-msg {
+  margin: 0;
+  padding: 4px 6px;
+  border-radius: 14px;
+}
+
+.chat-msg--user {
+  align-self: flex-end;
+  max-width: 84%;
+  margin-left: auto;
+  padding: 13px 18px 12px;
+  border: 1px solid rgba(167, 139, 250, 0.28);
+  border-radius: 20px 20px 6px 20px;
+  background: linear-gradient(160deg, rgba(139, 111, 240, 0.24), rgba(139, 111, 240, 0.13));
+  box-shadow: 0 12px 28px -16px rgba(0, 0, 0, 0.8);
+}
+
+.chat-msg--assistant {
+  max-width: 100%;
+  padding-left: 2px;
+}
+
+.chat-msg__byline {
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.chat-msg__author {
+  font-size: calc(13px * var(--text-scale, 1));
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.chat-msg--assistant .chat-msg__author {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--violet-300);
+}
+
+.chat-msg--assistant .chat-msg__author::before {
+  content: "";
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background:
+    radial-gradient(circle at 50% 50%, #fff 0 2px, transparent 2.5px),
+    var(--gradient-accent);
+  box-shadow: 0 4px 12px -2px rgba(124, 92, 224, 0.7);
+}
+
+.chat-msg--user .chat-msg__author {
+  color: var(--violet-200);
+}
+
+.chat-msg__text {
+  font-size: calc(15.5px * var(--text-scale, 1));
+  line-height: 1.7;
+}
+
+.chat-msg--assistant .chat-msg__text {
+  color: var(--text-2);
+}
+
+.chat-msg--user .chat-msg__text {
+  color: var(--text);
+}
+
+.chat-msg--highlighted {
+  background: var(--accent-softer);
+  box-shadow: inset 3px 0 0 var(--accent-strong);
+}
+
+.chat-msg--user.chat-msg--highlighted {
+  background: linear-gradient(160deg, rgba(139, 111, 240, 0.34), rgba(139, 111, 240, 0.2));
+}
+
+/* Azioni messaggio discrete: compaiono su hover/focus, sempre da tastiera
+   (focus-within) e sempre visibili dove non c'è hover (touch). */
+.chat-msg__actions {
+  gap: 2px;
+  height: 0;
+  margin-top: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition:
+    opacity var(--motion-fast) var(--ease),
+    height var(--motion-fast) var(--ease);
+}
+
+.chat-msg:hover .chat-msg__actions,
+.chat-msg:focus-within .chat-msg__actions {
+  height: 40px;
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .chat-msg__actions {
+    height: 40px;
+    opacity: 0.8;
+  }
+}
+
+.chat-msg__copy {
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--faint);
+  font-size: calc(13px * var(--text-scale, 1));
+}
+
+.chat-msg__copy:hover {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+
+.chat-msg__copy[aria-pressed="true"] {
+  background: var(--selected-bg);
+  color: var(--violet-200);
+  box-shadow: inset 0 -2px 0 var(--accent-strong);
+}
+
+/* Timeline prompt: punti, non trattini. */
+.chat-prompt-rail__tick {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(183, 166, 255, 0.35);
+}
+
+.chat-prompt-rail__marker:hover .chat-prompt-rail__tick {
+  background: var(--violet-300);
+  transform: scale(1.25);
+}
+
+.chat-prompt-rail__marker--active .chat-prompt-rail__tick {
+  width: 9px;
+  height: 9px;
+  background: var(--accent-strong);
+  box-shadow: 0 0 0 4px rgba(139, 111, 240, 0.2);
+}
+
+/* Codice, tabelle, tool: superfici incassate con bordo tenue. */
+.chat-code {
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: #100e1a;
+  box-shadow: inset 0 1px 0 rgba(183, 166, 255, 0.05);
+  overflow: hidden;
+}
+
+.chat-code__head {
+  border-bottom: 1px solid var(--border-subtle);
+  background: rgba(183, 166, 255, 0.05);
+}
+
+.chat-inline-code {
+  padding: 1px 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: rgba(183, 166, 255, 0.1);
+  color: var(--violet-200);
+}
+
+.chat-table-wrap {
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: rgba(183, 166, 255, 0.03);
+}
+
+.chat-table th {
+  background: rgba(183, 166, 255, 0.08);
+  color: var(--text);
+}
+
+.chat-msg__quote {
+  border-left: 3px solid var(--accent);
+  background: var(--accent-softer);
+  border-radius: 0 10px 10px 0;
+}
+
+.chat-tools-group,
+.chat-tool {
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: rgba(183, 166, 255, 0.04);
+}
+
+.chat-scroll-bottom {
+  border: 1px solid var(--border-strong);
+  background: #211d33;
+  box-shadow: var(--shadow-popover);
+}
+
+/* Composer chat: card flottante come Home. */
+.chat-composer {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: linear-gradient(180deg, #1d1a2c 0%, var(--surface) 100%);
+  box-shadow: var(--shadow-composer);
+  transition:
+    border-color var(--motion-fast) var(--ease),
+    box-shadow var(--motion-fast) var(--ease);
+}
+
+.chat-composer:focus-within {
+  border-color: rgba(167, 139, 250, 0.55);
+  box-shadow: var(--shadow-composer), 0 0 0 4px rgba(139, 111, 240, 0.18);
+}
+
+.chat-composer__field {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.chat-composer__field:focus-within {
+  outline: none;
+}
+
+.chat-composer textarea {
+  padding: 10px 8px;
+  font-size: calc(15.5px * var(--text-scale, 1));
+}
+
+.chat-composer__notice {
+  color: var(--faint);
+  font-size: calc(13px * var(--text-scale, 1));
+}
+
+/* Provider / Impostazioni / Utilizzo: card coerenti ----------------------- */
+
+.providers-toolbar__search input {
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(183, 166, 255, 0.05);
+  color: var(--text);
+  font-size: calc(14.5px * var(--text-scale, 1));
+}
+
+.providers-toolbar__search input:focus-visible {
+  border-color: rgba(167, 139, 250, 0.6);
+  outline: 2px solid rgba(139, 111, 240, 0.35);
+  outline-offset: 1px;
+}
+
+.providers-toolbar__filter {
+  min-height: 42px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: rgba(183, 166, 255, 0.05);
+  color: var(--muted);
+  font-weight: 550;
+}
+
+.providers-toolbar__filter:hover {
+  color: var(--text);
+  background: var(--hover-bg);
+}
+
+.providers-toolbar__filter[aria-checked="true"] {
+  border-color: rgba(167, 139, 250, 0.55);
+  background: var(--selected-bg);
+  color: var(--text);
+  font-weight: 650;
+}
+
+.provider-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.provider,
+.provider:last-child {
+  padding: 22px 24px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  background: linear-gradient(180deg, rgba(183, 166, 255, 0.055), rgba(183, 166, 255, 0.02));
+  box-shadow: var(--shadow-card);
+}
+
+.provider-head h2 {
+  font-size: calc(19px * var(--text-scale, 1));
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.provider-endpoint {
+  color: var(--violet-300);
+}
+
+.provider-keys__head {
+  color: var(--faint);
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.settings-view .usage-head h2,
+.usage-head h2 {
+  font-size: calc(20px * var(--text-scale, 1));
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.settings-view .usage-cost {
+  font-size: calc(34px * var(--text-scale, 1));
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  background: var(--gradient-brand);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Segmentati e righe opzione come superfici. */
+.option-row {
+  padding: 16px 18px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: rgba(183, 166, 255, 0.04);
+}
+
+.option-row__label,
+.option-row--select label {
+  font-size: calc(15px * var(--text-scale, 1));
+  font-weight: 600;
+}
+
+.option-row__description {
+  color: var(--muted);
+  font-size: calc(13.5px * var(--text-scale, 1));
+  line-height: 1.55;
+}
+
+/* Tabelle documento */
+table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+thead th {
+  color: var(--faint);
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* Mobile ------------------------------------------------------------------ */
+
+@media (max-width: 980px) {
+  .app-shell {
+    grid-template-columns: 216px minmax(0, 1fr);
+  }
+
+  .workspace {
+    padding: calc(28px * var(--density-scale, 1)) 24px calc(32px * var(--density-scale, 1));
+  }
+}
+
+@media (max-width: 760px) {
+  .app-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace {
+    padding: calc(20px * var(--density-scale, 1)) 16px calc(24px * var(--density-scale, 1));
+  }
+
+  .sidebar {
+    padding: 12px 12px 10px;
+    background: linear-gradient(180deg, #141222 0%, var(--bg-deep) 100%);
+  }
+
+  .start-view {
+    padding-top: 8px;
+  }
+
+  .start-view__title {
+    font-size: calc(30px * var(--text-scale, 1));
+  }
+
+  .start-composer {
+    padding: 14px;
+    border-radius: 18px;
+  }
+
+  .start-suggestions {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+
+  .start-suggestions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .start-suggestions__chip {
+    flex: 0 0 auto;
+    min-height: 46px;
+    padding: 10px 14px;
+    border-radius: 999px;
+    font-size: calc(13.5px * var(--text-scale, 1));
+    white-space: nowrap;
+  }
+
+  .start-composer__input {
+    min-height: 64px;
+  }
+
+  .start-view__lede {
+    margin-bottom: 18px;
+    font-size: calc(15px * var(--text-scale, 1));
+  }
+
+  .start-guide__steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chat-msg--user {
+    max-width: 92%;
+  }
+
+  .provider,
+  .provider:last-child {
+    padding: 18px;
+  }
+}
+
+/* Stampa: niente ambiente né gradienti sul foglio (print.css resta
+   l'ultima parola sui colori; qui azzeriamo solo le decorazioni). */
+@media print {
+  body {
+    background: #ffffff;
+  }
+
+  .start-composer,
+  .chat-composer,
+  .provider,
+  .view-state,
+  .start-guide__step {
+    border: 0;
+    background: #ffffff;
+    box-shadow: none;
+  }
+
+  .chat-msg--user {
+    border: 0;
+    background: #ffffff;
+    box-shadow: none;
+  }
+
+  .sidebar__name,
+  .settings-view .usage-cost {
+    background: none;
+    color: #17150f;
+  }
+}
+
+/* Impostazioni: righe Aspetto e doctor come card coerenti. */
+.display-prefs__row,
+.doctor__row {
+  padding: 16px 18px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: rgba(183, 166, 255, 0.04);
+}
+
+.display-prefs__label {
+  font-size: calc(15px * var(--text-scale, 1));
+  font-weight: 600;
+}
+
+.display-prefs__description,
+.doctor__detail {
+  color: var(--muted);
+  font-size: calc(13.5px * var(--text-scale, 1));
+  line-height: 1.55;
+}
+
+.display-prefs__group {
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: rgba(10, 9, 16, 0.45);
+  padding: 4px;
+}
+
+.display-prefs__button {
+  border-radius: 9px;
+  color: var(--muted);
+  font-weight: 550;
+}
+
+.display-prefs__button[aria-checked="true"] {
+  background: var(--selected-bg);
+  color: var(--text);
+  font-weight: 650;
+  box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.4);
+}
+
+/* Utilizzo: tabella in card, righe morbide, quota viola. */
+.settings-view .usage-table-wrap {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  background: linear-gradient(180deg, rgba(183, 166, 255, 0.05), rgba(183, 166, 255, 0.015));
+  box-shadow: var(--shadow-card);
+  overflow: auto;
+}
+
+.settings-view .usage-table tbody th,
+.settings-view .usage-table tbody td {
+  border-top: 1px solid var(--border-subtle);
+  font-size: calc(14.5px * var(--text-scale, 1));
+}
+
+.usage-table__model-name {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.usage-table__share-fill {
+  background: var(--gradient-accent);
+  border-radius: 999px;
+}
+
+.usage-table__share-label {
+  color: var(--faint);
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
+.usage-range {
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: rgba(10, 9, 16, 0.45);
+  padding: 4px;
+}
+
+.usage-range__button {
+  border-radius: 9px;
+  color: var(--muted);
+  font-weight: 550;
+}
+
+.usage-range__button[aria-checked="true"],
+.usage-range__button[aria-pressed="true"] {
+  background: var(--selected-bg);
+  color: var(--text);
+  font-weight: 650;
+  box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.4);
+}
+
+/* Tabella Utilizzo in card: colonne sticky con fondo card, respiro ai bordi. */
+.settings-view .usage-table-wrap {
+  padding: 8px 20px 12px;
+}
+
+.settings-view .usage-table th:first-child,
+.settings-view .usage-table td:first-child {
+  padding-left: 2px;
+  background: #171522;
+}
+
+.settings-view .usage-table th:last-child,
+.settings-view .usage-table td:last-child {
+  padding-right: 2px;
+  background: #171522;
+}
+
+.display-prefs__row,
+.doctor__row {
+  padding: 14px 18px;
+}

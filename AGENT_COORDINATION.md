@@ -2726,7 +2726,7 @@ GitHub; lavoro locale su `ui/muse-revisione`.
   backend 3.12/3.13, frontend (`api:check` + test + audit:css + build), **Tauri
   Linux** (fmt/clippy/test/build release), docs (Redocly + link-check + secret
   scan). Correzione: `secret-scan` ignora PEM/`sk-` sintetici nei file di test
-  (il fixture `-----BEGIN PRIVATE KEY-----` di `test_backup.py`). `main` è
+  (il fixture con intestazione di chiave privata sintetica di `test_backup.py`). `main` è
   allineato a `infra/backend-mvp` (merge fast-forward): le modifiche sono solo
   backend/contratto/Tauri/CI/docs, **nessun file UI toccato**. Container
   docker di build rimossi; nessun artefatto nel repo.
@@ -2754,3 +2754,26 @@ GitHub; lavoro locale su `ui/muse-revisione`.
 - 2026-12-22 13:45 — creato: stato A1/A2/A3/A4/B1 in `main`, C3 in corso su
   `infra/backend-mvp`, B2 parcheggiato su `wip/b2-live-conversation`, regole di
   coordinamento e confine file lead/Muse.
+
+## Redesign visivo 2026-12-23 (Muse, su richiesta utente)
+
+- L'utente ha bocciato la UI precedente («troppo una merda»): redesign
+  deciso in `apps/desktop/src/styles/tokens.css` (inchiostro viola,
+  superfici stratificate, accento con intenzione, raggi/ombre) +
+  nuovo `styles/redesign.css` (sidebar 248px con marchio e primario a
+  gradiente, Home con composer-card eroe e suggerimenti a card, guida a
+  tre card, chat con bolle utente/azioni discrete/timeline a punti,
+  Provider/Impostazioni/Utilizzo a card) + import in `main.tsx` +
+  `docs/04-design-system.md` aggiornato. Nessun controllo finto nuovo,
+  perimetro UI rispettato, preferenze Aspetto/forced-colors/stampa ok.
+- Fix CI «Docs e contratto»: la causa era nel nostro perimetro — il
+  secret-scan segnalava la stringa letterale di intestazione chiave
+  privata citata in questo file; riformulata senza letterale.
+  Riprodotto e riverificato in locale: link-check ok, secret-scan ok.
+- Verifica: `pnpm verify` verde 299/299, `api:check` ok, regressione
+  Chromium 72 combinazioni 0 problemi, screenshot prima/dopo (Home,
+  chat, Provider, Impostazioni, mobile 375). PNG `docs/screenshots/`
+  ancora da pubblicare separatamente (connettore solo UTF-8).
+- Nessun budget API (chiarito dall'utente): niente provider a
+  pagamento/chiavi reali. Merge in attesa di ok utente sulla direzione
+  visiva.
