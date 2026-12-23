@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 ProviderStrategy = Literal["priority", "round_robin", "weighted_round_robin", "least_used", "sticky"]
 BudgetWindow = Literal["day", "month", "total"]
@@ -502,6 +503,85 @@ class BackupRestoreRequest(BaseModel):
 
 
 # =========================================================================
+# Impostazioni applicative (sezione 10 del contratto; solo listener admin)
+# =========================================================================
+_EGRESS_HOST_RE = re.compile(
+    r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$"
+)
+
+
+class _SettingsSectionUpdate(BaseModel):
+    """Base dei PATCH parziali di sezione: `extra=forbid`, nessun null esplicito."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="after")
+    def _reject_explicit_null(self) -> Self:
+        for name in self.model_fields_set:
+            if getattr(self, name) is None:
+                raise ValueError(f"`{name}` non può essere null: invia solo i campi da modificare")
+        return self
+
+
+class SettingsGeneralUpdate(_SettingsSectionUpdate):
+    language: str | None = Field(default=None, min_length=2, max_length=32)
+    theme: Literal["system", "dark", "light"] | None = None
+    default_autonomy: Literal["manual", "assisted", "autonomous"] | None = None
+    autostart: StrictBool | None = None
+    keep_server_running: StrictBool | None = None
+    update_channel: Literal["stable", "beta"] | None = None
+
+
+class SettingsPolicyUpdate(_SettingsSectionUpdate):
+    default_approval_ttl_seconds: int | None = Field(default=None, ge=1, le=86400)
+    egress_allowlist: list[str] | None = Field(default=None, max_length=200)
+    allow_remote_embeddings: StrictBool | None = None
+
+    @field_validator("egress_allowlist")
+    @classmethod
+    def _normalize_egress_allowlist(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        hosts: list[str] = []
+        for raw in value:
+            host = raw.strip().lower()
+            if not host or len(host) > 253 or not _EGRESS_HOST_RE.fullmatch(host):
+                raise ValueError(
+                    "egress_allowlist accetta solo hostname (senza schema, porta, percorso o wildcard)"
+                )
+            if host not in hosts:
+                hosts.append(host)
+        return hosts
+
+
+class SettingsNotificationsUpdate(_SettingsSectionUpdate):
+    desktop_enabled: StrictBool | None = None
+    push_enabled: StrictBool | None = None
+
+
+class SettingsTelemetryUpdate(_SettingsSectionUpdate):
+    enabled: StrictBool | None = None
+
+
+class SettingsUpdate(BaseModel):
+    """PATCH parziale: merge per sezione; campi sconosciuti rifiutati (400)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    general: SettingsGeneralUpdate | None = None
+    policy: SettingsPolicyUpdate | None = None
+    notifications: SettingsNotificationsUpdate | None = None
+    telemetry: SettingsTelemetryUpdate | None = None
+
+    @model_validator(mode="after")
+    def _reject_explicit_null_sections(self) -> Self:
+        for name in self.model_fields_set:
+            if getattr(self, name) is None:
+                raise ValueError(f"`{name}` non può essere null")
+        return self
+
+
+# =========================================================================
 # Progetti, run, approvazioni (harness)
 __all__ = [
     "AgentBudgetInput",
@@ -541,6 +621,11 @@ __all__ = [
     "RunInputRequest",
     "RunPlanInput",
     "RunPlanUpdate",
+    "SettingsGeneralUpdate",
+    "SettingsNotificationsUpdate",
+    "SettingsPolicyUpdate",
+    "SettingsTelemetryUpdate",
+    "SettingsUpdate",
     "StepUpRequest",
     "TeamCreate",
     "TeamLimitsInput",

@@ -3,11 +3,12 @@
 Route comuni: `GET /health` (senza auth), `/status` e `/openapi.json`
 (autenticati), `POST /auth/pairing/complete|claim|cancel`, `POST /auth/refresh`,
 `POST /auth/logout`, `GET /auth/me`; harness (`/projects*`, `/runs*`,
-`/approvals*`); `GET /models`; conversazioni (`/conversations*`, `/usage*`,
+`/approvals*`, incluso `/projects/{id}/instructions`); `GET /models`;
+`GET /commands`; `GET /workspace`; conversazioni (`/conversations*`, `/usage*`,
 `/events`, `/events/ticket`). Route admin (`/auth/bootstrap`,
 `/auth/pairing/start`, `/auth/pairings`, `/auth/pairings/{id}/confirm`,
-`/devices*`, `/providers*`, `/models/refresh`, `/backup*`, `/restores*`) sono
-incluse solo nell'app admin:
+`/devices*`, `/providers*`, `/models/refresh`, `/backup*`, `/restores*`,
+`/settings` in lettura/scrittura) sono incluse solo nell'app admin:
 sul listener operatore rispondono 404 (ADR-0012).
 """
 
@@ -25,10 +26,13 @@ from myagentd.api.routers import agents as agent_routes
 from myagentd.api.routers import auth as auth_routes
 from myagentd.api.routers import backup as backup_routes
 from myagentd.api.routers import chat as chat_routes
+from myagentd.api.routers import commands as command_routes
 from myagentd.api.routers import providers as provider_routes
 from myagentd.api.routers import runs as run_routes
+from myagentd.api.routers import settings as settings_routes
 from myagentd.api.routers import system as system_routes
 from myagentd.api.routers import workflows as workflow_routes
+from myagentd.api.routers import workspace as workspace_routes
 from myagentd.core.container import AppContainer
 
 Role = Literal["operator", "admin"]
@@ -78,6 +82,9 @@ def create_app(container: AppContainer, *, role: Role) -> FastAPI:
     # Catalogo modelli: lettura per entrambi i listener; CRUD provider/credenziali
     # e refresh catalogo solo sul listener admin (404 sull'operatore, B-13).
     app.include_router(provider_routes.catalog_router)
+    # Registro comandi slash e workspace corrente: operatore e admin.
+    app.include_router(command_routes.router)
+    app.include_router(workspace_routes.router)
     if role == "admin":
         app.include_router(auth_routes.admin_router)
         app.include_router(provider_routes.admin_router)
@@ -85,6 +92,8 @@ def create_app(container: AppContainer, *, role: Role) -> FastAPI:
         app.include_router(agent_routes.admin_router)
         # Backup/ripristino: solo listener admin (404 sull'operatore, B-11).
         app.include_router(backup_routes.admin_router)
+        # Impostazioni: solo listener admin (404 sull'operatore) + admin recente.
+        app.include_router(settings_routes.admin_router)
     return app
 
 
