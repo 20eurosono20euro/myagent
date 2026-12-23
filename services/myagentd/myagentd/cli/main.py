@@ -22,6 +22,8 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from myagentd.cli import lifecycle
+from myagentd.core.daemon_lock import DaemonLockError
 from myagentd.core.paths import AppPaths
 from myagentd.core.settings import build_settings
 from myagentd.core.version import API_VERSION, DAEMON_NAME, VERSION
@@ -30,6 +32,7 @@ from myagentd.db.migrate import current_revision, head_revision
 EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_USAGE = 2
+EXIT_LOCKED = 3
 BACKUP_PASSPHRASE_ENV = "MYAGENTD_BACKUP_PASSPHRASE"
 
 
@@ -94,6 +97,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
     _ = Redactor  # import tenuto esplicito per chiarezza del flusso
     try:
         return serve(settings)
+    except DaemonLockError as exc:
+        print(
+            f"errore: un'altra istanza di myagentd è già in esecuzione sulla stessa data directory ({exc}).",
+            file=sys.stderr,
+        )
+        return EXIT_LOCKED
     except VaultAuthError:
         print("errore: passphrase del vault errata.", file=sys.stderr)
         return EXIT_ERROR
@@ -352,6 +361,78 @@ def cmd_restore(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _lifecycle_overrides(args: argparse.Namespace) -> dict[str, Any]:
+    """Override di configurazione per status/start/stop (stessi di serve)."""
+
+    mapping = {
+        "operator_host": getattr(args, "operator_host", None),
+        "operator_port": getattr(args, "operator_port", None),
+        "admin_host": getattr(args, "admin_host", None),
+        "admin_port": getattr(args, "admin_port", None),
+        "data_dir": getattr(args, "data_dir", None),
+        "config_dir": getattr(args, "config_dir", None),
+        "runtime_dir": getattr(args, "runtime_dir", None),
+        "log_dir": getattr(args, "log_dir", None),
+        "db_path": getattr(args, "db_path", None),
+        "vault_mode": getattr(args, "vault_mode", None),
+        "admin_enabled": False if getattr(args, "no_admin", False) else None,
+    }
+    overrides = {key: value for key, value in mapping.items() if value is not None}
+    passphrase_file = getattr(args, "passphrase_file", None)
+    if passphrase_file is not None:
+        overrides["vault_passphrase"] = read_passphrase_file(Path(passphrase_file))
+    return overrides
+
+
+def _lifecycle_settings(args: argparse.Namespace) -> Any:
+    overrides = _lifecycle_overrides(args)
+    return build_settings(**overrides)
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    """Stato del daemon: servizio, salute, lock single-writer (nessun segreto)."""
+
+    try:
+        settings = _lifecycle_settings(args)
+    except (ValueError, ValidationError) as exc:
+        print(f"errore di configurazione: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    report = lifecycle.status_report(settings)
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        print(lifecycle.format_status(report))
+    return EXIT_OK if report["running"] else lifecycle.EXIT_NOT_RUNNING
+
+
+def cmd_start(args: argparse.Namespace) -> int:
+    """Avvia il daemon (systemd --user se disponibile, altrimenti processo in background)."""
+
+    try:
+        settings = _lifecycle_settings(args)
+    except (ValueError, ValidationError) as exc:
+        print(f"errore di configurazione: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    code, message = lifecycle.start_daemon(
+        settings, timeout=args.timeout, passphrase_file=args.passphrase_file
+    )
+    print(message, file=sys.stdout if code == 0 else sys.stderr)
+    return code
+
+
+def cmd_stop(args: argparse.Namespace) -> int:
+    """Arresta il daemon (SIGTERM cooperativo; fallback SIGKILL dopo il timeout)."""
+
+    try:
+        settings = _lifecycle_settings(args)
+    except (ValueError, ValidationError) as exc:
+        print(f"errore di configurazione: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    code, message = lifecycle.stop_daemon(settings, timeout=args.timeout)
+    print(message, file=sys.stdout if code == 0 else sys.stderr)
+    return code
+
+
 def _format_validation_error(exc: ValidationError) -> str:
     parts: list[str] = []
     for error in exc.errors():
@@ -366,6 +447,25 @@ def _add_path_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--runtime-dir", default=None, help="directory runtime")
     parser.add_argument("--log-dir", default=None, help="directory log")
     parser.add_argument("--db-path", default=None, help="percorso del file SQLite")
+
+
+def _add_lifecycle_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--operator-host", default=None, help="host listener operatore (solo loopback)")
+    parser.add_argument("--operator-port", type=int, default=None)
+    parser.add_argument("--admin-host", default=None, help="host listener admin (solo loopback)")
+    parser.add_argument("--admin-port", type=int, default=None)
+    parser.add_argument("--no-admin", action="store_true", help="non avviare il listener admin")
+    parser.add_argument(
+        "--vault-mode",
+        choices=["auto", "keyring", "passphrase", "disabled"],
+        default=None,
+        help="modalità vault: auto (keyring, poi passphrase), keyring, passphrase, disabled",
+    )
+    parser.add_argument(
+        "--passphrase-file",
+        default=None,
+        help="file con la passphrase del vault (meglio se 0600; alternativa: MYAGENTD_VAULT_PASSPHRASE)",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -399,6 +499,40 @@ def build_parser() -> argparse.ArgumentParser:
         help="file contenente la passphrase del vault (meglio se 0600; alternativa: MYAGENTD_VAULT_PASSPHRASE)",
     )
     serve.set_defaults(func=cmd_serve)
+
+    status = sub.add_parser(
+        "status",
+        help="mostra stato del daemon (servizio, salute, lock) senza segreti",
+        allow_abbrev=False,
+    )
+    _add_path_args(status)
+    _add_lifecycle_args(status)
+    status.add_argument("--json", action="store_true", help="output JSON")
+    status.set_defaults(func=cmd_status)
+
+    start = sub.add_parser(
+        "start",
+        help="avvia il daemon (systemd --user myagentd.service se disponibile, altrimenti processo in background)",
+        allow_abbrev=False,
+    )
+    _add_path_args(start)
+    _add_lifecycle_args(start)
+    start.add_argument(
+        "--timeout", type=float, default=20.0, help="secondi di attesa per /health (default 20)"
+    )
+    start.set_defaults(func=cmd_start)
+
+    stop = sub.add_parser(
+        "stop",
+        help="arresta il daemon (SIGTERM cooperativo, poi SIGKILL dopo il timeout)",
+        allow_abbrev=False,
+    )
+    _add_path_args(stop)
+    _add_lifecycle_args(stop)
+    stop.add_argument(
+        "--timeout", type=float, default=15.0, help="secondi di attesa dell'arresto (default 15)"
+    )
+    stop.set_defaults(func=cmd_stop)
 
     doctor = sub.add_parser(
         "doctor", help="diagnostica di installazione e stato (nessun segreto)", allow_abbrev=False
@@ -509,6 +643,7 @@ _ = os
 __all__ = [
     "BACKUP_PASSPHRASE_ENV",
     "EXIT_ERROR",
+    "EXIT_LOCKED",
     "EXIT_OK",
     "EXIT_USAGE",
     "build_parser",
@@ -516,6 +651,9 @@ __all__ = [
     "cmd_backup",
     "cmd_bootstrap_token",
     "cmd_restore",
+    "cmd_start",
+    "cmd_status",
+    "cmd_stop",
     "main",
     "read_passphrase_file",
 ]

@@ -1,20 +1,37 @@
-# systemd --user unit shipped by the myagent-desktop RPM (ADR-0023/ADR-0024).
-# The Python daemon lives in a per-user venv created by
+# systemd --user unit shipped by the myagent-desktop RPM (ADR-0023/ADR-0024,
+# B-14). The Python daemon lives in a per-user venv created by
 # `myagentd-install-daemon`; /usr/bin/myagentd is the launcher wrapper.
 # L'utente decide se abilitarla: `systemctl --user enable --now myagentd.service`.
-# Lock single-writer e hardening aggiuntivo dell'unità restano di B-14.
+#
+# B-14: il daemon ha un lock single-writer (<data_dir>/myagentd.lock) e un
+# arresto cooperativo (SIGTERM); `myagentd status/start/stop` mappano su questa
+# unità quando e' caricata. Hardening conservativo perche' il daemon esegue
+# shell/tool sui progetti dell'utente: ProtectHome NON e' impostato (i progetti
+# e i dati stanno in $HOME), i namespace utente restano consentiti (sandbox R2
+# bubblewrap), nessuna shell generica e' usata dall'unita.
 [Unit]
 Description=mYagent daemon (local-first agent harness)
+Documentation=file:///usr/lib/myagent/daemon/README.md
 After=network.target
+PartOf=graphical-session.target
 
 [Service]
 Type=simple
 ExecStart=/usr/bin/myagentd serve
-Restart=on-failure
-RestartSec=2
-TimeoutStopSec=20
 Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=25
+KillMode=mixed
 NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
 
 [Install]
 WantedBy=default.target
