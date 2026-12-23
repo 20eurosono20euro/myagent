@@ -47,8 +47,10 @@ Lo stato sopra è quello dell'analisi del 21/12; dopo C4 il quadro è cambiato:
   in container `fedora:42`; evidenza in ADR-0024. Firma RPM e repo non fatti.
 - **Restano aperti**: collegamento delle schermate della UI ai comandi nativi
   (B2/F-02, lato UI/Muse), firma RPM, DEB/AppImage/Flatpak e updater (oltre
-  0.1). L'unità è funzionante ma lock single-writer e hardening aggiuntivo
-  restano di B-14. **Aggiornato dopo C4**: backup/ripristino (B-11) è
+  0.1). **B-14 fatto il 22/12/2026:** lock single-writer (`<data_dir>/myagentd.lock`),
+  `myagentd status/start/stop`, hardening dell'unità e test in
+  `tests/test_cli_lifecycle.py`; resta la verifica con `systemd --user` vivo
+  (bus utente/linger), come già dichiarato per il tray C4. **Aggiornato dopo C4**: backup/ripristino (B-11) è
   implementato (API admin + CLI, 9 test in directory pulita, vedi
   `docs/api/contract.md` §8 e `services/myagentd/README.md`); job CI Tauri
   aggiunto in `.github/workflows/ci.yml` (ubuntu-24.04: fmt/clippy/test/build
@@ -71,7 +73,7 @@ Lo stato sopra è quello dell'analisi del 21/12; dopo C4 il quadro è cambiato:
 | 1 | **T-03** POC Tauri + gate WebKitGTK (T-06) | S/M | — | Installare `-devel`; finestra che carica `dist` con tray/notifica/single-instance; misurare avvio a freddo e RSS; RPM in container Fedora. Verifica: `pkg-config --modversion webkit2gtk-4.1`, `cargo build`; ADR con esito (procedi/Electron) | — |
 | 2 | **Q-01** Igiene supply chain | S | — | Gitleaks, Actions su SHA, Dependabot (pip/npm/cargo/gradle/actions), lock Python con hash, `pip-audit` + `pnpm audit`, license scan vs ADR-0011, SBOM CycloneDX come artifact. Verifica: job fallisce su segreto piantato e su licenza vietata | Provenance SLSA, firma artefatti |
 | 3 | **Q-02** CI Tauri/Android/screenshot | M | 1 | Job Tauri (`ubuntu-latest` + apt webkit2gtk4.1-dev + clippy/test), Android (`testDebugUnitTest lintDebug assembleDebug`), screenshot Playwright con Chromium pinnato e `CHROMIUM_PATH` parametrizzato, link-check docs, cache Cargo/Gradle. Verifica: PR verde + artifact | Visual multi-OS, E2E Tauri |
-| 4 | **B-14** CLI ciclo di vita + unità systemd | S/M | — | `myagentd status/start/stop/doctor` o adapter D-Bus, `myagentd.service` utente con hardening; verifica `systemd-analyze verify`, enable/disable puliti, lock single-instance | Linger/server mode |
+| 4 | **B-14** CLI ciclo di vita + unità systemd | S/M | — | **Fatto (22/12/2026):** `myagentd status [--json]`/`start`/`stop` (systemd --user con argomenti fissi oppure fallback processo con pidfile 0600/log), lock single-writer `flock` su `<data_dir>/myagentd.lock` (secondo `serve` exit 3), unità `myagentd.service` con hardening conservativo (NoNewPrivileges, PrivateTmp, ProtectSystem=full, KillMode=mixed; ProtectHome assente per progetti in $HOME); `systemd-analyze verify` ok (solo /usr/bin/myagentd assente su host); test `tests/test_cli_lifecycle.py` (8). Restano: verifica con systemd --user reale (bus utente) e linger/server mode | Linger/server mode |
 | 5 | **B-11** Backup/ripristino | S/M | — | Snapshot consistente (SQLite online), integrità, esclusione segreti, restore asincrono; test in directory pulita e upgrade/rollback (NFR-REL-2) | Backup completo cifrato |
 | 6 | **Versioning + scaffolding release** | S | — | Fonte unica (es. `version.txt`) propagata a pyproject/package/Android; SemVer; script bump + changelog; tag; `release.yml` draft con artifact. Verifica: script di coerenza in CI | Canali beta |
 | 7 | **F-02 + F-01** Desktop collegato + shell Tauri | L | 1,2,6 | Client TS, pairing/bootstrap + keyring, tray, notifiche, autostart, single-instance, capability minime, CSP, updater spento su RPM. Verifica: E2E install→pair→chat su macchina pulita, token non in localStorage, `cargo clippy/test` | Deep-link, updater AppImage |

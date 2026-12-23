@@ -24,7 +24,9 @@ import uvicorn
 
 from myagentd.api.app import create_admin_app, create_operator_app
 from myagentd.core.container import AppContainer
+from myagentd.core.daemon_lock import DaemonLock, DaemonLockError
 from myagentd.core.logging import get_logger
+from myagentd.core.paths import ensure_directories
 from myagentd.core.settings import Settings
 
 
@@ -72,6 +74,27 @@ def serve(
 ) -> int:
     """Avvia i listener e blocca fino a SIGINT/SIGTERM; ritorna l'exit code."""
 
+    log = get_logger("myagentd.serve")
+    paths = ensure_directories(settings.resolve_paths())
+    # Single writer (B-14): il lock va preso prima di aprire DB e listener.
+    lock = DaemonLock(paths.data_dir)
+    try:
+        lock.acquire()
+    except DaemonLockError as exc:
+        log.error("avvio rifiutato: data directory già in uso", path=str(exc.path), pid=exc.pid)
+        raise
+    try:
+        return _serve_locked(settings, container=container, max_wait_seconds=max_wait_seconds)
+    finally:
+        lock.release()
+
+
+def _serve_locked(
+    settings: Settings,
+    *,
+    container: AppContainer | None = None,
+    max_wait_seconds: float = 15.0,
+) -> int:
     log = get_logger("myagentd.serve")
     if container is None:
         from myagentd.core.container import build_container

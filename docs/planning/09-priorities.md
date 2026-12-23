@@ -9,7 +9,7 @@
 > di sicurezza: redazione centralizzata, F-14, F-12, F-13, F-09, F-04) e **C4**
 > (guscio Tauri 2 reale con tray/notifiche/keyring/autostart/comandi nativi +
 > RPM Fedora con daemon e unità, ADR-0024, `docs/user/fedora-install.md`); CI
-> con job Tauri Linux, link-check Markdown e secret scan; backend a **423
+> con job Tauri Linux, link-check Markdown e secret scan; backend a **431
 > pytest**. Restano: B2 (collegare la UI al client/daemon; prototipo in
 > `wip/b2-live-conversation`), B3/C1/C2 lato UI, B-14 (CLI status/start/stop,
 > lock), firma RPM/repo, Android CI, screenshot CI, SBOM. Dettagli in

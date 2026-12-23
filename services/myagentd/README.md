@@ -107,6 +107,12 @@ scripts/check.sh          # ruff + mypy + pytest
 # avvio del daemon (listener operatore 127.0.0.1:8765, admin 127.0.0.1:8766)
 .venv/bin/myagentd serve
 
+# ciclo di vita (B-14): con systemd --user usa myagentd.service, altrimenti
+# avvia/ferma un processo in background con pidfile e log in log_dir/daemon.log
+.venv/bin/myagentd status [--json]
+.venv/bin/myagentd start [--timeout 20]
+.venv/bin/myagentd stop [--timeout 15]
+
 # con passphrase del vault (headless, senza keyring):
 MYAGENTD_VAULT_PASSPHRASE='una passphrase lunga' .venv/bin/myagentd serve --vault-mode passphrase
 
@@ -135,6 +141,17 @@ AES-256-GCM con chiave derivata Argon2id; senza `--include-secrets` i segreti
 `POST /backup`, `GET /backups`, `POST /backups/{id}/restore`, `GET
 /restores/{id}`. Dettagli in `docs/api/contract.md` §8 (B-11), test in
 `tests/test_backup.py`.
+
+**Ciclo di vita e lock (B-14).** `serve` prende un lock esclusivo
+(`flock(LOCK_EX)`) su `<data_dir>/myagentd.lock` (0600): una seconda istanza
+sulla stessa data directory esce con codice `3` e un messaggio chiaro (SQLite
+WAL ha un solo writer; il lock garantisce l'unico daemon). Il lock è tenuto dal
+kernel e rilasciato alla terminazione. `status` (exit `0` se attivo, `4` se non
+attivo) riporta backend (`systemd`/`process`), stato unità, salute
+(`GET /api/v1/health`), lock e log, senza segreti; `MYAGENTD_CLI_BACKEND=process`
+forza il fallback processo (container/test), `systemd` forza `systemctl --user`
+con argomenti fissi. `start`/`stop` sono idempotenti (già attivo / già fermo).
+`serve` accetta anche le opzioni di percorso/porta usate da `start`.
 
 Al primo avvio, se non esistono dispositivi, il servizio scrive il segreto di
 bootstrap in `$XDG_RUNTIME_DIR/myagentd/bootstrap.json` (0600, TTL 10 min); il

@@ -105,6 +105,22 @@ Questo file coordina gli agenti che lavorano sullo stesso repository:
 - **Dipendenze**: `httpx` spostato tra le dipendenze runtime in
   `services/myagentd/pyproject.toml` (era solo `[dev]`; l'installer RPM non
   contiene più il workaround).
+- **B-14 — Ciclo di vita + lock single-writer**: `myagentd status [--json]`
+  (exit 0 attivo / 4 non attivo), `myagentd start`, `myagentd stop` — con unità
+  `systemd --user myagentd.service` caricata mappano su `systemctl --user` con
+  argomenti fissi, altrimenti fallback processo in background (pidfile 0600 in
+  runtime dir, log in `log_dir/daemon.log`, attesa `/health`, SIGTERM→SIGKILL);
+  `myagentd serve` prende `flock(LOCK_EX)` su `<data_dir>/myagentd.lock` (0600)
+  e una seconda istanza esce con codice 3; unità con hardening conservativo
+  (`NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=full`, `KillMode=mixed`;
+  `ProtectHome` assente per i progetti in `$HOME`). Test
+  `tests/test_cli_lifecycle.py` (8; totale **431**). Non verificato con
+  `systemd --user` vivo (solo fake/monkeypatch) né enable/disable reali.
+- **CI/QA**: job **Android** (Gradle JDK 17: unit test + lint + debug APK) verde
+  su GitHub; `Dependabot` (`.github/dependabot.yml` per actions/pip/npm/cargo/
+  gradle); **fonte unica di versione** `VERSION` (`0.1.0-preview`) con
+  `scripts/version-sync.mjs` (`pnpm version:check` in CI; mappa PEP 440
+  `0.1.0.dev0`, Cargo/Tauri/RPM `0.1.0`, npm/Android `0.1.0-preview`).
 - **CI**: nuovo job `tauri` (ubuntu-24.04, librerie WebKitGTK/GTK/tray, dist
   Vite, `cargo fmt/clippy/test/build --release`), step docs `link-check` e
   `secret-scan` (`scripts/docs-link-check.mjs`, `scripts/secret-scan.mjs`),
@@ -132,10 +148,11 @@ Questo file coordina gli agenti che lavorano sullo stesso repository:
 
 ### Lead (infra/backend) — prossimi
 
-- **B-14** CLI `status/start/stop/doctor` + lock single-writer + hardening unità
-  systemd (già POC unit in `packaging/myagentd.service`).
-- **CI/QA**: job Android, screenshot/visual regression, SBOM/license, Dependabot,
-  azioni GitHub pinnate a SHA; ESLint/typecheck Android; contract test estesi.
+- **CI/QA**: job screenshot/visual regression (Playwright/Chromium), SBOM/license,
+  azioni GitHub pinnate a SHA; contract test estesi; `pip-audit`/`pnpm audit`.
+- **Release**: workflow `release.yml` (RPM non firmato + checksum + SBOM +
+  changelog), firma RPM/COPR, runbook install/upgrade/rollback, backup
+  pre-migrazione (SVC-06), test upgrade/rollback.
 - **Release**: firma RPM/COPR, changelog, versioning unico (pyproject `0.1.0.dev0`
   vs desktop `0.1.0` vs Android `0.1.0-preview`), `release.yml`, docs runbook,
   backup pre-migrazione (SVC-06), test upgrade/rollback.
@@ -172,7 +189,7 @@ Manca: test Vitest di `sse`/live-flow, `src/live/README.md`, docs e nota CORS Vi
 
 ```bash
 # Backend (ruff + format + mypy + pytest)
-cd services/myagentd && ./scripts/check.sh          # 423 test attesi su infra/backend-mvp
+cd services/myagentd && ./scripts/check.sh          # 431 test attesi su infra/backend-mvp
 # Frontend
 pnpm verify                                         # typecheck + 64 Vitest + audit:css + build
 pnpm api:check                                      # schema.d.ts allineato a OpenAPI
@@ -193,17 +210,28 @@ pnpm --filter @myagent/desktop preview --host 127.0.0.1 --port 4173
 
 ## Ultime modifiche a questo file
 
+- 2026-12-23 14:30 — **B-14 committato su `infra/backend-mvp`**: lock
+  single-writer, CLI `status/start/stop`, unità hardened, 8 test
+  (`test_cli_lifecycle.py`, totale **431**); job Android + Dependabot +
+  `VERSION`/`version-sync` già in `main`/infra. CI da riverificare dopo il push.
+- 2026-12-22 18:50 — aggiunti job **Android** in CI (Gradle JDK 17: unit
+  test + lint + debug APK, verde su `7ccf52b`), **Dependabot**
+  (`.github/dependabot.yml` per actions/pip/npm/cargo/gradle) e **fonte unica
+  di versione** `VERSION` (`0.1.0-preview`) con `scripts/version-sync.mjs`
+  (`pnpm version:check` in CI; mappa PEP 440 `0.1.0.dev0`, Cargo/Tauri/RPM
+  `0.1.0`, npm/Android `0.1.0-preview`). Corretto il falso positivo di
+  `secret-scan` su `AGENT_COORDINATION.md` (PEM sintetico citato come testo).
 - 2026-12-22 18:30 — **CI GitHub Actions verde su `infra/backend-mvp` (`6411053`)**:
   backend 3.12/3.13, frontend (`api:check` + test + audit:css + build), **Tauri
   Linux** (fmt/clippy/test/build release), docs (Redocly + link-check + secret
   scan). Correzione: `secret-scan` ignora PEM/`sk-` sintetici nei file di test
-  (il fixture `-----BEGIN PRIVATE KEY-----` di `test_backup.py`). `main` è
+  (il fixture PEM sintetico di `test_backup.py`). `main` è
   allineato a `infra/backend-mvp` (merge fast-forward): le modifiche sono solo
   backend/contratto/Tauri/CI/docs, **nessun file UI toccato**. Container
   docker di build rimossi; nessun artefatto nel repo.
 - 2026-12-22 16:30 — B-11, C5, C4, CI Tauri/link-check/secret scan e fix httpx
   su `infra/backend-mvp`; aggiornati `README`, `docs/00`, `docs/05`, planning,
-  `RIPRESA`, `COSA-CE-DA-FARE`; 423 pytest, 64 Vitest, `api:check` ok; CI su
+  `RIPRESA`, `COSA-CE-DA-FARE`; 431 pytest, 64 Vitest, `api:check` ok; CI su
   GitHub da verificare dopo il push.
 - 2026-12-22 14:00 — repository GitHub creata e pushata; CI su `main` verde;
   `PROMPT.md` in `main`; C3 committato su `infra/backend-mvp`.

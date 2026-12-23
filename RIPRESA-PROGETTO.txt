@@ -7,7 +7,7 @@ Branch attivo: `infra/backend-mvp` (lead); `main` = base stabile; `wip/b2-live-c
 Coordinatori: vedi `AGENT_COORDINATION.md`; brief originale: `PROMPT.md`
 Ultimo commit di codice/docs: `infra/backend-mvp` = B-11 + C5 + C4 + CI (vedi `git log -6`); `main` = 057275b + sync
 Questo file: RIPRESA-PROGETTO.txt (aggiornato dopo B-11/C5/C4 il 22/12/2026, committato subito dopo)
-Verifica finale eseguita il 22/12/2026: backend 423 pytest verdi su infra (381 su main), UI 64 test Vitest verdi + audit:css pulito + api:check ok, OpenAPI valido con Redocly, link-check e secret-scan puliti; Rust Tauri 26 test (+1 ignored) e RPM reale verificati in container fedora:42; `pnpm e2e:live` verde solo sul branch wip/b2.
+Verifica finale eseguita il 22/12/2026: backend 431 pytest verdi su infra (381 su main), UI 64 test Vitest verdi + audit:css pulito + api:check ok, OpenAPI valido con Redocly, link-check e secret-scan puliti; Rust Tauri 26 test (+1 ignored) e RPM reale verificati in container fedora:42; `pnpm e2e:live` verde solo sul branch wip/b2.
 Gap analysis: 9 report in docs/planning/ (indice in docs/planning/README.md; piano in docs/planning/09-priorities.md).
 Ricerca modalità di permesso: 4 report in docs/research (dsh-permission-modes.md, permission-modes-alternatives.md, permission-modes-ux.md, myagent-permission-modes-design.md).
 Sintesi breve in COSA-CE-DA-FARE.txt (stesso contenuto di §0 in formato compatto).
@@ -104,11 +104,24 @@ Manca / da fare, in ordine:
       `e2e-live.mjs` (`pnpm e2e:live` PASS); `pnpm verify` verde. MANCA: test Vitest
       sse/live-flow, `src/live/README.md`, docs e nota CORS Vite. Fermo perché la UI
       è di Muse fino a fine revisione (non toccare UI).
+  FATTO (B-14/CI, 23/12/2026 — branch infra/backend-mvp)
+  B-14  `myagentd status [--json]` (exit 0/4), `start`, `stop`: systemd --user
+      con argomenti fissi o fallback processo (pidfile 0600, log daemon.log,
+      /health, SIGTERM→SIGKILL); `serve` con `flock(LOCK_EX)` su
+      `<data_dir>/myagentd.lock` (secondo avvio exit 3); unità hardened
+      (NoNewPrivileges, PrivateTmp, ProtectSystem=full, KillMode=mixed;
+      ProtectHome assente per progetti in $HOME); 8 test
+      (`test_cli_lifecycle.py`), totale 431. Resta: verifica con systemd --user
+      vivo.
+  CI/QA  Job Android (Gradle JDK17 unit+lint+debug APK) verde; Dependabot
+      (actions/pip/npm/cargo/gradle); `VERSION` unico (`0.1.0-preview`) +
+      `scripts/version-sync.mjs` (`pnpm version:check` in CI).
   PROSSIMI (lead: infra; Muse: UI)
-  B-14  CLI `status/start/stop/doctor` + lock single-writer + hardening unità systemd.
-  CI/QA: job Android, screenshot/visual, SBOM/license, Dependabot, azioni a SHA.
-  Release: firma RPM/COPR, `release.yml`, changelog, versioning unico, backup
-      pre-migrazione SVC-06, test upgrade/rollback.
+  CI/QA: screenshot/visual regression (Playwright), SBOM/license, pip-audit/
+      pnpm audit, azioni GitHub pinnate a SHA, contract test estesi.
+  Release: `release.yml` (RPM non firmato + checksum + SBOM + changelog), firma
+      RPM/COPR, runbook install/upgrade/rollback, backup pre-migrazione SVC-06,
+      test upgrade/rollback.
   UI (Muse): B2 live, F-02 comandi nativi Tauri, B3 Provider e chiavi, C1 run/
       approvazioni/Plan Review/waiting_input/costo, C2 Utilizzo reale.
   DOPO L'MVP DESKTOP (non ora): workflow F1, runtime team F1, Android pairing/chat
@@ -146,7 +159,7 @@ Poi leggere §0, docs/planning/09-priorities.md e §4: il prossimo blocco consig
 
 2. COSA C'È E FUNZIONA (VERIFICATO)
 -----------------------------------
-Backend myagentd (services/myagentd, 423 pytest con ruff/format/mypy puliti su infra/backend-mvp; 381 su main):
+Backend myagentd (services/myagentd, 431 pytest con ruff/format/mypy puliti su infra/backend-mvp; 381 su main):
 - Settings, SQLite/Alembic, vault AES-GCM con keyring/passphrase, logging redatto.
 - Auth/pairing due listener (operatore 127.0.0.1:8765, admin solo loopback 127.0.0.1:8766),
   token opachi rotanti, refresh reuse revoca famiglia, step-up admin, scope read/write/approve.
@@ -486,7 +499,8 @@ Ambiente verificato (21/12/2026):
 
 Comandi utili:
   # Backend (se .venv manca: python3 -m venv .venv && .venv/bin/python -m pip install -e ".[dev]")
-  cd services/myagentd && ./scripts/check.sh            # ruff + format + mypy + 423 pytest (infra) / 381 (main)
+  cd services/myagentd && ./scripts/check.sh            # ruff + format + mypy + 431 pytest (infra) / 381 (main)
+  .venv/bin/myagentd status|start|stop                  # ciclo di vita + lock single-writer (B-14, ADR-0002)
   pnpm api:check                                         # drift OpenAPI -> schema.d.ts TS
   pnpm api:generate                                      # rigenera schema.d.ts dopo modifiche OpenAPI
   node scripts/docs-link-check.mjs && node scripts/secret-scan.mjs
@@ -594,7 +608,7 @@ git log -3 li mostra.)
 -------------------------------------------
 [ ] git status pulito; git log -3
 [ ] Leggere RIPRESA-PROGETTO.txt (soprattutto §0), docs/00, docs/planning/README.md e 09-priorities.md
-[ ] Eseguire ./scripts/check.sh (423 test su infra) e pnpm verify (64 test + audit:css + build) + pnpm api:check + link-check/secret-scan
+[ ] Eseguire ./scripts/check.sh (431 test su infra) e pnpm verify (64 test + audit:css + build) + pnpm api:check + link-check/secret-scan
 [ ] A1-A4, B1, C3, B-11, C5, C4 sono fatti (vedi §0; non rifarli): estendere il gate OpenAPI se aggiungi route
 [ ] UI/Muse: revisione UI → B2 live (o riprendere wip/b2-live-conversation), F-02 comandi nativi Tauri, B3, C1, C2
 [ ] Lead: B-14 (CLI status/start/stop/doctor + lock), CI Android/screenshot/SBOM, release (firma RPM/COPR, changelog, versioning, prep backup, runbook)

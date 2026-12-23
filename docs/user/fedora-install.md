@@ -67,8 +67,17 @@ Verifica rapida:
 
 ```bash
 systemctl --user is-active myagentd.service          # active
+myagentd status                                      # salute, lock e stato del servizio
 curl -s http://127.0.0.1:8765/api/v1/health           # {"status":"ok",...}
 ```
+
+`myagentd status/start/stop` (B-14) usano l'unità `myagentd.service` quando
+`systemd --user` la vede caricata; altrimenti (container, SSH senza systemd
+utente) avviano/fermano un processo in background con log in
+`~/.local/state/myagentd/logs/daemon.log` e pidfile in
+`$XDG_RUNTIME_DIR/myagentd/myagentd.pid`. Un solo daemon per data directory:
+un secondo `myagentd serve` esce con codice 3 e un messaggio chiaro (lock
+`<data_dir>/myagentd.lock`).
 
 I due listener sono solo loopback: operatore `127.0.0.1:8765`, admin
 `127.0.0.1:8766` (l'admin non è esposto in rete).
@@ -143,6 +152,8 @@ Comandi manuali equivalenti:
 systemctl --user status myagentd.service
 systemctl --user restart myagentd.service
 systemctl --user stop myagentd.service
+myagentd status                                 # equivalente onesto (servizio, salute, lock)
+myagentd start / myagentd stop                  # mappano su systemctl --user se l'unità è caricata
 journalctl --user -u myagentd.service -f        # log del daemon
 ```
 

@@ -119,7 +119,10 @@ tailnet; i client remoti usano il listener operatore. Vedi
   separata da "chiudi l'applicazione". In tray restano stato, apri, avvia/arresta,
   esci. L'arresto del servizio richiede conferma esplicita.
 - Un lock file con PID + `flock`/lock OS impedisce due istanze sullo stesso data
-  directory. SQLite in WAL ha un solo writer: il servizio è l'unico writer.
+  directory (B-14: `<data_dir>/myagentd.lock` 0600, `flock(LOCK_EX)` in `serve`, il
+  secondo avvio esce con codice 3; `myagentd status/start/stop` gestiscono il
+  servizio con `systemctl --user` o fallback processo con pidfile). SQLite in
+  WAL ha un solo writer: il servizio è l'unico writer.
 - Segnali: `SIGTERM`/`SIGINT` → stop accettazione richieste, checkpoint dei run,
   flush DB, chiusura worker; timeout oltre il quale i run restano `interrupted`.
 
