@@ -124,7 +124,7 @@ jobs:
 
       - name: Upload Python supply-chain data
         if: matrix.python-version == '3.13'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-supply-chain
           path: |
@@ -301,7 +301,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Download Python supply-chain data
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: python-supply-chain
           path: reports
@@ -334,7 +334,7 @@ jobs:
           --report reports/license-report.json
 
       - name: Upload SBOM and license report
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-and-licenses
           path: |
