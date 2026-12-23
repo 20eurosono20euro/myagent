@@ -481,7 +481,7 @@ export interface paths {
         };
         /**
          * Registro centralizzato dei comandi slash
-         * @description Restituisce il registro dei comandi disponibili e pianificati (id, name con slash, description, category, availability/available, origin builtin/plugin, plugin_id, args_schema, reason) per generare `/help` e l'autocompletamento (CHAT-07/CMD-01). I comandi `planned` riportano il motivo e non devono essere presentati come funzionanti. Endpoint operatore; nessuna esecuzione di comandi.
+         * @description Restituisce il registro centralizzato dei comandi slash (id, name con slash, description, category, availability/available, origin builtin/plugin, plugin_id, args_schema, reason) per generare `/help` e l'autocompletamento (CHAT-07/CMD-01). I comandi `planned` riportano un `reason` non nullo e non devono essere presentati come funzionanti; `available == (availability == "available")`. Registro statico dei comandi builtin (nessun plugin ancora): oggi `/help`, `/nuova`, `/conversazioni`, `/provider`, `/utilizzo`, `/stato` sono `available` (navigazione/supporto lato client), `/compact`, `/export`, `/import`, `/files`, `/memory` sono `planned` (endpoint backend non ancora implementati). Endpoint operatore+admin (scope `read`), paginato (`limit` default 50, max 200; cursore `after` opaco); cursore non valido -> 400 validation_error. Nessun comando esegue azioni fuori da un run e dalla policy.
          */
         get: operations["listCommands"];
         put?: never;
@@ -2565,7 +2565,7 @@ export interface paths {
         };
         /**
          * Impostazioni correnti
-         * @description Impostazioni generali, policy, notifiche e telemetria (opt-in, disattivata di default).
+         * @description Impostazioni correnti del workspace: general, policy, notifications, telemetry piu' updated_at ed etag. Default deterministici in assenza di riga salvata (versione 1, updated_at = creazione del workspace); primo PATCH -> versione 2. Solo listener admin (404 sull'operatore); richiede sessione admin recente (403 forbidden se scaduta). Header ETag forte "<version>" uguale al campo `etag`. Persistenza in `app_settings[key=settings]`; nessun segreto nei campi.
          */
         get: operations["getSettings"];
         put?: never;
@@ -2575,7 +2575,7 @@ export interface paths {
         head?: never;
         /**
          * Aggiorna le impostazioni
-         * @description Aggiornamento parziale con If-Match. Le modifiche di policy sono sensibili (R6): richiedono sessione interattiva recente (403 forbidden) e producono audit. La telemetria resta opt-in e disattivata di default. Da confermare: merge per sezione e campi esatti delle sezioni.
+         * @description Aggiornamento parziale per sezione con If-Match obbligatorio ("<version>", version, W/"<version>" o *): mancante o non corrispondente -> 412 precondition_failed; sezione/campo sconosciuto, null esplicito, tipo/enum fuori dominio, allowlist host non valida o body/sezione vuoti -> 400 validation_error (nessuna modifica di versione). Merge campo per campo; `egress_allowlist` normalizzata in lowercase e deduplicata (solo hostname); `default_approval_ttl_seconds` tra 1 e 86400. Ogni PATCH incrementa la versione, aggiorna l'ETag e produce audit `settings.updated` (valori redatti dal Redactor). Le modifiche sono persistite ma non ancora applicate al runtime (settings/env live restano quelli del daemon): telemetria opt-in false di default, notifiche desktop/push non implementate.
          */
         patch: operations["updateSettings"];
         trace?: never;
@@ -2594,8 +2594,11 @@ export interface paths {
          * @description Avvia un backup asincrono (snapshot consistente di DB e configurazioni
          *     non segrete). Con `include_secrets=true` il backup e' cifrato e richiede
          *     una passphrase write-only (mai restituita, mai loggata); un backup non
-         *     cifrato non contiene segreti. Lo stato si consulta da `GET /backups` e
-         *     dagli eventi. Servito sul listener admin.
+         *     cifrato non contiene segreti (vault, server identity, credential_secrets
+         *     esclusi). Lo stato si consulta da `GET /backups` e dagli eventi; un
+         *     backup fallito ha `error.code=backup_failed`. I backup automatici
+         *     pre-migrazione (SVC-06) vivono in `<data_dir>/backups/pre-migrations/`
+         *     e NON sono elencati da `GET /backups`. Servito sul listener admin.
          */
         post: operations["createBackup"];
         delete?: never;
@@ -2635,7 +2638,7 @@ export interface paths {
         put?: never;
         /**
          * Avvia il ripristino da un backup
-         * @description Avvia un ripristino asincrono da un backup: richiede `confirm=true`, verifica l'integrita' del backup (`verify_integrity`, default true) e, se il backup e' cifrato, la passphrase write-only; `target` e' opzionale. Operazione distruttiva/sensibile: sessione admin recente, audit e stato consultabile su `/restores/{restore_id}`. 409 con `code: restore_failed` se il ripristino non puo' partire o l'integrita' non e' verificata (dettaglio redatto); gli errori successivi sono nello stato del job. `target` e' la directory di destinazione del layout ripristinato (`<target>/<db-name>`, `<target>/config/...`, e con segreti `vault.json`/`server_identity.key`): l'API rifiuta con `409 restore_failed` la directory dati attiva e target non vuoti; il ripristino in-place sul daemon fermo si fa da CLI (`myagentd restore --force`). Job persistiti su disco; un job rimasto `queued`/`running` dopo un riavvio viene riconciliato a `failed`.
+         * @description Avvia un ripristino asincrono da un backup: richiede `confirm=true`, verifica l'integrita' del backup (`verify_integrity`, default true) e, se il backup e' cifrato, la passphrase write-only; `target` e' opzionale. Operazione distruttiva/sensibile: sessione admin recente, audit e stato consultabile su `/restores/{restore_id}`. 409 con `code: restore_failed` se il ripristino non puo' partire o l'integrita' non e' verificata (dettaglio redatto); gli errori successivi sono nello stato del job. `target` e' la directory di destinazione del layout ripristinato (`<target>/<db-name>`, `<target>/config/...`, e con segreti `vault.json`/`server_identity.key`): l'API rifiuta con `409 restore_failed` la directory dati attiva, il backup store, symlink come target e target non vuoti; un altro restore gia' `queued`/`running` vivo sullo stesso target -> `409 restore_failed`. Il ripristino in-place sul daemon fermo si fa da CLI (`myagentd restore --force`): swap atomico della directory con staging + hardlink dei file extra, senza seguire symlink e rimuovendo i sidecar SQLite stale. Job persistiti su disco; un job rimasto `queued`/`running` dopo un riavvio viene riconciliato a `failed`.
          */
         post: operations["restoreBackup"];
         delete?: never;
@@ -3206,23 +3209,34 @@ export interface components {
         DevicePage: components["schemas"]["PageInfo"] & {
             items: components["schemas"]["Device"][];
         };
-        /** @description Limiti e quote del workspace (campi da confermare; dimensioni in byte, durate in secondi). */
+        /** @description Limiti e quote effettive del workspace (dimensioni in byte, durate in secondi): il backend espone solo i limiti realmente applicati dal daemon; i campi non applicati (`max_projects`, `max_devices`, `max_context_tokens`) sono omessi invece di inventare quote. Proprieta' aggiuntive reali: `max_instructions_bytes`, `max_sse_connections_per_device`, `event_stream_max_seconds`, `max_agent_iterations`, `max_tool_calls`, `max_loop_rounds`. */
         WorkspaceLimits: {
+            /** @description Non applicato in v1 (omesso); presente solo se un giorno applicato. */
             max_projects?: number;
+            /** @description Non applicato in v1 (omesso). */
             max_devices?: number;
+            /** @description 1 con il worker seriale v1; 0 se il worker e' disabilitato. */
             max_concurrent_runs?: number;
+            /** @description Limite del corpo HTTP (usato anche per futuri upload; upload multipart non ancora disponibili). */
             max_upload_bytes?: number;
+            /** @description Non applicato in v1 (omesso). */
             max_context_tokens?: number;
             run_timeout_seconds?: number;
+            max_instructions_bytes?: number;
+            max_sse_connections_per_device?: number;
+            event_stream_max_seconds?: number;
+            max_agent_iterations?: number;
+            max_tool_calls?: number;
+            max_loop_rounds?: number;
         } & {
             [key: string]: unknown;
         };
-        /** @description Workspace corrente (in v1 uno solo, locale), versione dello schema e limiti. */
+        /** @description Workspace corrente (in v1 uno solo, locale `ws_local`), versione dello schema dati (`SCHEMA_VERSION` come stringa, oggi `"1"`) e limiti reali. */
         Workspace: {
             /** @example ws_local */
             id: string;
             name: string;
-            /** @description Versione dello schema dati del workspace; formato da confermare. */
+            /** @description Versione dello schema dati del workspace (stringa di `SCHEMA_VERSION`; oggi `"1"`). */
             schema_version: string;
             limits: components["schemas"]["WorkspaceLimits"];
             /** Format: date-time */
@@ -3269,27 +3283,27 @@ export interface components {
             root_path?: string;
             instructions?: string | null;
         };
-        /** @description Singola sorgente di istruzioni effettive con precedenza e provenienza. */
+        /** @description Singola sorgente di istruzioni effettive con precedenza e provenienza. Il contenuto di AGENTS.md/CLAUDE.md e' dato non fidato dal repository (restituito cosi' come presente sul disco, senza redazione). */
         ProjectInstruction: {
             /**
-             * @description Origine: AGENTS.md, CLAUDE.md, istruzioni native o memoria.
+             * @description Origine: AGENTS.md, CLAUDE.md, istruzioni native o memoria (memoria non ancora implementata: nessun item memory).
              * @enum {string}
              */
             source: "agents_md" | "claude_md" | "native" | "memory";
-            /** @description Ordine di precedenza (1 = massima); da confermare la semantica. */
+            /** @description Ordine di precedenza: 1 = istruzioni native del progetto, 2 = AGENTS.md, 3 = CLAUDE.md. */
             precedence: number;
             content: string;
-            /** @description Percorso relativo (se applicabile), mai un path host del client. */
+            /** @description Percorso relativo (solo per file AGENTS.md/CLAUDE.md; mai un path host del client). */
             path?: string;
             provenance: components["schemas"]["Provenance"];
-            /** @description True se il contenuto e' stato troncato per limiti di contesto. */
+            /** @description True se il contenuto e' stato troncato (cap 16.000 caratteri come il runtime, F-04). */
             truncated?: boolean;
         };
-        /** @description Istruzioni effettive del progetto con precedenza e provenienza. */
+        /** @description Istruzioni effettive del progetto con precedenza e provenienza (native > AGENTS.md > CLAUDE.md). La memoria non e' ancora implementata. `assembled` e' il testo concatenato con i delimitatori non fidati del runtime (`<project_file source="AGENTS.md" trust="untrusted">`), omesso se non ci sono sorgenti. */
         ProjectInstructions: {
             project_id: string;
             items: components["schemas"]["ProjectInstruction"][];
-            /** @description Testo assemblato secondo la precedenza (se disponibile); puo' essere omesso. */
+            /** @description Testo assemblato secondo la precedenza con delimitatori di contenuto non fidato; puo' essere omesso se `items` e' vuoto. */
             assembled?: string;
         };
         /** @description Opzioni di indicizzazione esplicita per RAG. */
@@ -3782,8 +3796,8 @@ export interface components {
          * @description Voce del registro centralizzato dei comandi slash. Il client genera
          *     `/help` e l'autocompletamento da qui. I comandi non ancora disponibili
          *     sono restituiti con `availability: planned` (e `available: false`) e un
-         *     `reason`, mai come finiti funzionanti. Nessun comando esegue azioni
-         *     fuori da un run e dalla policy.
+         *     `reason` non nullo, mai come finiti funzionanti. Registro statico
+         *     builtin; nessun comando esegue azioni fuori da un run e dalla policy.
          */
         SlashCommand: {
             id: string;
@@ -3793,27 +3807,27 @@ export interface components {
              */
             name: string;
             description: string;
-            /** @description Categoria per `/help` e raggruppamento (es. chat, run, memory, config, tools); valori da confermare. */
+            /** @description Categoria per `/help` e raggruppamento; valori emessi dal backend: help, navigation, chat, tools, memory. */
             category: string;
             /**
              * @description Disponibilita' del comando: available oppure planned.
              * @enum {string}
              */
             availability: "available" | "planned";
-            /** @description Flag booleano del contratto (true se availability=available). Ridondante rispetto ad availability: da uniformare. */
+            /** @description True se availability=available (sempre coerente). */
             available: boolean;
             /**
              * @description Origine del comando: builtin oppure plugin.
              * @enum {string}
              */
             origin: "builtin" | "plugin";
-            /** @description Plugin di origine (atteso se origin=plugin; da confermare). */
+            /** @description Plugin di origine; null per i comandi builtin (plugin non ancora supportati). */
             plugin_id?: string | null;
-            /** @description JSON Schema opzionale degli argomenti del comando, per autocompletamento e validazione. */
+            /** @description JSON Schema opzionale degli argomenti del comando, per autocompletamento e validazione (omesso se assente). */
             args_schema?: {
                 [key: string]: unknown;
             };
-            /** @description Motivo per cui il comando non e' disponibile (planned); atteso quando availability=planned. Da confermare il nome del campo. */
+            /** @description Motivo per cui il comando non e' disponibile; non nullo se e solo se availability=planned. */
             reason?: string | null;
         };
         SlashCommandPage: components["schemas"]["PageInfo"] & {
@@ -4546,7 +4560,7 @@ export interface components {
             /** @description Motivo della transizione (es. user_requested, approval_rejected, approval_expired, plan_review, plan_approved); da confermare l'elenco. */
             reason?: string | null;
         };
-        /** @description Payload di `message.delta` (e di `reasoning.delta`, con `kind=reasoning`); nessun provider key. Nei percorsi con streaming (chat e agent da conversazione senza auto_prompt) lo stesso messaggio riceve più eventi con delta parziali: il client li concatena e usa il contenuto finale come verità. Altri percorsi emettono al più un delta col testo finale. */
+        /** @description Payload di `message.delta` (e di `reasoning.delta`, con `kind=reasoning`); nessun provider key. Nei percorsi con streaming (chat e agent da conversazione senza auto_prompt) lo stesso messaggio riceve più eventi con delta parziali: il client li concatena e usa il contenuto finale come verità. F-05: il motore trattiene una coda limitata prima di emettere un delta, cosi' un segreto spezzato tra due chunk non compare in un delta gia' emesso; i delta possono arrivare con un ritardo limitato, ma concatenati restano uguali al testo finale. Altri percorsi emettono al più un delta col testo finale. */
         MessageDeltaEventData: {
             message_id: string;
             delta: string;
@@ -6010,7 +6024,7 @@ export interface components {
             events: components["schemas"]["AuditEvent"][];
             chain: components["schemas"]["AuditChain"];
         };
-        /** @description Impostazioni generali (es. lingua, tema, autonomia predefinita, autostart, canale di aggiornamento). Campi aggiuntivi da confermare. */
+        /** @description Impostazioni generali (lingua, tema, autonomia predefinita, autostart, canale di aggiornamento). Default: language=it, theme=system, default_autonomy=assisted, autostart=false, keep_server_running=false, update_channel=stable. `additionalProperties: false`. */
         SettingsGeneral: {
             /**
              * @example it
@@ -6025,36 +6039,28 @@ export interface components {
             keep_server_running?: boolean;
             /** @enum {string} */
             update_channel?: "stable" | "beta";
-        } & {
-            [key: string]: unknown;
         };
-        /** @description Impostazioni di policy (TTL approvazioni predefinito, allowlist egress, embedding remoti). Le modifiche sono sensibili (R6). */
+        /** @description Impostazioni di policy (TTL approvazioni predefinito, allowlist egress, embedding remoti). Default: TTL da MYAGENTD_APPROVAL_TTL_SECONDS (600), allowlist da MYAGENTD_HTTP_ALLOWLIST (default []), allow_remote_embeddings=false. Le modifiche sono sensibili (R6) ma persistite e non ancora applicate al runtime. `additionalProperties: false`. */
         SettingsPolicy: {
-            /** @description TTL predefinito delle richieste di approvazione. */
+            /** @description TTL predefinito delle richieste di approvazione (1-86400 secondi). */
             default_approval_ttl_seconds?: number;
-            /** @description Domini/host consentiti in uscita. */
+            /** @description Hostname consentiti in uscita (lowercase, deduplicati, solo hostname). */
             egress_allowlist?: string[];
             /** @description Se true consente embedding via provider remoti (comunque con consenso esplicito per progetto). */
             allow_remote_embeddings?: boolean;
-        } & {
-            [key: string]: unknown;
         };
-        /** @description Impostazioni delle notifiche (desktop e push); i contenuti sensibili non sono mostrati di default. */
+        /** @description Impostazioni delle notifiche (desktop e push; default false, non ancora implementate); i contenuti sensibili non sono mostrati di default. `additionalProperties: false`. */
         SettingsNotifications: {
             desktop_enabled?: boolean;
             push_enabled?: boolean;
-        } & {
-            [key: string]: unknown;
         };
-        /** @description Telemetria opt-in, disattivata di default; nessuna telemetria remota obbligatoria. */
+        /** @description Telemetria opt-in, disattivata di default; nessuna telemetria remota obbligatoria. `additionalProperties: false`. */
         SettingsTelemetry: {
             /**
              * @description Deve restare false finche' l'utente non effettua un opt-in esplicito.
              * @default false
              */
             enabled: boolean;
-        } & {
-            [key: string]: unknown;
         };
         /** @description Impostazioni generali, policy, notifiche e telemetria; ETag per concorrenza ottimistica. */
         Settings: {
@@ -6067,7 +6073,7 @@ export interface components {
             /** @description ETag corrente (coincide con l'header ETag); usare in If-Match. */
             etag: string;
         };
-        /** @description Aggiornamento parziale delle impostazioni (If-Match). Merge per sezione e campi esatti da confermare. */
+        /** @description Aggiornamento parziale delle impostazioni (If-Match obbligatorio): merge per sezione e campo; sezioni sconosciute, campi extra, null espliciti, valori fuori dominio o body/sezione vuoti -> 400 validation_error. `additionalProperties: false`. */
         SettingsUpdate: {
             general?: components["schemas"]["SettingsGeneral"];
             policy?: components["schemas"]["SettingsPolicy"];

@@ -3,6 +3,8 @@
 Tutte le route sono sul listener operatore e admin (autenticazione richiesta;
 stessi scope `read/write/approve` di un dispositivo operatore o admin):
 - `POST /projects`, `GET /projects`, `GET /projects/{id}`;
+- `GET /projects/{id}/instructions` (istruzioni effettive con precedenza e
+  provenienza: `project.instructions`, `AGENTS.md`, `CLAUDE.md`);
 - `POST /runs` (202, accoda), `GET /runs`, `GET /runs/{id}`,
   `GET /runs/{id}/trace`, `POST /runs/{id}/cancel|pause|resume|retry`;
 - Plan Review: `POST /runs/{id}/plan/approve` (approva il piano in
@@ -21,6 +23,7 @@ export/import.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
@@ -46,9 +49,78 @@ from myagentd.api.schemas import (
 )
 from myagentd.auth.tokens import AuthContext
 from myagentd.core.version import API_PREFIX
+from myagentd.runtime.engine import MAX_INSTRUCTIONS_BYTES
 
 projects_router = APIRouter(prefix=API_PREFIX, tags=["projects"])
 runs_router = APIRouter(prefix=API_PREFIX, tags=["runs"])
+
+# Istruzioni effettive: precedenza 1 = massima. `project.instructions` è
+# configurazione del dispositivo (fiduciosa, prima nel prompt del runtime);
+# `AGENTS.md` e `CLAUDE.md` sono contenuto non fidato del repository e vengono
+# delimitati come fa il motore. La memoria non esiste ancora: nessun item finto.
+_INSTRUCTION_FILES: tuple[tuple[str, str, int], ...] = (
+    ("AGENTS.md", "agents_md", 2),
+    ("CLAUDE.md", "claude_md", 3),
+)
+
+
+def _effective_instructions(view: dict[str, Any], project_id: str) -> dict[str, Any]:
+    """Assembla le istruzioni effettive dai dati già autorizzati del progetto."""
+
+    items: list[dict[str, Any]] = []
+    native = view.get("instructions")
+    if isinstance(native, str) and native.strip():
+        text = native.strip()
+        items.append(
+            {
+                "source": "native",
+                "precedence": 1,
+                "content": text[:MAX_INSTRUCTIONS_BYTES],
+                "provenance": "project_instructions",
+                "truncated": len(text) > MAX_INSTRUCTIONS_BYTES,
+            }
+        )
+    root = Path(str(view["root_path"])).resolve()
+    for filename, source, precedence in _INSTRUCTION_FILES:
+        candidate = (root / filename).resolve()
+        try:
+            candidate.relative_to(root)
+        except ValueError:
+            # Symlink o path che esce dalla root autorizzata: mai letto/esposto.
+            continue
+        if not candidate.is_file():
+            continue
+        try:
+            raw = candidate.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        content = raw[:MAX_INSTRUCTIONS_BYTES].strip()
+        if not content:
+            continue
+        items.append(
+            {
+                "source": source,
+                "precedence": precedence,
+                "content": content,
+                "path": filename,
+                "provenance": "project_instructions",
+                "truncated": len(raw) > MAX_INSTRUCTIONS_BYTES,
+            }
+        )
+    response: dict[str, Any] = {"project_id": project_id, "items": items}
+    if items:
+        sections: list[str] = []
+        for item in items:
+            if item["source"] in ("agents_md", "claude_md"):
+                sections.append(
+                    f"[{item['path']}] (contenuto non fidato del repository)\n"
+                    f'<project_file source="{item["path"]}" trust="untrusted">\n'
+                    f"{item['content']}\n</project_file>"
+                )
+            else:
+                sections.append(f"[project.instructions]\n{item['content']}")
+        response["assembled"] = "\n".join(sections)
+    return response
 
 
 def _json(
@@ -109,6 +181,19 @@ def get_project(
     with container.db.session() as session:
         view = container.runtime.get_project(session, actor=actor, project_id=project_id)
     return _json(view, etag=view["etag"])
+
+
+@projects_router.get(
+    "/projects/{project_id}/instructions",
+    summary="Istruzioni effettive del progetto (precedenza e provenienza)",
+)
+def get_project_instructions(
+    request: Request, project_id: str, actor: AuthContext = Depends(require_read)
+) -> dict[str, Any]:
+    container = get_container(request)
+    with container.db.session() as session:
+        view = container.runtime.get_project(session, actor=actor, project_id=project_id)
+    return _effective_instructions(view, project_id)
 
 
 # =========================================================================

@@ -1,0 +1,315 @@
+name: Release
+
+# Release della MVP desktop Fedora (Q-03/Q-06, sottoinsieme).
+#
+# Trigger:
+#   - push di un tag `v*` (es. v0.1.0-preview): il caso normale;
+#   - workflow_dispatch con `version` (es. 0.1.0-preview): ripubblica/ritenta
+#     la release di un tag `v<version>` GIA' esistente. Il workflow non crea
+#     tag: il tag deve essere creato e pushato a mano (vedi docs/release.md).
+#
+# Cosa fa:
+#   1. verifica che `VERSION` corrisponda al tag e che i manifest siano
+#      allineati (`node scripts/version-sync.mjs`);
+#   2. esegue i controlli veloci di release (secret scan, link check Markdown)
+#      e `pnpm verify` (typecheck, test, audit CSS, build del frontend dist);
+#   3. costruisce l'RPM Fedora reale in container docker (build-rpm.sh);
+#   4. allega, se disponibili, gli artifact SBOM/license dell'ultimo run CI
+#      completato sullo stesso commit (best effort: non blocca la release);
+#   5. genera `SHA256SUMS` (`scripts/release-checksums.mjs`) e le note dalla
+#      sezione di `CHANGELOG.md` per la versione, con note di installazione e
+#      l'avvertenza "RPM non firmato";
+#   6. crea/aggiorna la GitHub Release del tag (prerelease se la versione ha
+#      un suffisso, es. `-preview`), allegando RPM + SHA256SUMS + SBOM.
+#
+# NON fa: firma RPM/GPG, COPR/repository, APK Android, DEB/AppImage/Flatpak,
+# updater Tauri, e non esegue backend pytest/cargo test: il gate e' la CI verde
+# sul commit prima del tag (vedi docs/release.md). Non usa secret oltre al
+# GITHUB_TOKEN del workflow.
+#
+# Permessi: sola lettura a livello di workflow; il job `release` riceve
+# `contents: write` (creare/aggiornare la release e allegare asset),
+# `actions: read` (scaricare gli artifact SBOM del run CI).
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versione (es. 0.1.0-preview) di un tag v<versione> GIA' esistente; vuoto = ricava dal tag selezionato"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Versione e tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      prerelease: ${{ steps.resolve.outputs.prerelease }}
+    steps:
+      - name: Risolvi versione e tag (il tag deve esistere)
+        id: resolve
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=""
+          if [ -n "${INPUT_VERSION:-}" ]; then
+            version="${INPUT_VERSION#v}"
+          elif [ "${REF_TYPE}" = "tag" ]; then
+            version="${REF_NAME#v}"
+          else
+            echo "::error::workflow_dispatch senza input 'version' e su un ref non-tag (${REF_NAME}): indica la versione di un tag v<versione> esistente."
+            exit 1
+          fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Versione non valida: '${version}' (atteso X.Y.Z o X.Y.Z-suffisso, es. 0.1.0-preview)."
+            exit 1
+          fi
+          tag="v${version}"
+          # Immutabilita': il tag deve esistere gia'; il workflow non lo crea e
+          # non lo sposta. Se manca, la release non parte.
+          if ! gh api "repos/${GH_REPO}/git/ref/tags/${tag}" >/dev/null 2>&1; then
+            echo "::error::Tag ${tag} inesistente. Crea e pusha il tag prima di lanciare la release (vedi docs/release.md)."
+            exit 1
+          fi
+          prerelease=false
+          if [[ "$version" == *-* ]]; then
+            prerelease=true
+          fi
+          {
+            echo "version=${version}"
+            echo "tag=${tag}"
+            echo "prerelease=${prerelease}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Release: ${tag} (versione ${version}, prerelease=${prerelease})"
+
+  release:
+    name: RPM Fedora e GitHub Release
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Una release per volta sullo stesso tag: niente cancel-in-progress (due
+    # run concorrenti che pubblicano gli stessi asset sono peggio di un'attesa).
+    concurrency:
+      group: release-${{ needs.prepare.outputs.tag }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      DIST_DIR: ${{ runner.temp }}/release-dist
+      OUT_DIR: ${{ runner.temp }}/myagent-rpm-out
+    steps:
+      - name: Checkout del tag ${{ needs.prepare.outputs.tag }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Verifica VERSION == tag e manifest allineati
+        run: |
+          set -euo pipefail
+          file_version="$(tr -d '[:space:]' < VERSION)"
+          if [ "${file_version}" != "${VERSION}" ]; then
+            echo "::error::VERSION nel tag (${file_version}) != versione del tag (${VERSION})."
+            exit 1
+          fi
+          node scripts/version-sync.mjs
+          echo "Versione verificata: ${VERSION} (tag ${TAG})"
+
+      - name: Secret scan (pattern ad alta confidenza)
+        run: node scripts/secret-scan.mjs
+
+      - name: Link check Markdown
+        run: node scripts/docs-link-check.mjs
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Frontend verify (typecheck, test, audit CSS, build dist)
+        run: pnpm verify
+
+      - name: Build RPM Fedora in container (fedora:42)
+        run: |
+          set -euo pipefail
+          mkdir -p "${DIST_DIR}"
+          # build-rpm.sh usa docker (presente su ubuntu-latest), monta il repo
+          # in sola lettura di fatto e scrive solo in OUT_DIR/tmp; il frontend
+          # dist e' gia' stato costruito da `pnpm verify`.
+          SKIP_FRONTEND_BUILD=1 OUT_DIR="${OUT_DIR}" apps/desktop/src-tauri/packaging/build-rpm.sh
+          shopt -s nullglob
+          rpms=("${OUT_DIR}"/myagent-desktop-*.rpm)
+          if [ "${#rpms[@]}" -ne 1 ]; then
+            echo "::error::Atteso 1 RPM in ${OUT_DIR}, trovati ${#rpms[@]}."
+            ls -l "${OUT_DIR}" || true
+            exit 1
+          fi
+          cp "${rpms[0]}" "${DIST_DIR}/"
+          echo "RPM raccolto: $(basename "${rpms[0]}")"
+
+      - name: SBOM/license dal run CI del commit (best effort)
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          sha="$(git rev-parse HEAD)"
+          tmp="$(mktemp -d)"
+          run_id="$(gh run list --workflow=ci.yml --commit "${sha}" --status completed --limit 1 --json databaseId --jq '.[0].databaseId // empty' 2>/dev/null || true)"
+          if [ -z "${run_id}" ]; then
+            echo "::notice::Nessun run CI completato per il commit ${sha}: SBOM/license non allegati (li trovi negli artifact del workflow CI)."
+            exit 0
+          fi
+          if ! gh run download "${run_id}" --dir "${tmp}" >/dev/null 2>&1; then
+            echo "::warning::Download degli artifact del run CI ${run_id} non riuscito: SBOM/license non allegati."
+            exit 0
+          fi
+          copied=0
+          while IFS= read -r -d '' file; do
+            rel="${file#"${tmp}"/}"
+            flat="${rel//\//-}"
+            case "${flat}" in
+              *sbom*|*SBOM*|*license*|*License*|*.cdx.json)
+                cp "${file}" "${DIST_DIR}/${flat}"
+                copied=$((copied + 1))
+                ;;
+            esac
+          done < <(find "${tmp}" -type f -print0)
+          echo "SBOM/license allegati: ${copied} file dal run CI ${run_id}"
+
+      - name: Genera SHA256SUMS
+        run: |
+          set -euo pipefail
+          node scripts/release-checksums.mjs --dir "${DIST_DIR}" --version "${VERSION}"
+          cat "${DIST_DIR}/SHA256SUMS"
+
+      - name: Genera note di release (CHANGELOG + installazione)
+        run: |
+          set -euo pipefail
+          notes="${RUNNER_TEMP}/release-notes.md"
+          base="${VERSION%%-*}"
+          repo_url="https://github.com/${GH_REPO}"
+          # Estratto della sezione CHANGELOG per la versione: fallisce se manca
+          # o e' vuota (una release senza changelog non si pubblica).
+          node - "${VERSION}" "${notes}" "${repo_url}" "${TAG}" <<'NODE'
+          const { readFileSync, writeFileSync } = require("node:fs");
+          const [version, out, repoUrl, tag] = process.argv.slice(2);
+          const lines = readFileSync("CHANGELOG.md", "utf8").split(/\r?\n/);
+          const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const heading = new RegExp(`^##\\s+\\[?v?${escaped}\\]?(\\s|$)`);
+          const start = lines.findIndex((line) => heading.test(line));
+          if (start === -1) {
+            console.error(
+              `CHANGELOG.md: sezione per la versione ${version} non trovata (attesa intestazione "## [${version}] - YYYY-MM-DD").`,
+            );
+            process.exit(1);
+          }
+          // La sezione finisce al prossimo heading di secondo livello oppure
+          // alle definizioni dei link in fondo al changelog ("[x]: https://...").
+          let end = lines.findIndex(
+            (line, index) =>
+              index > start && (/^##\s+/.test(line) || /^\[[^\]]+\]:\s+\S+/.test(line)),
+          );
+          if (end === -1) end = lines.length;
+          let body = lines.slice(start + 1, end).join("\n").trim();
+          if (!body) {
+            console.error(`CHANGELOG.md: sezione per la versione ${version} vuota.`);
+            process.exit(1);
+          }
+          // Nella pagina di release i link relativi del changelog non si
+          // risolvono: puntali al file nel tag su GitHub.
+          body = body.replace(
+            /(!?\[[^\]]*\]\()(\s*)([^)\s]+)(\s*\))/g,
+            (match, open, before, target, close) => {
+              if (/^(https?:|mailto:|#)/i.test(target)) return match;
+              const path = target.replace(/^\.\//, "").replace(/^\/+/, "");
+              return `${open}${before}${repoUrl}/blob/${tag}/${path}${close}`;
+            },
+          );
+          writeFileSync(out, `${body}\n`);
+          NODE
+          cat >> "${notes}" <<MD
+
+          ---
+
+          ## Installazione (Fedora 42, RPM non firmato)
+
+          > **Attenzione:** l'RPM di questa release **non è firmato** (nessuna chiave GPG, nessun repository COPR). Scaricalo solo da questa pagina di release e verifica sempre \`SHA256SUMS\` prima di installarlo. Firma RPM, COPR e updater sono lavoro futuro: vedi il runbook [docs/release.md](${repo_url}/blob/${TAG}/docs/release.md).
+
+          \`\`\`bash
+          # nella directory con tutti gli asset della release (RPM + SHA256SUMS + eventuali SBOM)
+          sha256sum -c SHA256SUMS
+          sudo dnf install ./myagent-desktop-${base}-*.rpm
+          myagentd-install-daemon          # crea/aggiorna il venv per-utente (serve rete/PyPI)
+          systemctl --user daemon-reload
+          systemctl --user enable --now myagentd.service
+          myagentd status
+          \`\`\`
+
+          - Guida completa e limiti noti: [docs/user/fedora-install.md](${repo_url}/blob/${TAG}/docs/user/fedora-install.md)
+          - Backup/ripristino (B-11): \`myagentd backup --label pre-upgrade\`; backup cifrato con segreti: \`myagentd backup --include-secrets --passphrase-file <file 0600>\`. Prima di aggiornare o ripristinare leggi il runbook: [docs/release.md](${repo_url}/blob/${TAG}/docs/release.md).
+          - Requisiti: Fedora 42 (o base compatibile, glibc ≥ 2.39, WebKitGTK 4.1), systemd utente, rete per il primo \`myagentd-install-daemon\`.
+          - **Non ancora incluso:** firma RPM, COPR/repository, updater Tauri (su Fedora si aggiorna con \`dnf\`), DEB/AppImage/Flatpak, Windows/macOS, APK firmato. I limiti esatti di questa build sono nella sezione "Limiti noti" qui sopra e in docs/user/fedora-install.md.
+          - **SBOM/license inventory:** generati dal workflow CI sullo stesso commit; quando disponibili sono allegati a questa release (coperti da \`SHA256SUMS\`), altrimenti nella pagina del run CI. Questo workflow non li rigenera.
+          - **Verifica della firma:** non ci sono firme da verificare. \`rpm -Kv <rpm>\` mostra \`digests OK\` ma \`signatures NOT OK\`: è atteso in questa preview.
+          MD
+          echo "Note scritte in ${notes}"
+          head -20 "${notes}"
+
+      - name: Crea/aggiorna la GitHub Release
+        run: |
+          set -euo pipefail
+          notes="${RUNNER_TEMP}/release-notes.md"
+          mapfile -t assets < <(find "${DIST_DIR}" -maxdepth 1 -type f -print | sort)
+          if [ "${#assets[@]}" -lt 2 ]; then
+            echo "::error::Asset insufficienti in ${DIST_DIR} (attesi RPM + SHA256SUMS)."
+            exit 1
+          fi
+          pre_flags=()
+          if [ "${PRERELEASE}" = "true" ]; then
+            pre_flags+=(--prerelease)
+          fi
+          echo "Asset da allegare: ${assets[*]}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "Release ${TAG} gia' esistente: aggiorno note e asset (--clobber)."
+            gh release edit "${TAG}" --title "mYagent ${VERSION}" --notes-file "${notes}" "${pre_flags[@]}"
+            gh release upload "${TAG}" --clobber "${assets[@]}"
+          else
+            gh release create "${TAG}" --verify-tag --title "mYagent ${VERSION}" --notes-file "${notes}" "${pre_flags[@]}" "${assets[@]}"
+          fi
+          gh release view "${TAG}" --json url,isPrerelease,assets --jq '"Release: " + .url + " (prerelease=" + (.isPrerelease|tostring) + ", asset=" + (.assets|length|tostring) + ")"'

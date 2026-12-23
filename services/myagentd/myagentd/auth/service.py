@@ -532,7 +532,10 @@ class AuthService:
         if age > self.settings.admin_recent_seconds:
             raise forbidden(
                 "La sessione admin non è abbastanza recente per questa operazione.",
-                action="Rinnova la sessione con POST /api/v1/auth/refresh e riprova.",
+                action=(
+                    "Esegui `myagentd admin-token` sull'host del backend e invia il token a "
+                    "POST /api/v1/auth/step-up, poi riprova (il refresh non rinnova la freschezza)."
+                ),
             )
 
     def interactive_recent(self, ctx: AuthContext) -> bool:
@@ -721,9 +724,13 @@ class AuthService:
             "pending_device": None,
         }
 
-    def list_pairings(self, session: Session, *, limit: int | None, after: str | None) -> dict[str, Any]:
+    def list_pairings(
+        self, session: Session, *, actor: AuthContext, limit: int | None, after: str | None
+    ) -> dict[str, Any]:
+        """Elenca le richieste di pairing del solo workspace dell'admin (F-15)."""
+
         page_size = clamp_limit(limit)
-        stmt = select(PairingRequest)
+        stmt = select(PairingRequest).where(PairingRequest.workspace_id == actor.workspace_id)
         if after:
             cursor_at, cursor_id = decode_cursor(after)
             stmt = stmt.where(
@@ -1032,19 +1039,26 @@ class AuthService:
         client_nonce: str | None,
         client_key: str,
     ) -> None:
-        """Annulla un pairing: da sessione admin oppure dal richiedente con code+nonce."""
+        """Annulla un pairing: da sessione admin oppure dal richiedente con code+nonce.
+
+        F-15: una sessione operatore autenticata dello stesso workspace non basta;
+        serve la prova del richiedente (codice monouso + `client_nonce`, gli
+        stessi usati in `complete`). Il pairing di un altro workspace non è
+        visibile nemmeno a una sessione admin (404, nessun IDOR).
+        """
 
         now = utc_now()
         row = session.get(PairingRequest, pairing_id)
         if row is None:
             raise not_found("Sessione di pairing")
-        if actor is not None:
+        if actor is not None and actor.is_admin:
             if row.workspace_id != actor.workspace_id:
                 raise not_found("Sessione di pairing")
             actor_type: str = "device"
             actor_id: str | None = actor.device_id
         else:
             self._check_rate("auth", client_key, self.settings.rate_limit_auth_per_minute)
+            self._check_pairing_attempts(pairing_id)
             if not code or not client_nonce:
                 raise forbidden(
                     "Serve una sessione admin oppure il codice e il client_nonce del pairing.",
@@ -1064,7 +1078,7 @@ class AuthService:
                     action="Verifica di usare gli stessi dati di complete.",
                 )
             actor_type = "device"
-            actor_id = row.requested_device_id
+            actor_id = row.requested_device_id or (actor.device_id if actor is not None else None)
 
         status = self._effective_status(row, now)
         if status == "completed":

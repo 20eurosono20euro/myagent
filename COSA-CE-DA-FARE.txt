@@ -9,9 +9,30 @@ Brief originale: `PROMPT.md`.
 Dettaglio operativo e comandi: RIPRESA-PROGETTO.txt.
 
 
+AGGIORNAMENTO 23/12/2026 (batch infra 2, branch infra/backend-mvp)
+-----------------------------------------------------------------
+FATTO (oltre a quanto sotto): B-14 (CLI status/start/stop, lock single-writer flock,
+unità hardened, 8 test); SVC-06 (backup automatico pre-migrazione, 22 test);
+backup hardening (restore atomico/upgrade/rollback, 12 test); API spec'd
+(GET /commands, /workspace, /projects/{id}/instructions, GET/PATCH /settings,
+7 test); sicurezza batch 2 F-05/F-10/F-15/F-16 (11 test); CI azioni a SHA +
+supply-chain (pip-audit, SBOM CycloneDX Python/Node/Rust, license-check ADR-0011)
++ job Android + Dependabot + VERSION unico/version-sync; release workflow
+(release.yml: RPM non firmato, SHA256SUMS, note da CHANGELOG), CHANGELOG.md,
+docs/release.md. Backend 483 pytest.
+MUSE: branch ui/muse-revisione (PR #1) con revisione + redesign (violet, Frutiger
+Aero/Liquid Glass) e dritte backend 1-66 in AGENT_COORDINATION.md; il lead le
+integra in batch, prioritizzando API già in OpenAPI.
+PROSSIMI lead: screenshot/visual CI, firma RPM/COPR, tag protection, DNS/TLS
+pinning provider, blocco schema più nuovo, usage_summary in SQL, test systemd
+--user vivo, altri endpoint dalle dritte Muse. Prossimi Muse: chiudere revisione
+UI e collegare B2/B3/C1/C2 + F-02.
+NOTE: unità e CLI systemd non verificate con systemd --user vivo (solo fake);
+RPM non firmato; valori PATCH /settings persistiti ma non applicati al runtime.
+
 DOVE SIAMO (in breve)
 ---------------------
-- Backend myagentd: **431 pytest** verdi sul branch infra. Nucleo solido: auth/pairing/
+- Backend myagentd: **483 pytest** verdi sul branch infra. Nucleo solido: auth/pairing/
   step-up, provider/pool, tool/policy/approvazioni, runtime durevole, streaming v1,
   Auto Prompting v2 con **verifier indipendente configurabile** (C3: `MYAGENTD_VERIFIER_*`
   + `input.verifier`, etichette veritiere `model_self_review`/`independent`/
@@ -105,7 +126,7 @@ COME RIPRENDERE (checklist)
 2. Leggi questo file, `AGENT_COORDINATION.md`, RIPRESA-PROGETTO.txt (§0),
    docs/planning/09-priorities.md.
 3. Verifica baseline (branch `infra/backend-mvp`):
-     cd services/myagentd && ./scripts/check.sh        # 431 test attesi
+     cd services/myagentd && ./scripts/check.sh        # 483 test attesi
      cd ../.. && pnpm verify                            # typecheck + 64 test + audit:css + build
      pnpm api:check                                     # schema.d.ts allineato a OpenAPI
      node scripts/docs-link-check.mjs && node scripts/secret-scan.mjs
@@ -138,6 +159,6 @@ RIFERIMENTI RAPIDI
   apicluster/data, .venv.
 
 Numeri di riferimento al 22/12/2026 (dopo B-11/C5/C4 su `infra/backend-mvp`):
-backend 431 pytest; UI 64 Vitest (26 UI + 38 client API) + audit:css pulito + api:check ok;
+backend 483 pytest; UI 64 Vitest (26 UI + 38 client API) + audit:css pulito + api:check ok;
 Rust Tauri 26 test (+1 ignored); RPM POC reale 2,61 MB; Android 84 test JVM (mock);
 OpenAPI 88+ nuove route backup; 0 link markdown rotti; secret scan pulito.

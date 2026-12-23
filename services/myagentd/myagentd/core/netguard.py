@@ -6,17 +6,23 @@ Regole conservative (fail-closed):
 - host obbligatorio; IP letterali e nomi di metadata cloud sono controllati
   localmente: link-local (169.254.0.0/16, fe80::/10), metadata, unspecified,
   multicast, reserved e CGNAT (100.64.0.0/10) sono sempre rifiutati;
-- loopback (`127.0.0.1`, `::1`, `localhost`) è ammesso con http o https;
+- loopback letterale (`127.0.0.1`, `::1`, `localhost`) è ammesso con http o https;
 - host privati (RFC1918, ULA, `.local`, `.internal`, hostname senza punto)
   richiedono `adapter_options.allow_private_endpoints=true` oppure un adapter
   locale (`ollama`, `lmstudio`);
 - host pubblici richiedono **https** (mai chiavi in chiaro su Internet);
 - `http` su host non loopback richiede `adapter_options.allow_insecure_http=true`.
 
-Limite dichiarato: non si risolve il DNS qui (niente lookup di rete nella
-validazione); la protezione da DNS rebinding/redirect è completata in B-10 con
-il resolver/pinning al momento della connessione. I redirect non vengono seguiti
-(`follow_redirects=False` negli adapter).
+F-16: per gli hostname si risolve il DNS (con timeout, come `validate_fetch_url`)
+e si rifiutano gli host che risolvono a loopback/privato/link-local/metadata/
+riservato, a meno che il provider sia locale (`ollama`, `lmstudio`, `fake`) o
+`adapter_options.allow_private_endpoints=true`; link-local/metadata/riservati
+sono sempre rifiutati. I nomi `localhost`/`*.localhost` restano equiparati al
+loopback letterale. Se il nome **non è risolvibile** al momento della
+validazione non si può decidere (fail-open documentato): la configurazione è
+accettata e la connessione fallirà finché il nome non risolve; resta la stessa
+finestra di DNS rebinding dichiarata per `http.fetch` (nessun pinning TLS).
+I redirect non vengono seguiti (`follow_redirects=False` negli adapter).
 """
 
 from __future__ import annotations
@@ -60,8 +66,14 @@ def validate_provider_base_url(
     adapter_options: Mapping[str, Any],
     *,
     default_base_url: str | None = None,
+    dns_timeout_seconds: float = 5.0,
 ) -> str | None:
-    """Valida e normalizza il `base_url` di un provider; `ValueError` se non sicuro."""
+    """Valida e normalizza il `base_url` di un provider; `ValueError` se non sicuro.
+
+    F-16: oltre ai controlli lessicali risolve il DNS con timeout e verifica
+    tutti gli indirizzi. Un timeout DNS è fail-closed; un nome non risolvibile
+    (NXDOMAIN/gaierror) è fail-open documentato nel docstring del modulo.
+    """
 
     if kind == "fake":
         if base_url:
@@ -89,6 +101,7 @@ def validate_provider_base_url(
     if host in _METADATA_HOSTS:
         raise ValueError("host di metadata cloud non consentito")
     ip = _literal_ip(host)
+    resolved: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
     if ip is not None:
         if (
             ip.is_unspecified
@@ -106,13 +119,42 @@ def validate_provider_base_url(
         is_private_name = host.endswith((".local", ".internal", ".lan", ".home.arpa")) or "." not in host
         if not is_loop and is_private_name and not allow_private:
             raise ValueError("host privato non consentito senza adapter_options.allow_private_endpoints=true")
-        is_loop = is_loop or False
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        try:
+            infos = _getaddrinfo_with_timeout(host, port, dns_timeout_seconds)
+        except OSError:
+            # F-16: nome non risolvibile in questo momento → fail-open dichiarato.
+            infos = []
+        for info in infos:
+            sockaddr = info[4] if len(info) > 4 else None
+            if isinstance(sockaddr, tuple) and sockaddr:
+                try:
+                    resolved.append(ipaddress.ip_address(str(sockaddr[0]).split("%", 1)[0]))
+                except ValueError:
+                    raise ValueError("indirizzo risolto non valido") from None
+        for address in resolved:
+            if _blocked_ip(address):
+                raise ValueError("host che risolve a un indirizzo non consentito")
+        if allow_private and resolved and all(address.is_loopback for address in resolved):
+            # Provider locale/opt-in che risolve a loopback: equivale al loopback
+            # letterale anche per la regola su http (niente chiavi in chiaro su
+            # Internet). Per un provider non locale resta rifiutato sotto.
+            is_loop = True
+        if not allow_private and not is_loop:
+            for address in resolved:
+                if address.is_loopback or address.is_private:
+                    raise ValueError(
+                        "host che risolve a un indirizzo privato/loopback non consentito senza "
+                        "adapter_options.allow_private_endpoints=true o un adapter locale"
+                    )
 
     is_private = False
     if ip is not None:
         is_private = bool(ip.is_private) and not ip.is_loopback
     elif not is_loop:
         is_private = host.endswith((".local", ".internal", ".lan", ".home.arpa")) or "." not in host
+        if any(address.is_private and not address.is_loopback for address in resolved):
+            is_private = True
 
     if is_private and not allow_private:
         raise ValueError("endpoint privato non consentito senza adapter_options.allow_private_endpoints=true")

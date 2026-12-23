@@ -4,12 +4,24 @@
 > Fonti: `RIPRESA-PROGETTO.txt`, `docs/00`, `01`, `04`, `05`, `06`, `docs/research/*`, `README.md`, `.github/`, codice `services/myagentd`, `apps/desktop`, `apps/android`.
 > Verificato nel codice: 321 test pytest raccolti; 17 test Vitest verdi (rieseguiti); 0 riferimenti a `fetch`/`EventSource`/`axios`/`/api/v1` in `apps/desktop/src`; `SUPPORTED_RUN_KINDS = ("agent",)` (`runtime/service.py:55`); nessun `src-tauri` né `Cargo.toml`; `webkit2gtk-4.1`/`-devel` assenti; verifier `model_self_review` (`runtime/autoprompt.py`); nessuna route `/workflows/{id}/runs`; CLI senza `status/start/stop`. Il resto è da audit documentali (`api-conformance.md`, `security-audit.md`, `ui-round2-final.md`, RIPRESA).
 >
+> **Aggiornamento 23/12/2026 (dopo il batch infra 2):** chiusi in più rispetto
+> a sotto: **B-14** (CLI `status/start/stop`, lock single-writer, unità
+> hardened), **SVC-06** (backup pre-migrazione), backup hardening/upgrade test,
+> API spec'd (`GET /commands`, `/workspace`, `/projects/{id}/instructions`,
+> `GET/PATCH /settings`), sicurezza batch 2 (F-05/F-10/F-15/F-16), CI
+> supply-chain (azioni a SHA, pip-audit, SBOM, license policy, Android job,
+> Dependabot), release workflow + runbook + CHANGELOG, `VERSION` unico.
+> Backend a **483 pytest**. Restano: UI live lato Muse (B2/B3/C1/C2 + F-02),
+> firma RPM/COPR, screenshot/visual CI, pinning DNS/TLS provider, blocco
+> schema più nuovo, `usage_summary` in Python, test con `systemd --user` vivo,
+> Android/desktop E2E reali. Dettagli in `AGENT_COORDINATION.md`.
+>
 > **Aggiornamento A1–C4 (22/12/2026):** oltre a A1–B1 sotto, chiusi anche
 > **C3** (verifier indipendente), **B-11** (backup/ripristino), **C5** (residui
 > di sicurezza: redazione centralizzata, F-14, F-12, F-13, F-09, F-04) e **C4**
 > (guscio Tauri 2 reale con tray/notifiche/keyring/autostart/comandi nativi +
 > RPM Fedora con daemon e unità, ADR-0024, `docs/user/fedora-install.md`); CI
-> con job Tauri Linux, link-check Markdown e secret scan; backend a **431
+> con job Tauri Linux, link-check Markdown e secret scan; backend a **483
 > pytest**. Restano: B2 (collegare la UI al client/daemon; prototipo in
 > `wip/b2-live-conversation`), B3/C1/C2 lato UI, B-14 (CLI status/start/stop,
 > lock), firma RPM/repo, Android CI, screenshot CI, SBOM. Dettagli in

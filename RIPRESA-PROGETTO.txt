@@ -7,7 +7,7 @@ Branch attivo: `infra/backend-mvp` (lead); `main` = base stabile; `wip/b2-live-c
 Coordinatori: vedi `AGENT_COORDINATION.md`; brief originale: `PROMPT.md`
 Ultimo commit di codice/docs: `infra/backend-mvp` = B-11 + C5 + C4 + CI (vedi `git log -6`); `main` = 057275b + sync
 Questo file: RIPRESA-PROGETTO.txt (aggiornato dopo B-11/C5/C4 il 22/12/2026, committato subito dopo)
-Verifica finale eseguita il 22/12/2026: backend 431 pytest verdi su infra (381 su main), UI 64 test Vitest verdi + audit:css pulito + api:check ok, OpenAPI valido con Redocly, link-check e secret-scan puliti; Rust Tauri 26 test (+1 ignored) e RPM reale verificati in container fedora:42; `pnpm e2e:live` verde solo sul branch wip/b2.
+Verifica finale eseguita il 23/12/2026: backend 483 pytest verdi su infra, UI 64 test Vitest verdi + audit:css pulito + api:check ok, OpenAPI valido con Redocly, link-check e secret-scan puliti; Rust Tauri 26 test (+1 ignored) e RPM reale verificati in container fedora:42; CI GitHub 6 job verdi (backend 3.12/3.13, frontend, tauri, android, docs) + supply-chain (SBOM/license/pip-audit) e release.yml; `pnpm e2e:live` verde solo sul branch wip/b2.
 Gap analysis: 9 report in docs/planning/ (indice in docs/planning/README.md; piano in docs/planning/09-priorities.md).
 Ricerca modalità di permesso: 4 report in docs/research (dsh-permission-modes.md, permission-modes-alternatives.md, permission-modes-ux.md, myagent-permission-modes-design.md).
 Sintesi breve in COSA-CE-DA-FARE.txt (stesso contenuto di §0 in formato compatto).
@@ -26,6 +26,40 @@ ApiClient/auth/connessione (B1, 38 test API), POC Tauri 2 compilato in container
 (ADR-0023), decisione flusso auth desktop locale (ADR-0022), Android onboarding + layer
 Ktor (84 test, mock), CRUD/validazione workflow e agenti/team, hardening sicurezza
 (F-01/02/03/07/08/11 chiusi).
+
+AGGIORNAMENTO 23/12/2026 — BATCH INFRA 2 (dopo B-14)
+-------------------------------------------------
+Fatto sul branch infra/backend-mvp (da unire a main dopo CI verde):
+- B-14: `myagentd status [--json]` (exit 0 attivo/4 fermo), `start`, `stop` (systemd --user
+  argomenti fissi o fallback processo con pidfile 0600/log/health/SIGTERM→SIGKILL);
+  `serve` con `flock(LOCK_EX)` su `<data_dir>/myagentd.lock` (secondo avvio exit 3);
+  unità `myagentd.service` hardened; 8 test (`test_cli_lifecycle.py`).
+- SVC-06: backup automatico pre-migrazione in `<data_dir>/backups/pre-migrations/`
+  (snapshot SQLite WAL-safe non cifrato, manifest+sha256, ultimi 5, fail-safe,
+  `MYAGENTD_MIGRATION_BACKUP=0`), `restore_pre_migration_backup`; 22 test.
+- Backup hardening: restore atomico (staging+rename, swap `--force` con hardlink/
+  rollback), restore concorrente stesso target → 409, fix URI SQLite, 12 test
+  (`test_backup_upgrade.py`).
+- API spec'd: `GET /commands` (registro slash veritiero: 6 available, 5 planned),
+  `GET /workspace`, `GET /projects/{id}/instructions`, `GET/PATCH /settings`
+  (admin, ETag/If-Match, merge, audit, persistenza; valori non ancora applicati al
+  runtime); 7 test (`test_spec_endpoints.py`).
+- Sicurezza batch 2: F-05 delta SSE con coda trattenuta, F-15 pairing cancel/list/
+  hint, F-16 DNS/SSRF `base_url` provider, F-10 shard 256 per token/ID sconosciuti;
+  11 test (`test_security_residuals_2.py`). Residui in docs/03-security.md.
+- CI/QA: azioni GitHub a SHA, job `supply-chain` (pip-audit senza vuln dopo pin
+  pip==26.3.1, pip-licenses, SBOM CycloneDX Python/Node/Rust, license-check
+  ADR-0011 con eccezioni riviste e 10 warning MPL-2.0), job Android verde,
+  Dependabot, `VERSION` unico + version-sync in CI.
+- Release: `.github/workflows/release.yml` (tag v*/dispatch: RPM non firmato in
+  container, SHA256SUMS, release note da CHANGELOG, prerelease se -preview, SBOM
+  best-effort), `CHANGELOG.md`, `docs/release.md`, `scripts/release-checksums.mjs`.
+  Non eseguito con tag reale; restano tag protection, GPG/COPR, updater.
+- Test: backend 483; UI 64 (branch Muse in revisione separata); Rust 26+1.
+PROSSIMI: (lead) CI screenshot/visual, firma RPM/COPR, runbook tag/ambiente,
+pinning DNS/TLS provider, blocco schema DB più nuovo, `usage_summary` in SQL,
+test con systemd --user vivo, integration di altre dritte backend di Muse
+(vedi AGENT_COORDINATION.md); (Muse) revisione UI e poi B2/B3/C1/C2 + F-02.
 
 Manca / da fare, in ordine:
   FATTO (A1 il 21/12/2026; A2/A3/A4/B1 il 22/12/2026)
@@ -159,7 +193,7 @@ Poi leggere §0, docs/planning/09-priorities.md e §4: il prossimo blocco consig
 
 2. COSA C'È E FUNZIONA (VERIFICATO)
 -----------------------------------
-Backend myagentd (services/myagentd, 431 pytest con ruff/format/mypy puliti su infra/backend-mvp; 381 su main):
+Backend myagentd (services/myagentd, 483 pytest con ruff/format/mypy puliti su infra/backend-mvp; 381 su main):
 - Settings, SQLite/Alembic, vault AES-GCM con keyring/passphrase, logging redatto.
 - Auth/pairing due listener (operatore 127.0.0.1:8765, admin solo loopback 127.0.0.1:8766),
   token opachi rotanti, refresh reuse revoca famiglia, step-up admin, scope read/write/approve.
@@ -499,7 +533,7 @@ Ambiente verificato (21/12/2026):
 
 Comandi utili:
   # Backend (se .venv manca: python3 -m venv .venv && .venv/bin/python -m pip install -e ".[dev]")
-  cd services/myagentd && ./scripts/check.sh            # ruff + format + mypy + 431 pytest (infra) / 381 (main)
+  cd services/myagentd && ./scripts/check.sh            # ruff + format + mypy + 483 pytest (infra) / 381 (main)
   .venv/bin/myagentd status|start|stop                  # ciclo di vita + lock single-writer (B-14, ADR-0002)
   pnpm api:check                                         # drift OpenAPI -> schema.d.ts TS
   pnpm api:generate                                      # rigenera schema.d.ts dopo modifiche OpenAPI
@@ -608,7 +642,7 @@ git log -3 li mostra.)
 -------------------------------------------
 [ ] git status pulito; git log -3
 [ ] Leggere RIPRESA-PROGETTO.txt (soprattutto §0), docs/00, docs/planning/README.md e 09-priorities.md
-[ ] Eseguire ./scripts/check.sh (431 test su infra) e pnpm verify (64 test + audit:css + build) + pnpm api:check + link-check/secret-scan
+[ ] Eseguire ./scripts/check.sh (483 test su infra) e pnpm verify (64 test + audit:css + build) + pnpm api:check + link-check/secret-scan
 [ ] A1-A4, B1, C3, B-11, C5, C4 sono fatti (vedi §0; non rifarli): estendere il gate OpenAPI se aggiungi route
 [ ] UI/Muse: revisione UI → B2 live (o riprendere wip/b2-live-conversation), F-02 comandi nativi Tauri, B3, C1, C2
 [ ] Lead: B-14 (CLI status/start/stop/doctor + lock), CI Android/screenshot/SBOM, release (firma RPM/COPR, changelog, versioning, prep backup, runbook)

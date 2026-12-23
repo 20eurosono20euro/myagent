@@ -48,3 +48,6 @@ Thumbs.db
 *.pem
 *.key
 !**/public/**/*.key
+
+# Report locali generati dagli script CI/SBOM (non versionati)
+reports/

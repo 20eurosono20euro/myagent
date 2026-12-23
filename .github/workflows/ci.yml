@@ -1,25 +1,45 @@
 name: CI
 
-# CI della fase attuale: verifica il backend Python, il frontend desktop e i
-# documenti/contratto presenti nel repository.
+# CI della fase attuale: verifica il backend Python, il frontend desktop, il
+# guscio Tauri, Android, la supply chain (SBOM/licenze) e i documenti/contratto
+# presenti nel repository.
 #
 # Job:
 #   - backend: ruff + mypy + pytest su services/myagentd (Python 3.12 e 3.13);
+#     solo su Python 3.13 esegue pip-audit e genera SBOM + inventario licenze
+#     Python (artifact "python-supply-chain");
 #   - frontend: drift del client API, typecheck, test, audit CSS e build di apps/desktop;
-#   - docs: presenza dei file chiave, YAML OpenAPI valido, lint Redocly.
+#   - tauri: fmt/clippy/test/build release del guscio Tauri su ubuntu-24.04;
+#   - android: unit test, lint e debug APK Gradle su ubuntu-latest con JDK 17;
+#   - supply-chain: combina l'inventario Python con Node (`pnpm licenses`) e
+#     Rust (`cargo metadata`), genera gli SBOM CycloneDX 1.5 e applica la
+#     policy licenze ADR-0011; pubblica l'artifact "sbom-and-licenses";
+#   - docs: presenza dei file chiave, YAML OpenAPI valido, lint Redocly,
+#     link check, secret scan e version sync.
+#
+# Supply chain:
+#   - tutte le azioni GitHub sono pinnate a un commit SHA completo con
+#     commento della versione; Dependabot (.github/dependabot.yml) le aggiorna
+#     mantenendo il commento (dtolnay/rust-toolchain@stable e' un branch: e'
+#     pinnato al commit HEAD del branch e riceve `toolchain: stable` esplicito);
+#   - pip-audit fallisce su qualsiasi vulnerabilita' nota: policy e lista di
+#     ignore motivate in scripts/audit-python.sh;
+#   - SBOM CycloneDX 1.5: Python da `cyclonedx-py environment`
+#     (scripts/sbom-python.sh), Node da `pnpm -r licenses list --json`
+#     (scripts/sbom-node.mjs: senza hashes e senza grafo delle dipendenze),
+#     Rust da `cargo metadata` (scripts/sbom-rust.mjs: con grafo dipendenze);
+#   - licenze: scripts/license-check.mjs (MIT/BSD/Apache/ISC/0BSD/Unlicense/
+#     CC0/PSF/Python ammesse; MPL/LGPL/EPL warning; GPL/AGPL/SSPL fail;
+#     eccezioni permissive riviste documentate nello script).
 #
 # Non ancora coperti in CI:
 #   - screenshot Playwright/Chromium: lo script richiede un path Chromium
 #     specifico (/usr/bin/chromium-browser, Fedora), un server `pnpm preview`
 #     attivo e asserzioni sul testo della UI; troppo fragile finche' non viene
 #     parametrizzato, quindi resta un controllo manuale;
-#   - app Android (Gradle: lint, unit test, build debug APK su ubuntu-latest
-#     con JDK 17 e Android SDK preinstallato);
-#   - guscio desktop Tauri: build Linux su ubuntu-24.04 (fmt/clippy/test/build
-#     release, con le librerie di sistema WebKitGTK/GTK/tray ed il dist Vite);
-#   - screenshot Playwright/Chromium e visual regression;
+#   - visual regression;
 #   - packaging multi-OS (Windows/macOS/Linux) e firma/notarizzazione;
-#   - secret scan e SBOM/license policy.
+#   - SBOM Node completo di hashes/grafo dipendenze (limite di `pnpm licenses`).
 #
 # Questa CI non contiene segreti, non firma artefatti e non esegue deploy.
 
@@ -60,20 +80,58 @@ jobs:
       PIP_DISABLE_PIP_VERSION_CHECK: '1'
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: services/myagentd/pyproject.toml
+
+      # pip e' lo strumento di installazione, non una dipendenza del progetto,
+      # ma pip-audit analizza l'intero ambiente: il pip bundled di setup-python
+      # puo' variare ed essere affetto da advisory note (es. pip 26.0.1:
+      # PYSEC-2026-196/2875/2876/3721, fix >= 26.2). Si pinna una versione
+      # pulita e la si audita come tutto il resto.
+      - name: Pin pip (audited installer)
+        run: python -m pip install --quiet --disable-pip-version-check "pip==26.3.1"
 
       - name: Install backend (editable, dev extras)
         run: python -m pip install -e ".[dev]"
 
       - name: Lint, typecheck and tests (scripts/check.sh)
         run: ./scripts/check.sh
+
+      # --- Supply chain Python: solo su 3.13 per non duplicare audit e SBOM.
+      # pip-audit, pip-licenses e cyclonedx-bom sono pinnati: sono strumenti di
+      # CI, non dipendenze del progetto (pyproject non viene modificato).
+      - name: Install supply-chain tools (pinned)
+        if: matrix.python-version == '3.13'
+        run: >-
+          python -m pip install --quiet --disable-pip-version-check
+          pip-audit==2.10.1 pip-licenses==6.0.2 cyclonedx-bom==9.0.2
+
+      - name: Audit Python dependencies (pip-audit)
+        if: matrix.python-version == '3.13'
+        run: bash ../../scripts/audit-python.sh
+
+      - name: Generate Python SBOM and license inventory
+        if: matrix.python-version == '3.13'
+        run: |
+          bash ../../scripts/sbom-python.sh
+          bash ../../scripts/license-python.sh
+
+      - name: Upload Python supply-chain data
+        if: matrix.python-version == '3.13'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: python-supply-chain
+          path: |
+            reports/sbom-python.cdx.json
+            reports/pip-licenses.json
+          if-no-files-found: error
+          retention-days: 7
 
   frontend:
     name: Frontend (apps/desktop)
@@ -84,19 +142,19 @@ jobs:
         shell: bash
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # La versione di pnpm è quella dichiarata in packageManager nel
       # package.json di root (pnpm@11.28.5): pnpm/action-setup la legge da lì,
       # senza duplicarla nel workflow. L'ordine è importante: pnpm va
       # installato prima di setup-node per poterne usare la cache.
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           run_install: false
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: pnpm
@@ -129,15 +187,15 @@ jobs:
         shell: bash
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           run_install: false
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: pnpm
@@ -159,12 +217,16 @@ jobs:
             libssl-dev libdbus-1-dev pkg-config build-essential
 
       - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        # `stable` e' un branch, non un tag: si pinna il commit HEAD del branch.
+        # Con lo SHA l'action non deduce il toolchain dal ref, quindi va
+        # passato esplicitamente `toolchain: stable`.
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable (branch HEAD)
         with:
+          toolchain: stable
           components: rustfmt, clippy
 
       - name: Cache Cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/desktop/src-tauri
 
@@ -197,19 +259,93 @@ jobs:
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Unit tests, lint and debug APK
         run: ./gradlew --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug
+
+  supply-chain:
+    name: Supply chain (SBOM + license policy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: backend
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Download Python supply-chain data
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: python-supply-chain
+          path: reports
+
+      - name: Node license inventory (pnpm licenses)
+        run: |
+          mkdir -p reports
+          pnpm -r licenses list --json > reports/node-licenses.json
+
+      - name: Node SBOM (CycloneDX from pnpm license inventory)
+        run: node scripts/sbom-node.mjs reports/node-licenses.json reports/sbom-node.cdx.json
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable (branch HEAD)
+        with:
+          toolchain: stable
+
+      - name: Rust metadata and SBOM (cargo metadata)
+        run: |
+          cargo metadata --manifest-path apps/desktop/src-tauri/Cargo.toml \
+            --format-version 1 --locked > reports/rust-metadata.json
+          node scripts/sbom-rust.mjs reports/rust-metadata.json reports/sbom-rust.cdx.json
+
+      - name: License policy (ADR-0011)
+        run: >-
+          node scripts/license-check.mjs
+          --python reports/pip-licenses.json
+          --node reports/node-licenses.json
+          --rust reports/rust-metadata.json
+          --report reports/license-report.json
+
+      - name: Upload SBOM and license report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sbom-and-licenses
+          path: |
+            reports/sbom-python.cdx.json
+            reports/sbom-node.cdx.json
+            reports/sbom-rust.cdx.json
+            reports/license-report.json
+            reports/node-licenses.json
+            reports/pip-licenses.json
+          if-no-files-found: error
+          retention-days: 30
 
   docs:
     name: Docs e contratto
@@ -220,7 +356,7 @@ jobs:
         shell: bash
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Verifica la presenza dei file chiave.
       - name: Check key files
@@ -281,7 +417,7 @@ jobs:
           PY
 
       - name: Setup Node.js for OpenAPI lint
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 

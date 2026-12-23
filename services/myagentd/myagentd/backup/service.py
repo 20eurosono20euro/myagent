@@ -9,6 +9,9 @@
   snapshot SQLite online + tar/cifratura; `POST /backups/{id}/restore` verifica
   sincronicamente l'artefatto (checksum, passphrase, manifest, path) e poi
   avvia il ripristino in background.
+- Un solo ripristino attivo per target: una nuova richiesta sullo stesso target
+  mentre un job è `queued`/`running` riceve `409 restore_failed`; i job
+  `queued`/`running` rimasti senza worker vivo vengono riconciliati a `failed`.
 - La passphrase è write-only: mai salvata nei metadati/artefatti (solo hash del
   body idempotente), registrata nel `Redactor` per log/audit, mai restituita.
 - I backup non cifrati non contengono segreti (`include_secrets=false`).
@@ -58,6 +61,10 @@ BACKUP_STATUSES = ("queued", "running", "completed", "failed")
 RESTORE_STATUSES = BACKUP_STATUSES
 MAX_LABEL_LENGTH = 200
 MAX_PASSPHRASE_LENGTH = 1024
+# Una richiesta appena accodata non ha ancora il thread registrato nel registry
+# (il router lo avvia dopo il commit della richiesta): per questa finestra un
+# job `queued` non ancora "live" va comunque considerato in corso.
+_RESTORE_QUEUE_GRACE_SECONDS = 60.0
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$")
 
 # Registry dei thread vivi in questo processo (chiave = path metadati + id).
@@ -544,7 +551,10 @@ class BackupService:
         candidate = Path(raw).expanduser()
         if not candidate.is_absolute():
             raise validation_error("`target` deve essere un percorso assoluto.")
-        resolved = candidate.resolve(strict=False)
+        try:
+            resolved = candidate.resolve(strict=False)
+        except (OSError, RuntimeError) as exc:
+            raise validation_error("`target` non valido.") from exc
         if resolved == Path("/") or resolved == Path.home():
             raise AppError(
                 "restore_failed",
@@ -599,7 +609,10 @@ class BackupService:
         candidate = Path(raw).expanduser()
         if not candidate.is_absolute():
             candidate = Path.cwd() / candidate
-        resolved = candidate.resolve(strict=False)
+        try:
+            resolved = candidate.resolve(strict=False)
+        except (OSError, RuntimeError) as exc:
+            raise BackupError("target non valido", code="restore_failed") from exc
         if resolved == Path("/") or resolved == Path.home():
             raise BackupError("target del ripristino non consentito", code="restore_failed")
         store = self.backups_dir.resolve(strict=False)
@@ -674,6 +687,12 @@ class BackupService:
             )
         verify_integrity = data.get("verify_integrity") is not False
         target = self._validate_api_target(data.get("target"))
+        if self._active_restore_for_target(target) is not None:
+            raise AppError(
+                "restore_failed",
+                detail="Un altro ripristino è già in corso per la directory target indicata.",
+                action="Attendi il completamento del ripristino in corso o indica una directory target diversa.",
+            )
         artifact = self._artifact_path(backup_id)
         if not artifact.exists():
             raise AppError(
@@ -761,6 +780,69 @@ class BackupService:
             meta = {**meta, **fields}
             _write_json(path, meta)
             return meta
+
+    def _reconcile_restore(self, path: Path, meta: dict[str, Any]) -> dict[str, Any]:
+        """Marca `failed` un job di ripristino non terminale il cui worker non è vivo."""
+
+        restore_id = str(meta.get("id", ""))
+        if meta.get("status") in ("queued", "running") and not self._is_live(path, restore_id):
+            meta = {
+                **meta,
+                "status": "failed",
+                "finished_at": meta.get("finished_at") or iso_z(utc_now()),
+                "error": self._safe_error("restore_failed", "Ripristino interrotto prima del completamento."),
+            }
+            if restore_id:
+                _write_json(path, meta)
+        return meta
+
+    def _active_restore_for_target(self, target: Path) -> dict[str, Any] | None:
+        """Cerca un ripristino in corso per lo stesso target; riconcilia gli stale."""
+
+        if not self.restores_dir.is_dir():
+            return None
+        now = utc_now()
+        for path in sorted(self.restores_dir.glob("*.json")):
+            with _STATE_LOCK:
+                meta = _read_json(path)
+                if meta is None:
+                    continue
+                status = meta.get("status")
+                if status not in ("queued", "running"):
+                    continue
+                job_id = str(meta.get("id", ""))
+                job_target = meta.get("target")
+                if not job_id or not isinstance(job_target, str):
+                    continue
+                try:
+                    same_target = Path(job_target).resolve(strict=False) == target
+                except (OSError, RuntimeError):
+                    same_target = False
+                if not same_target:
+                    continue
+                if self._is_live(path, job_id):
+                    return meta
+                if status == "queued":
+                    try:
+                        age = (now - _parse_iso(meta.get("created_at"))).total_seconds()
+                    except (TypeError, ValueError):
+                        age = 0.0
+                    if age <= _RESTORE_QUEUE_GRACE_SECONDS:
+                        return meta
+                # Job rimasto non terminale senza worker vivo: non blocca il target
+                # ma viene riconciliato a `failed` come farebbe `get_restore_job`.
+                _write_json(
+                    path,
+                    {
+                        **meta,
+                        "status": "failed",
+                        "finished_at": meta.get("finished_at") or iso_z(now),
+                        "error": self._safe_error(
+                            "restore_failed", "Ripristino interrotto prima del completamento."
+                        ),
+                    },
+                )
+        return None
 
     def _fail_restore(
         self, restore_id: str, backup_id: str, message: str, *, actor_id: str | None = None
@@ -860,16 +942,7 @@ class BackupService:
             meta = _read_json(path)
             if meta is None:
                 raise not_found("Job di ripristino")
-            if meta.get("status") in ("queued", "running") and not self._is_live(path, restore_id):
-                meta = {
-                    **meta,
-                    "status": "failed",
-                    "finished_at": meta.get("finished_at") or iso_z(utc_now()),
-                    "error": self._safe_error(
-                        "restore_failed", "Ripristino interrotto prima del completamento."
-                    ),
-                }
-                _write_json(path, meta)
+            meta = self._reconcile_restore(path, meta)
         return self.restore_view(meta)
 
     # =====================================================================
@@ -1007,7 +1080,14 @@ class BackupService:
             if meta is not None and isinstance(meta.get("sha256"), str):
                 expected_sha = meta["sha256"]
         target_path = self._validate_cli_target(target)
-        if target_path.exists() and any(target_path.iterdir()) and not overwrite:
+        if target_path.exists():
+            try:
+                non_empty = any(target_path.iterdir())
+            except OSError as exc:
+                raise BackupError("target del ripristino non accessibile", code="restore_failed") from exc
+        else:
+            non_empty = False
+        if non_empty and not overwrite:
             raise BackupError(
                 "target del ripristino non vuoto (usa --force per sovrascrivere i file del backup)",
                 code="restore_failed",

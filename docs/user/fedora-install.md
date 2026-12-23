@@ -3,15 +3,18 @@
 Guida per installare l'RPM `myagent-desktop` su Fedora, avviare il daemon
 `myagentd` come servizio utente e completare il primo avvio.
 
-> **Stato di questa build (C4, 22/12/2026).** Il pacchetto RPM, il guscio Tauri
+> **Stato di questa build (23/12/2026).** Il pacchetto RPM, il guscio Tauri
 > (tray, finestra, single-instance), i comandi nativi di bootstrap/step-up/
 > keyring, notifiche e autostart sono implementati e verificati in container
-> (vedi [ADR-0024](../adr/0024-tauri-shell-and-packaging.md)). Le schermate
-> della UI desktop sono di B2/F-02 e **non chiamano ancora** i comandi nativi:
-> finché quel collegamento non è mergiato, il primo avvio bootstrap/pairing
-> dalla UI non si completa e il guscio resta una finestra con tray e stato del
-> servizio. Backup/ripristino (B-11) e firma dell'RPM non sono inclusi in
-> questa build. I comandi da terminale qui sotto sono reali e verificati.
+> (vedi [ADR-0024](../adr/0024-tauri-shell-and-packaging.md)). **Backup e
+> ripristino** (B-11: API admin + CLI `myagentd backup|restore`) e il backup
+> automatico pre-migrazione (SVC-06) sono implementati (test in directory
+> pulita); runbook in [docs/release.md](../release.md). La firma dell'RPM non è
+> ancora fatta (RPM non firmato). Le schermate della UI desktop **non chiamano
+> ancora** i comandi nativi né il daemon live: finché quel collegamento non è
+> mergiato, il primo avvio bootstrap/pairing dalla UI non si completa e il
+> guscio resta una finestra con tray e stato del servizio. I comandi da
+> terminale qui sotto sono reali e verificati.
 
 ## 1. Prerequisiti
 
@@ -174,13 +177,33 @@ rimossi con `dnf remove`:
   `$XDG_RUNTIME_DIR/myagentd/`;
 - venv del daemon (rigenerabile): `~/.local/share/myagent/`.
 
-La funzione di backup/ripristino dedicata (B-11) è tracciata in
-[`docs/planning/06-platform-release.md`](../planning/06-platform-release.md) e
-in questa build non è ancora disponibile come comando: per una copia manuale
-ferma il servizio (`systemctl --user stop myagentd.service`) e copia
-`~/.local/share/myagentd/` e `~/.config/myagentd/`; non copiare i file di
-runtime (contengono solo segreti monouso a TTL breve) e non salvare in chiaro
-`vault.json` insieme alla passphrase del vault.
+Backup e ripristino sono disponibili (B-11):
+
+```bash
+# backup consistente (DB SQLite online + config non segreta; senza segreti)
+myagentd backup --label pre-upgrade
+# backup cifrato con segreti (passphrase da file 0600 o MYAGENTD_BACKUP_PASSPHRASE, mai in argv)
+myagentd backup --include-secrets --passphrase-file ~/.config/myagentd/backup.pass
+
+# ripristino in una directory pulita (file .myagentbackup o backup_id)
+myagentd restore /percorso/backup.myagentbackup --target /tmp/ripristino
+# ripristino in-place sul daemon fermo (--force se il target non è vuoto)
+systemctl --user stop myagentd.service
+myagentd restore <backup_id> --target ~/.local/share/myagentd --force
+systemctl --user start myagentd.service
+```
+
+I backup finiscono in `~/.local/share/myagentd/backups/` (`0700/0600`); un
+backup non cifrato **non** contiene segreti (vault, server identity,
+`credential_secrets` esclusi), uno con `--include-secrets` è cifrato
+AES-256-GCM con chiave Argon2id. Prima di ogni migrazione Alembic (upgrade)
+il daemon crea automaticamente uno snapshot DB completo (non cifrato!) in
+`~/.local/share/myagentd/backups/pre-migrations/` (ultimi 5; fail-safe:
+se fallisce la migrazione non parte; `MYAGENTD_MIGRATION_BACKUP=0` disabilita).
+Runbook di upgrade/rollback in [docs/release.md](../release.md). Manualmente
+puoi sempre copiare `~/.local/share/myagentd/` e `~/.config/myagentd/` a
+servizio fermo; non copiare la runtime dir (segreti monouso a TTL breve) e non
+salvare `vault.json` in chiaro insieme alla passphrase del vault.
 
 ## 6. Aggiornamento e rimozione
 
@@ -230,7 +253,8 @@ logout dall'app oppure, con `libsecret` installato,
   `systemd --user` con venv per-utente; il primo `myagentd-install-daemon`
   richiede rete.
 - **Collegamento UI** ai comandi nativi (bootstrap, step-up, keyring, refresh,
-  notifiche, autostart) e **backup/ripristino** non sono in questa build.
+  notifiche, autostart) e al daemon live non è ancora in questa build; backup e
+  ripristino sono disponibili da CLI (B-11).
 - Tray/stato/servizio sono verificati in container headless (Xvfb + D-Bus); la
   resa su desktop X11/Wayland reale e con GNOME/KDE va collaudata a mano.
 - Il keyring è verificato a livello di codice e con degrado pulito in

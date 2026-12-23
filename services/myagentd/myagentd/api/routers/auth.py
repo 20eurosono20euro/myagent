@@ -51,20 +51,39 @@ DeviceId = Path(min_length=1, max_length=80, description="ID del dispositivo")
 def _peer_rate_key(request: Request) -> str:
     """Chiave di fallback per il rate limit: peer diretto (loopback o IP).
 
-    È la stessa forma usata da `bootstrap` (`client_key(request)`), così i
-    bucket condivisi restano coerenti con i test e con il comportamento attuale.
+    Usata solo da `bootstrap`, che non ha ancora un dispositivo/sessione: è la
+    stessa forma di `client_key(request)`.
     """
 
     return client_key(request)
 
 
+_UNKNOWN_RATE_SHARDS = 256
+
+
+def _unknown_rate_key(prefix: str, value: str) -> str:
+    """Chiave per token/ID sconosciuti dietro un peer condiviso (F-10).
+
+    Un token o un ID sconosciuto non ricade più sull'unico bucket del peer
+    (`127.0.0.1` dietro Tailscale Serve/reverse proxy): viene instradato in uno
+    di 256 bucket derivati da SHA-256 (troncato, non reversibile). Token/ID
+    distinti finiscono quasi sempre in bucket distinti, lo stesso valore resta
+    limitato, e la cardinalità in memoria del limiter resta limitata a 256
+    bucket per tipo invece di crescere con ogni valore arbitrario.
+    """
+
+    shard = int(hash_token(value)[:8], 16) % _UNKNOWN_RATE_SHARDS
+    return f"{prefix}:{shard:02x}"
+
+
 def _refresh_rate_key(request: Request, refresh_token: str) -> str:
-    """Chiave rate limit del refresh: per dispositivo se il token è noto, altrimenti peer.
+    """Chiave rate limit del refresh: per dispositivo se il token è noto, altrimenti shard.
 
     Dietro Tailscale Serve/reverse proxy tutte le richieste arrivano da
     `127.0.0.1`: usare il dispositivo evita che un client esaurisca il bucket
-    condiviso degli altri. Un token sconosciuto ricade sul peer, così il brute
-    force resta limitato e non si creano bucket arbitrari (memoria del limiter).
+    condiviso degli altri. Un token sconosciuto non ricade sul peer: va in uno
+    shard stabile derivato dall'hash del token (F-10), così due token sconosciuti
+    non si bloccano a vicenda e la cardinalità dei bucket resta limitata.
     """
 
     container = get_container(request)
@@ -74,18 +93,18 @@ def _refresh_rate_key(request: Request, refresh_token: str) -> str:
         )
     if row is not None:
         return f"device:{row.device_id}"
-    return _peer_rate_key(request)
+    return _unknown_rate_key("unknown-token", refresh_token)
 
 
 def _pairing_rate_key(request: Request, pairing_id: str) -> str:
-    """Chiave rate limit del pairing: per sessione di pairing esistente, altrimenti peer."""
+    """Chiave rate limit del pairing: per sessione esistente, altrimenti shard (F-10)."""
 
     container = get_container(request)
     with container.db.session() as session:
         exists = session.get(PairingRequest, pairing_id) is not None
     if exists:
         return f"pairing:{pairing_id}"
-    return _peer_rate_key(request)
+    return _unknown_rate_key("unknown-pairing", pairing_id)
 
 
 # =========================================================================
@@ -168,7 +187,7 @@ def cancel_pairing(
             pairing_id=pairing_id,
             code=payload.code,
             client_nonce=payload.client_nonce,
-            client_key=(client_key(request) if actor is not None else _pairing_rate_key(request, pairing_id)),
+            client_key=_pairing_rate_key(request, pairing_id),
         )
 
     return run_action(
@@ -316,10 +335,9 @@ def list_pairings(
     after: str | None = Query(default=None, max_length=512),
     actor: AuthContext = Depends(require_admin),
 ) -> dict[str, Any]:
-    _ = actor
     container = get_container(request)
     with container.db.session() as session:
-        return container.auth.list_pairings(session, limit=limit, after=after)
+        return container.auth.list_pairings(session, actor=actor, limit=limit, after=after)
 
 
 @admin_router.post(

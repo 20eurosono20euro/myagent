@@ -138,8 +138,14 @@ tailnet; i client remoti usano il listener operatore. Vedi
    e chiama l'admin listener in loopback; con dispositivi già esistenti si usa
    il pairing con conferma admin. Lo step-up admin passa dallo stesso guscio
    nativo; nessun segreto entra nella WebView.
-3. Migrazioni Alembic all'avvio, con backup automatico e blocco su versione schema
-   più nuova del software.
+3. Migrazioni Alembic all'avvio: con SVC-06 (implementato il 23/12/2026) il
+   backend crea automaticamente uno snapshot SQLite WAL-safe in
+   `<data_dir>/backups/pre-migrations/` (`<from>_to_<head>_<UTC>.sqlite3` +
+   manifest con sha256, dir 0700/file 0600, ultimi 5, fail-safe: se il backup
+   fallisce la migrazione non parte, `MYAGENTD_MIGRATION_BACKUP=0` disabilita;
+   ripristino manuale o `restore_pre_migration_backup`). Lo snapshot è il DB
+   completo non cifrato (incluse le tabelle dei segreti). Resta da aggiungere
+   il blocco esplicito su versione schema più nuova del software.
 4. Aggiornamento pacchetto:
    - RPM/DEB/Flatpak: gestore pacchetti, versioni compatibili;
    - AppImage/Windows/macOS: updater Tauri firmato, con verifica e rollback;
@@ -705,9 +711,13 @@ dichiariamo numeri di performance finché non li misureremo sulla POC.
   server identity e `credential_secrets` solo cifrati); con false i segreti
   sono esclusi. API admin `/backup`, `/backups`, `/backups/{id}/restore`,
   `/restores/{id}` + CLI `myagentd backup/restore`; test in directory pulita in
-  `tests/test_backup.py` (9). Rischio residuo: backup automatico
-  pre-migrazione (SVC-06) non ancora implementato; il ripristino in-place sul
-  daemon vivo va fatto da CLI col servizio fermo.
+  `tests/test_backup.py` (9), `tests/test_backup_upgrade.py` (12: restore
+  atomico/staging+swap, upgrade/rollback, casi CLI/corruzione) e, per il backup
+  pre-migrazione SVC-06, `tests/test_migration_backup.py` (22). Restore atomico:
+  rename della staging su target nuovo/vuoto, swap `target -> .previous ->
+  staging` con `--force`; restore concorrente sullo stesso target → 409
+  `restore_failed`. Il ripristino in-place sul daemon vivo va fatto da CLI col
+  servizio fermo.
 - **Metriche**: locali, opt-in per export; nessuna telemetria remota obbligatoria.
 
 ## 15. Strategia di test
