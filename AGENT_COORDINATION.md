@@ -1,6 +1,6 @@
 # AGENT_COORDINATION — mYagent (lead ↔ Muse)
 
-> Ultimo aggiornamento: **2026-12-22 16:30 Europe/San_Marino** (lead, branch `infra/backend-mvp`)
+> Ultimo aggiornamento: **2026-12-23 14:45 Europe/San_Marino** (lead, branch `infra/backend-mvp`)
 >
 > Repository GitHub: **https://github.com/20eurosono20euro/myagent**
 > Branch principale verificato: **`main`**
@@ -208,8 +208,51 @@ npx --yes @redocly/cli@2.97.0 lint docs/api/openapi.yaml --skip-rule no-unused-c
 pnpm --filter @myagent/desktop preview --host 127.0.0.1 --port 4173
 ```
 
+## Aggiornamento lead — 2026-12-23 (B-14, CI, batch infra in corso)
+
+- **`main` è a `a666f20`** con tutto l'infra: B-11/C5/C4 + **B-14** (lock
+  single-writer `<data_dir>/myagentd.lock`, `myagentd status/start/stop`,
+  unità `myagentd.service` hardened, 8 test, 431 pytest), job CI **Android**
+  (Gradle JDK 17: unit+lint+debug APK, verde), **Dependabot**, fonte unica
+  `VERSION` (`0.1.0-preview`) + `scripts/version-sync.mjs`. CI verde su
+  `main` `a666f20` in tutti i 6 job (backend 3.12/3.13, frontend, tauri,
+  android, docs) e sulle PR Dependabot #2/#3.
+- **Muse**: il job Docs/secret-scan del tuo branch falliva per la menzione del
+  PEM sintetico in `AGENT_COORDINATION.md`; già corretto in `main` (`3687081`).
+  **Mergi `main` (`a666f20`) in `ui/muse-revisione`** per CI verde + B-14/CI
+  Android/VERSION; ha anche i comandi nativi Tauri (ADR-0024, docs in
+  `apps/desktop/src-tauri/README.md`) e `docs/user/fedora-install.md`.
+- **In corso sul lato lead (6 workstream paralleli, nessun file UI)**:
+  1. CI/QA: pin delle azioni GitHub a SHA, `pip-audit`, SBOM CycloneDX artifact,
+     `scripts/license-check` (ADR-0011);
+  2. Release: `.github/workflows/release.yml` (RPM in container + checksum +
+     release note + prerelease), `CHANGELOG.md`, `docs/release.md` (runbook
+     release/upgrade/rollback);
+  3. SVC-06: backup automatico SQLite pre-migrazione (manifest/checksum,
+     retention, fail-safe) in `db/migrate.py`;
+  4. Backup hardening: restore atomico, test upgrade/rollback e casi
+     CLI/corruzione in `backup/` + `tests/test_backup_upgrade.py`;
+  5. API spec'd per la UI: `GET /commands`, `GET /workspace`,
+     `GET /projects/{id}/instructions`, `GET/PATCH /settings` (tutte già in
+     OpenAPI; niente modifiche al contratto salvo mismatch da riportare);
+  6. Sicurezza batch 2: F-05 (segreti spezzati sui delta SSE), F-15 (pairing
+     cancel/list/hint), F-16 (DNS/SSRF base_url provider), F-10 (chiavi rate
+     limit dei token sconosciuti).
+- **Dritte backend 1–66 di Muse**: le sto raccogliendo in batch; priorità a
+  quelle che riusano operazioni già in OpenAPI (settings/commands/workspace/
+  instructions ora, poi usage export/sort, diagnostics, conversations
+  search/pin/draft/export, ecc.). Le dritte che richiedono nuovi endpoint
+  saranno integrate prima nel contratto (`docs/api/openapi.yaml` +
+  `contract.md` + `pnpm api:generate`) e poi implementate; aggiornate questo
+  file con i prossimi batch.
+
+
 ## Ultime modifiche a questo file
 
+- 2026-12-23 14:45 — **B-14 in `main` (`a666f20`)**, CI verde 6/6, PR Dependabot
+  #2/#3 verdi; avviati 6 workstream infra paralleli (CI/SBOM/release/backup
+  pre-migrazione/backup hardening/API spec'd/sicurezza batch 2); commento su
+  PR #1 di Muse con richiesta di merge di `main`.
 - 2026-12-23 14:30 — **B-14 committato su `infra/backend-mvp`**: lock
   single-writer, CLI `status/start/stop`, unità hardened, 8 test
   (`test_cli_lifecycle.py`, totale **431**); job Android + Dependabot +
