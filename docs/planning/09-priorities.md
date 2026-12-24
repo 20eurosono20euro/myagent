@@ -11,7 +11,7 @@
 > `GET/PATCH /settings`), sicurezza batch 2 (F-05/F-10/F-15/F-16), CI
 > supply-chain (azioni a SHA, pip-audit, SBOM, license policy, Android job,
 > Dependabot), release workflow + runbook + CHANGELOG, `VERSION` unico.
-> Backend a **483 pytest**. Restano: UI live lato Muse (B2/B3/C1/C2 + F-02),
+> Backend a **498 pytest**. Restano: UI live lato Muse (B2/B3/C1/C2 + F-02),
 > firma RPM/COPR, screenshot/visual CI, pinning DNS/TLS provider, blocco
 > schema più nuovo, `usage_summary` in Python, test con `systemd --user` vivo,
 > Android/desktop E2E reali. Dettagli in `AGENT_COORDINATION.md`.
@@ -21,7 +21,7 @@
 > di sicurezza: redazione centralizzata, F-14, F-12, F-13, F-09, F-04) e **C4**
 > (guscio Tauri 2 reale con tray/notifiche/keyring/autostart/comandi nativi +
 > RPM Fedora con daemon e unità, ADR-0024, `docs/user/fedora-install.md`); CI
-> con job Tauri Linux, link-check Markdown e secret scan; backend a **483
+> con job Tauri Linux, link-check Markdown e secret scan; backend a **498
 > pytest**. Restano: B2 (collegare la UI al client/daemon; prototipo in
 > `wip/b2-live-conversation`), B3/C1/C2 lato UI, B-14 (CLI status/start/stop,
 > lock), firma RPM/repo, Android CI, screenshot CI, SBOM. Dettagli in

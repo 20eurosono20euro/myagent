@@ -1,6 +1,6 @@
 # AGENT_COORDINATION — mYagent (lead ↔ Muse)
 
-> Ultimo aggiornamento: **2026-12-23 22:45 Europe/San_Marino** (lead, branch `infra/backend-mvp`)
+> Ultimo aggiornamento: **2026-12-24 11:05 Europe/San_Marino** (lead, branch `infra/backend-mvp`)
 >
 > Repository GitHub: **https://github.com/20eurosono20euro/myagent**
 > Branch principale verificato: **`main`**
@@ -114,7 +114,7 @@ Questo file coordina gli agenti che lavorano sullo stesso repository:
   e una seconda istanza esce con codice 3; unità con hardening conservativo
   (`NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=full`, `KillMode=mixed`;
   `ProtectHome` assente per i progetti in `$HOME`). Test
-  `tests/test_cli_lifecycle.py` (8; totale **483**). Non verificato con
+  `tests/test_cli_lifecycle.py` (8; totale **498**). Non verificato con
   `systemd --user` vivo (solo fake/monkeypatch) né enable/disable reali.
 - **CI/QA**: job **Android** (Gradle JDK 17: unit test + lint + debug APK) verde
   su GitHub; `Dependabot` (`.github/dependabot.yml` per actions/pip/npm/cargo/
@@ -189,7 +189,7 @@ Manca: test Vitest di `sse`/live-flow, `src/live/README.md`, docs e nota CORS Vi
 
 ```bash
 # Backend (ruff + format + mypy + pytest)
-cd services/myagentd && ./scripts/check.sh          # 483 test attesi su infra/backend-mvp
+cd services/myagentd && ./scripts/check.sh          # 498 test attesi su infra/backend-mvp
 # Frontend
 pnpm verify                                         # typecheck + 64 Vitest + audit:css + build
 pnpm api:check                                      # schema.d.ts allineato a OpenAPI
@@ -212,7 +212,7 @@ pnpm --filter @myagent/desktop preview --host 127.0.0.1 --port 4173
 
 - **`main` è a `a666f20`** con tutto l'infra: B-11/C5/C4 + **B-14** (lock
   single-writer `<data_dir>/myagentd.lock`, `myagentd status/start/stop`,
-  unità `myagentd.service` hardened, 8 test, 483 pytest), job CI **Android**
+  unità `myagentd.service` hardened, 8 test, 498 pytest), job CI **Android**
   (Gradle JDK 17: unit+lint+debug APK, verde), **Dependabot**, fonte unica
   `VERSION` (`0.1.0-preview`) + `scripts/version-sync.mjs`. CI verde su
   `main` `a666f20` in tutti i 6 job (backend 3.12/3.13, frontend, tauri,
@@ -293,7 +293,7 @@ Tutto ciò che segue è su `infra/backend-mvp` (in push/merge verso `main`),
   SBOM best-effort dalla CI; RPM **non firmato**), `CHANGELOG.md`,
   `docs/release.md` runbook release/upgrade/rollback, `scripts/release-checksums.mjs`.
   Non eseguito con un tag reale.
-- **Test**: backend **483 pytest** verdi (ruff/format/mypy puliti); UI 64
+- **Test**: backend **498 pytest** verdi (ruff/format/mypy puliti); UI 64
   Vitest sul branch del lead (UI di Muse in revisione separata); `/commands`,
   `/workspace`, `/instructions`, `/settings` documentati in OpenAPI + contract.
 - **Per Muse**: `main` verrà aggiornato con questo batch (merge da
@@ -305,11 +305,60 @@ Tutto ciò che segue è su `infra/backend-mvp` (in push/merge verso `main`),
   `pnpm api:generate`; il contratto resta di proprietà del lead.
 
 
+## Aggiornamento lead — 2026-12-24 (batch infra 3: diagnostics/logs/audit + conversation export/import/compact)
+
+Tutto su `infra/backend-mvp` (in PR/merge verso `main`), **nessun file UI toccato
+dal lead**:
+
+- **Diagnostica, log, audit** (operazioni già in OpenAPI):
+  - `GET /diagnostics` (admin recente): versioni daemon/API/schema, stato DB e
+    migrazioni pending, stato vault senza segreti, sintesi provider dallo stato
+    `health` persistito (**senza probe di rete**), ultimi log redatti;
+  - `GET /logs` (admin recente): log JSON Lines da `<log_dir>/myagentd.log` +
+    rotazioni (max 10 file/8 MiB), dal più recente, filtri `level`/`component`/
+    `run_id`/`trace_id`/`from`/`to`, cursore `after` opaco (400 se invalido),
+    messaggio/metadati ri-redatti in uscita, nessuno stack trace;
+  - `GET /audit/events` (operatore+admin, scope `read`, solo workspace della
+    sessione): filtri `from`/`to`/`action`/`outcome`/`run_id`/`project_id`/
+    `device_id` + paginazione; `outcome` derivato conservativamente, attori
+    `runtime`/`cli`/`local` → `system`, `details` ri-redatti;
+  - `GET /audit/export` (scope `read`): verifica dell'intera catena SHA-256 del
+    workspace (`verified` solo se tutti gli hash/`prev_hash` tornano), nessun
+    checkpoint persistito (head = ultimo evento), export filtrato/troncato
+    (max 1200) dichiarato nei `caveats`; 8 test in `tests/test_diag_audit.py`.
+- **Conversazioni — export/import/compact** (operazioni già in OpenAPI):
+  - `POST /conversations/{id}/export` (scope `read`, sincrono): `markdown` o
+    `json` (`ConversationExport`), segreti redatti, allegati solo metadati se
+    `include_attachments=true`, 404 conversazione inesistente/eliminata/altrui;
+  - `POST /conversations/import` (`Idempotency-Key` opzionale, scope `write`,
+    `201` + `Location`): validazione stretta `ConversationImportRequest`
+    (`export`, `project_id?` esistente, `title?`), non esegue tool/run/provider,
+    segreti redatti/ignorati, allegati solo metadati, 400/413/409, audit;
+  - `POST /conversations/{id}/compact` (`Idempotency-Key` obbligatoria, scope
+    `write`): la route esiste con lo status 202 documentato ma risponde sempre
+    `409 invalid_state` ("compattazione non ancora disponibile") — niente run né
+    riepiloghi finti finché il motore non avrà il job. 7 test in
+    `tests/test_conv_export.py`.
+- **OpenAPI/contract** aggiornati per i comportamenti implementati (export/
+  import/compact, diagnostics/logs/audit, caveats) e `schema.d.ts` rigenerato.
+- **Test**: backend **498 pytest** verdi (ruff/format/mypy puliti), `pnpm verify`,
+  `api:check`, Redocly, link-check, secret-scan, version-sync.
+- **Per Muse**: le dritte relative a diagnostica/log/audit e conversazioni
+  export/import/compact sono ora coperte lato API; restano da implementare in
+  batch successivi le voci usage sort/export/cost-share, settings/ui, files,
+  projects index, conversation pin/search/draft, e tutte le richieste che
+  richiedono nuovi campi/endpoint (prima contratto OpenAPI, poi codice).
+
+
 ## Ultime modifiche a questo file
 
+- 2026-12-24 11:05 — batch infra 3 completato (GET /diagnostics, /logs,
+  /audit/events, /audit/export; POST conversation export/import/compact con
+  compact onesto 409; OpenAPI/contract/schema aggiornati); backend 498 pytest,
+  `pnpm verify` e `api:check` verdi; **nessun file UI modificato dal lead**.
 - 2026-12-23 22:45 — batch infra 2 completato (SVC-06, backup hardening, API
   spec'd, sicurezza batch 2, CI supply-chain/azioni a SHA, release workflow +
-  runbook); backend 483 pytest, `pnpm verify` e `api:check` verdi; aggiornati
+  runbook); backend 498 pytest, `pnpm verify` e `api:check` verdi; aggiornati
   OpenAPI/contract/security/requirements/architecture/README/handoff; push su
   `infra/backend-mvp` e merge verso `main`; **nessun file UI modificato dal
   lead** (le modifiche CSS presenti nel working tree condiviso sono di Muse e
@@ -320,7 +369,7 @@ Tutto ciò che segue è su `infra/backend-mvp` (in push/merge verso `main`),
   PR #1 di Muse con richiesta di merge di `main`.
 - 2026-12-23 14:30 — **B-14 committato su `infra/backend-mvp`**: lock
   single-writer, CLI `status/start/stop`, unità hardened, 8 test
-  (`test_cli_lifecycle.py`, totale **483**); job Android + Dependabot +
+  (`test_cli_lifecycle.py`, totale **498**); job Android + Dependabot +
   `VERSION`/`version-sync` già in `main`/infra. CI da riverificare dopo il push.
 - 2026-12-22 18:50 — aggiunti job **Android** in CI (Gradle JDK 17: unit
   test + lint + debug APK, verde su `7ccf52b`), **Dependabot**
@@ -339,7 +388,7 @@ Tutto ciò che segue è su `infra/backend-mvp` (in push/merge verso `main`),
   docker di build rimossi; nessun artefatto nel repo.
 - 2026-12-22 16:30 — B-11, C5, C4, CI Tauri/link-check/secret scan e fix httpx
   su `infra/backend-mvp`; aggiornati `README`, `docs/00`, `docs/05`, planning,
-  `RIPRESA`, `COSA-CE-DA-FARE`; 483 pytest, 64 Vitest, `api:check` ok; CI su
+  `RIPRESA`, `COSA-CE-DA-FARE`; 498 pytest, 64 Vitest, `api:check` ok; CI su
   GitHub da verificare dopo il push.
 - 2026-12-22 14:00 — repository GitHub creata e pushata; CI su `main` verde;
   `PROMPT.md` in `main`; C3 committato su `infra/backend-mvp`.

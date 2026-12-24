@@ -7,7 +7,7 @@ Branch attivo: `infra/backend-mvp` (lead); `main` = base stabile; `wip/b2-live-c
 Coordinatori: vedi `AGENT_COORDINATION.md`; brief originale: `PROMPT.md`
 Ultimo commit di codice/docs: `infra/backend-mvp` = B-11 + C5 + C4 + CI (vedi `git log -6`); `main` = 057275b + sync
 Questo file: RIPRESA-PROGETTO.txt (aggiornato dopo B-11/C5/C4 il 22/12/2026, committato subito dopo)
-Verifica finale eseguita il 23/12/2026: backend 483 pytest verdi su infra, UI 64 test Vitest verdi + audit:css pulito + api:check ok, OpenAPI valido con Redocly, link-check e secret-scan puliti; Rust Tauri 26 test (+1 ignored) e RPM reale verificati in container fedora:42; CI GitHub 6 job verdi (backend 3.12/3.13, frontend, tauri, android, docs) + supply-chain (SBOM/license/pip-audit) e release.yml; `pnpm e2e:live` verde solo sul branch wip/b2.
+Verifica finale eseguita il 24/12/2026: backend 498 pytest verdi su infra, UI 64 test Vitest verdi + audit:css pulito + api:check ok, OpenAPI valido con Redocly, link-check e secret-scan puliti; Rust Tauri 26 test (+1 ignored) e RPM reale verificati in container fedora:42; CI GitHub 6 job verdi (backend 3.12/3.13, frontend, tauri, android, docs) + supply-chain (SBOM/license/pip-audit) e release.yml; `pnpm e2e:live` verde solo sul branch wip/b2.
 Gap analysis: 9 report in docs/planning/ (indice in docs/planning/README.md; piano in docs/planning/09-priorities.md).
 Ricerca modalità di permesso: 4 report in docs/research (dsh-permission-modes.md, permission-modes-alternatives.md, permission-modes-ux.md, myagent-permission-modes-design.md).
 Sintesi breve in COSA-CE-DA-FARE.txt (stesso contenuto di §0 in formato compatto).
@@ -56,6 +56,11 @@ Fatto sul branch infra/backend-mvp (da unire a main dopo CI verde):
   best-effort), `CHANGELOG.md`, `docs/release.md`, `scripts/release-checksums.mjs`.
   Non eseguito con tag reale; restano tag protection, GPG/COPR, updater.
 - Test: backend 483; UI 64 (branch Muse in revisione separata); Rust 26+1.
+FATTO (batch infra 3, 24/12/2026): GET /diagnostics, GET /logs, GET /audit/events,
+GET /audit/export (catena SHA-256 verificata, caveats filtro/troncamento),
+POST /conversations/{id}/export, POST /conversations/import, POST
+/conversations/{id}/compact (409 invalid_state onesto, niente riepiloghi finti);
+OpenAPI/contract/schema aggiornati; 15 test nuovi (backend 498).
 PROSSIMI: (lead) CI screenshot/visual, firma RPM/COPR, runbook tag/ambiente,
 pinning DNS/TLS provider, blocco schema DB più nuovo, `usage_summary` in SQL,
 test con systemd --user vivo, integration di altre dritte backend di Muse
@@ -193,7 +198,7 @@ Poi leggere §0, docs/planning/09-priorities.md e §4: il prossimo blocco consig
 
 2. COSA C'È E FUNZIONA (VERIFICATO)
 -----------------------------------
-Backend myagentd (services/myagentd, 483 pytest con ruff/format/mypy puliti su infra/backend-mvp; 381 su main):
+Backend myagentd (services/myagentd, 498 pytest con ruff/format/mypy puliti su infra/backend-mvp; 381 su main):
 - Settings, SQLite/Alembic, vault AES-GCM con keyring/passphrase, logging redatto.
 - Auth/pairing due listener (operatore 127.0.0.1:8765, admin solo loopback 127.0.0.1:8766),
   token opachi rotanti, refresh reuse revoca famiglia, step-up admin, scope read/write/approve.
@@ -533,7 +538,7 @@ Ambiente verificato (21/12/2026):
 
 Comandi utili:
   # Backend (se .venv manca: python3 -m venv .venv && .venv/bin/python -m pip install -e ".[dev]")
-  cd services/myagentd && ./scripts/check.sh            # ruff + format + mypy + 483 pytest (infra) / 381 (main)
+  cd services/myagentd && ./scripts/check.sh            # ruff + format + mypy + 498 pytest (infra) / 381 (main)
   .venv/bin/myagentd status|start|stop                  # ciclo di vita + lock single-writer (B-14, ADR-0002)
   pnpm api:check                                         # drift OpenAPI -> schema.d.ts TS
   pnpm api:generate                                      # rigenera schema.d.ts dopo modifiche OpenAPI
@@ -642,7 +647,7 @@ git log -3 li mostra.)
 -------------------------------------------
 [ ] git status pulito; git log -3
 [ ] Leggere RIPRESA-PROGETTO.txt (soprattutto §0), docs/00, docs/planning/README.md e 09-priorities.md
-[ ] Eseguire ./scripts/check.sh (483 test su infra) e pnpm verify (64 test + audit:css + build) + pnpm api:check + link-check/secret-scan
+[ ] Eseguire ./scripts/check.sh (498 test su infra) e pnpm verify (64 test + audit:css + build) + pnpm api:check + link-check/secret-scan
 [ ] A1-A4, B1, C3, B-11, C5, C4 sono fatti (vedi §0; non rifarli): estendere il gate OpenAPI se aggiungi route
 [ ] UI/Muse: revisione UI → B2 live (o riprendere wip/b2-live-conversation), F-02 comandi nativi Tauri, B3, C1, C2
 [ ] Lead: B-14 (CLI status/start/stop/doctor + lock), CI Android/screenshot/SBOM, release (firma RPM/COPR, changelog, versioning, prep backup, runbook)
