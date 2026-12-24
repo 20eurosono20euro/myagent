@@ -1,9 +1,16 @@
-"""Conversazioni, messaggi, ricerca FTS, usage e ticket SSE (B-07).
+"""Conversazioni, messaggi, ricerca FTS, export/import, usage e ticket SSE (B-07).
 
 - `Conversation`: creazione/elenco/dettaglio/modifica/eliminazione (soft delete);
 - `Message`: elenco paginato e creazione di un turno (`POST .../messages`) che
   crea il messaggio utente, il placeholder assistente e un `Run` (`chat` o
   `agent`) eseguito dal worker; `client_message_id` deduplica i retry;
+- export (`POST .../export`): documento JSON `ConversationExport` o Markdown
+  con segreti redatti, limitato per numero di messaggi (ultimi N, `truncated`);
+- import (`POST /conversations/import`): ricrea conversazione e messaggi da un
+  `ConversationExport` validato, senza eseguire tool né riattivare run;
+- compattazione (`POST .../compact`): il motore non ha ancora un job di
+  compattazione, quindi l'operazione rifiuta con `409 invalid_state` senza
+  avviare run (nessun riepilogo finto);
 - ricerca: FTS5 sui messaggi (titolo in LIKE) con fallback LIKE;
 - usage: `GET /usage/events` (ledger paginato) e `GET /usage/summary` (totali
   con scomposizione measured/estimated per provider/modello/credenziale/run);
@@ -14,13 +21,14 @@
 
 from __future__ import annotations
 
+import json
 import secrets
 import threading
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from sqlalchemy import Text, and_, cast, func, or_, select
 from sqlalchemy.orm import Session
@@ -49,11 +57,168 @@ ACTIVE_RUN_STATUSES = (
 )
 CONVERSATION_STATUSES = ("active", "archived")
 MESSAGE_ROLES = ("user", "assistant", "system", "tool")
+MESSAGE_STATUSES = ("pending", "streaming", "complete", "cancelled", "failed")
 MAX_MESSAGE_CHARS = 200_000
+# Limiti export/import: l'export tronca agli ultimi N messaggi (`truncated`),
+# l'import rifiuta con 413 oltre N messaggi o oltre il totale di caratteri.
+MAX_EXPORT_MESSAGES = 500
+MAX_IMPORT_MESSAGES = 500
+MAX_IMPORT_TOTAL_CHARS = 1_000_000
+# Blocchi che referenziano file: nell'import richiederebbero file già presenti
+# e autorizzati; il sottosistema file non esiste ancora, quindi si rifiutano.
+UNSUPPORTED_IMPORT_BLOCKS = ("image", "file")
 
 
 def _like_escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _coerce_datetime(value: Any, *, field: str) -> datetime:
+    """Converte una data ISO/Pydantic in datetime UTC (naive = UTC)."""
+
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise validation_error(f"`{field}` deve essere una data ISO 8601.") from exc
+    else:
+        raise validation_error(f"`{field}` deve essere una data ISO 8601.")
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
+
+
+def _content_blocks(content: Any) -> list[dict[str, Any]]:
+    """Normalizza il contenuto importato in blocchi persistibili (solo forma)."""
+
+    if isinstance(content, str):
+        return [{"type": "text", "text": content}] if content else []
+    if not isinstance(content, list):
+        raise validation_error("`content` del messaggio deve essere testo o lista di blocchi.")
+    blocks: list[dict[str, Any]] = []
+    for item in content:
+        if not isinstance(item, Mapping) or not isinstance(item.get("type"), str):
+            raise validation_error("Blocco di contenuto non valido.")
+        block_type = item["type"]
+        if block_type in UNSUPPORTED_IMPORT_BLOCKS:
+            raise validation_error(
+                "I blocchi `image`/`file` non sono supportati nell'import in questa fase: "
+                "gli allegati devono essere già presenti e autorizzati."
+            )
+        blocks.append({str(key): value for key, value in item.items()})
+    return blocks
+
+
+def _content_text(blocks: list[dict[str, Any]]) -> str:
+    """Testo indicizzabile in FTS e usato per l'anteprima (già redatto prima)."""
+
+    parts: list[str] = []
+    for block in blocks:
+        block_type = block.get("type")
+        if block_type == "text":
+            parts.append(str(block.get("text") or ""))
+        elif block_type == "tool_call":
+            parts.append(str(block.get("tool_name") or ""))
+            parts.append(str(block.get("result_preview") or ""))
+        elif block_type == "tool_result":
+            parts.append(str(block.get("summary") or ""))
+        elif block_type == "reasoning":
+            parts.append(str(block.get("text") or ""))
+        elif block_type == "artifact":
+            parts.append(str(block.get("name") or ""))
+    return "\n".join(part for part in parts if part)
+
+
+def _content_size(blocks: list[dict[str, Any]]) -> int:
+    """Dimensione logica del contenuto (testo letterale; blocchi come JSON)."""
+
+    size = 0
+    for block in blocks:
+        if block.get("type") == "text" and isinstance(block.get("text"), str):
+            size += len(block["text"])
+        else:
+            size += len(json.dumps(block, ensure_ascii=False, separators=(",", ":")))
+    return size
+
+
+def _collect_redaction_paths(raw: Any, redacted: Any, path: str, out: list[str]) -> None:
+    """Raccoglie i percorsi in cui la redazione ha modificato il documento."""
+
+    if isinstance(raw, Mapping) and isinstance(redacted, Mapping):
+        for key in raw:
+            child = f"{path}.{key}" if path else str(key)
+            if key in redacted:
+                _collect_redaction_paths(raw[key], redacted[key], child, out)
+        return
+    if isinstance(raw, (list, tuple)) and isinstance(redacted, list) and len(raw) == len(redacted):
+        for index, (left, right) in enumerate(zip(raw, redacted, strict=False)):
+            _collect_redaction_paths(left, right, f"{path}[{index}]", out)
+        return
+    if raw != redacted:
+        out.append(path or "<root>")
+
+
+def _markdown_value(value: Any) -> str:
+    if value is None or value == "":
+        return "—"
+    return str(value).replace("\n", " ")
+
+
+def _markdown_content(content: Any) -> str:
+    """Rende il contenuto di un messaggio (già redatto) in Markdown."""
+
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return _markdown_value(content)
+    parts: list[str] = []
+    for block in content:
+        if not isinstance(block, Mapping):
+            parts.append(str(block))
+            continue
+        block_type = block.get("type")
+        if block_type == "text":
+            parts.append(str(block.get("text") or ""))
+        elif block_type == "tool_call":
+            header = (
+                f"> **tool_call** `{_markdown_value(block.get('tool_name'))}` "
+                f"(`{_markdown_value(block.get('tool_call_id'))}`) — "
+                f"stato: `{_markdown_value(block.get('status'))}`"
+            )
+            chunks = [header]
+            arguments = block.get("arguments")
+            if arguments:
+                chunks.append("```json\n" + json.dumps(arguments, ensure_ascii=False, indent=2) + "\n```")
+            preview = block.get("result_preview")
+            if isinstance(preview, str) and preview:
+                chunks.append("> " + preview.replace("\n", "\n> "))
+            parts.append("\n\n".join(chunks))
+        elif block_type == "tool_result":
+            header = (
+                f"> **tool_result** (`{_markdown_value(block.get('tool_call_id'))}`) — "
+                f"stato: `{_markdown_value(block.get('status'))}`"
+            )
+            summary = block.get("summary")
+            if isinstance(summary, str) and summary:
+                header += "\n>\n> " + summary.replace("\n", "\n> ")
+            parts.append(header)
+        elif block_type == "reasoning":
+            reasoning = block.get("text")
+            parts.append(
+                str(reasoning) if isinstance(reasoning, str) and reasoning else "_[ragionamento non esposto]_"
+            )
+        elif block_type == "artifact":
+            parts.append(
+                f"> **artifact** `{_markdown_value(block.get('artifact_id'))}` — "
+                f"{_markdown_value(block.get('name'))}"
+            )
+        elif block_type in ("image", "file"):
+            parts.append(f"> **{_markdown_value(block_type)}** `{_markdown_value(block.get('file_id'))}`")
+        else:
+            parts.append("```json\n" + json.dumps(block, ensure_ascii=False, indent=2) + "\n```")
+    return "\n\n".join(part for part in parts if part)
 
 
 class ConversationService:
@@ -108,24 +273,31 @@ class ConversationService:
             .limit(1)
         )
 
-    def _message_view(self, message: Message) -> dict[str, Any]:
-        # Difesa in profondità in uscita: anche messaggi persistiti prima della
-        # redazione in scrittura non devono restituire segreti via API.
-        content: Any = self.redactor.redact(message.content or [])
+    def _raw_message_view(self, message: Message) -> dict[str, Any]:
+        """Vista del messaggio senza redazione (usata dall'export, che redige tracciando)."""
+
         return {
             "id": message.id,
             "conversation_id": message.conversation_id,
             "run_id": message.run_id,
             "role": message.role,
-            "content": content,
+            "content": message.content or [],
             "status": message.status,
             "created_at": iso_z(message.created_at),
             "completed_at": iso_z(message.completed_at) if message.completed_at else None,
             "model": message.model,
             "usage": message.usage,
-            "error": self.redactor.redact(message.error) if message.error is not None else None,
+            "error": message.error,
             "client_message_id": message.client_message_id,
         }
+
+    def _message_view(self, message: Message) -> dict[str, Any]:
+        # Difesa in profondità in uscita: anche messaggi persistiti prima della
+        # redazione in scrittura non devono restituire segreti via API.
+        view = self._raw_message_view(message)
+        view["content"] = self.redactor.redact(message.content or [])
+        view["error"] = self.redactor.redact(message.error) if message.error is not None else None
+        return view
 
     def conversation_view(self, session: Session, conversation: Conversation) -> dict[str, Any]:
         message_count = int(
@@ -572,6 +744,407 @@ class ConversationService:
         return self._accepted(session, run_id, user_message_id, assistant_message_id)
 
     # =====================================================================
+    # Export / import / compattazione
+    # =====================================================================
+    def compact_conversation(self, session: Session, *, actor: AuthContext, conversation_id: str) -> NoReturn:
+        """Compattazione non disponibile in questa fase: nessun riepilogo finto.
+
+        Il motore non ha un job di compattazione (nessun `kind` eseguibile né
+        storage del riepilogo): l'operazione verifica autenticazione/scope,
+        idempotenza e conversazione (404 se inesistente/eliminata/altrui) e poi
+        rifiuta con `409 invalid_state`, senza creare run né alterare messaggi.
+        La route dichiara lo status 202 di OpenAPI per il contratto futuro, ma
+        in questa fase non esiste un percorso di successo.
+        """
+
+        self._get(session, actor, conversation_id)
+        raise AppError(
+            "invalid_state",
+            detail=(
+                "La compattazione non è ancora disponibile: il motore non esegue job di "
+                "compattazione e non viene avviato alcun run."
+            ),
+            action=(
+                "Continua la conversazione: l'originale resta conservato. "
+                "Riprova quando la compattazione sarà disponibile."
+            ),
+        )
+
+    def export_conversation(
+        self,
+        session: Session,
+        *,
+        actor: AuthContext,
+        conversation_id: str,
+        include_attachments: bool = False,
+    ) -> dict[str, Any]:
+        """Documento `ConversationExport` redatto (vista JSON) della conversazione.
+
+        - appartenenza al workspace e non-eliminazione (`_get` → 404);
+        - messaggi in ordine cronologico; oltre `MAX_EXPORT_MESSAGES` si
+          esportano gli ultimi N e si imposta `truncated: true`;
+        - redazione tracciata: i percorsi modificati finiscono in `redactions`;
+        - `attachments`: metadati (nessun contenuto). Il sottosistema file non
+          esiste ancora, quindi con `include_attachments=true` la lista è vuota.
+        """
+
+        conversation = self._get(session, actor, conversation_id)
+        rows = list(
+            session.scalars(
+                select(Message)
+                .where(Message.conversation_id == conversation.id)
+                .order_by(Message.created_at.asc(), Message.id.asc())
+            )
+        )
+        truncated = len(rows) > MAX_EXPORT_MESSAGES
+        selected = rows[-MAX_EXPORT_MESSAGES:] if truncated else rows
+        raw: dict[str, Any] = {
+            "conversation": self.conversation_view(session, conversation),
+            "messages": [self._raw_message_view(message) for message in selected],
+            "exported_at": iso_z(utc_now()),
+        }
+        if include_attachments:
+            raw["attachments"] = []
+        if truncated:
+            raw["truncated"] = True
+        redacted = self.redactor.redact(raw)
+        changes: list[str] = []
+        _collect_redaction_paths(raw, redacted, "", changes)
+        if changes:
+            redacted["redactions"] = sorted(set(changes))
+        result: dict[str, Any] = redacted if isinstance(redacted, dict) else {}
+        return result
+
+    def render_conversation_markdown(self, document: Mapping[str, Any]) -> str:
+        """Rende un documento `ConversationExport` (già redatto) in Markdown."""
+
+        conversation = document.get("conversation")
+        conversation = conversation if isinstance(conversation, Mapping) else {}
+        messages = document.get("messages")
+        message_list = messages if isinstance(messages, list) else []
+        title = str(conversation.get("title") or "Nuova conversazione").replace("\n", " ")
+        lines: list[str] = [
+            f"# {title}",
+            "",
+            "> Esportazione conversazione mYaGent (formato `myagent-conversation-markdown/v1`).",
+            "",
+            f"- **Conversazione**: `{_markdown_value(conversation.get('id'))}`",
+            f"- **Progetto**: {_markdown_value(conversation.get('project_id'))}",
+            f"- **Modello predefinito**: {_markdown_value(conversation.get('default_model'))}",
+            f"- **Stato**: {_markdown_value(conversation.get('status'))}",
+            f"- **Creata**: {_markdown_value(conversation.get('created_at'))}",
+            f"- **Aggiornata**: {_markdown_value(conversation.get('updated_at'))}",
+            f"- **Esportata**: {_markdown_value(document.get('exported_at'))}",
+            f"- **Messaggi esportati**: {len(message_list)} di "
+            f"{_markdown_value(conversation.get('message_count'))}",
+            f"- **Troncata**: {'sì' if document.get('truncated') else 'no'}",
+        ]
+        redactions = document.get("redactions")
+        if isinstance(redactions, list) and redactions:
+            lines.append("- **Redazioni**: " + ", ".join(f"`{_markdown_value(item)}`" for item in redactions))
+        else:
+            lines.append("- **Redazioni**: nessuna")
+        attachments = document.get("attachments")
+        if isinstance(attachments, list):
+            if attachments:
+                lines.append("- **Allegati (metadati)**:")
+                for item in attachments:
+                    if not isinstance(item, Mapping):
+                        continue
+                    lines.append(
+                        f"  - `{_markdown_value(item.get('file_id'))}` — "
+                        f"{_markdown_value(item.get('name'))} "
+                        f"({_markdown_value(item.get('mime'))}, "
+                        f"{_markdown_value(item.get('size'))} byte, "
+                        f"{_markdown_value(item.get('state'))})"
+                    )
+            else:
+                lines.append("- **Allegati (metadati)**: nessuno")
+        lines.extend(["", "## Messaggi", ""])
+        if not message_list:
+            lines.append("_Nessun messaggio._")
+        for index, message in enumerate(message_list, start=1):
+            if not isinstance(message, Mapping):
+                continue
+            lines.append(
+                f"### {index}. {_markdown_value(message.get('role'))} — "
+                f"{_markdown_value(message.get('created_at'))} "
+                f"({_markdown_value(message.get('status'))})"
+            )
+            lines.append("")
+            if message.get("model"):
+                lines.append(f"Modello: `{_markdown_value(message.get('model'))}`")
+                lines.append("")
+            body = _markdown_content(message.get("content"))
+            lines.append(body if body else "_[contenuto vuoto]_")
+            error = message.get("error")
+            if isinstance(error, Mapping):
+                lines.append("")
+                lines.append(
+                    f"Errore: `{_markdown_value(error.get('code'))}` — "
+                    f"{_markdown_value(error.get('message'))}"
+                )
+            lines.append("")
+        return self.redactor.redact_text("\n".join(lines).rstrip() + "\n")
+
+    def import_conversation(
+        self, session: Session, *, actor: AuthContext, data: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Importa un `ConversationExport` validato creando conversazione+messaggi.
+
+        - non esegue tool e non riattiva run: `run_id`/`active_run_id` ignorati;
+          i messaggi `pending`/`streaming` diventano `cancelled`;
+        - `client_message_id` ignorato (la cronologia importata non è un retry);
+        - `project_id` di destinazione solo dalla richiesta (deve esistere);
+        - segreti redatti in titolo, contenuto, modello, usage ed error;
+        - blocchi `image`/`file` rifiutati (400): richiederebbero file già
+          presenti e autorizzati, non verificabili in questa fase; i metadati
+          `attachments` del documento vengono ignorati con un warning;
+        - limiti: > `MAX_IMPORT_MESSAGES` messaggi, contenuto di un messaggio >
+          `MAX_MESSAGE_CHARS` o totale > `MAX_IMPORT_TOTAL_CHARS` → 413
+          `payload_too_large`; il limite HTTP del body (`max_body_bytes`) resta
+          a monte nel middleware;
+        - timestamp: gli orari sono conservati, ma per mantenere l'ordine di
+          visualizzazione (`created_at`, `id`) dove l'export ha date uguali o
+          non crescenti si aggiunge 1 ms alla data del messaggio successivo.
+        """
+
+        export = data.get("export")
+        if not isinstance(export, Mapping):
+            raise validation_error("`export` è obbligatorio e deve essere un oggetto.")
+        conversation_data = export.get("conversation")
+        messages_data = export.get("messages")
+        if not isinstance(conversation_data, Mapping) or not isinstance(messages_data, list):
+            raise validation_error("Documento di export non valido: `conversation` e `messages`.")
+        source_id = conversation_data.get("id")
+        if not isinstance(source_id, str) or not source_id:
+            raise validation_error("`export.conversation.id` non valido.")
+
+        project_id = data.get("project_id")
+        if project_id is not None:
+            if not isinstance(project_id, str) or not project_id:
+                raise validation_error("`project_id` non valido.")
+            project = session.get(Project, project_id)
+            if (
+                project is None
+                or project.workspace_id != actor.workspace_id
+                or project.deleted_at is not None
+            ):
+                raise validation_error(f"progetto inesistente: {project_id}")
+
+        raw_title = data.get("title")
+        if raw_title is None:
+            raw_title = conversation_data.get("title")
+        if not isinstance(raw_title, str) or not raw_title.strip() or len(raw_title.strip()) > 200:
+            raise validation_error("`title` deve essere una stringa non vuota (max 200).")
+        raw_title = raw_title.strip()
+        title = self.redactor.redact_text(raw_title)
+        redacted_any = title != raw_title
+
+        default_model = conversation_data.get("default_model")
+        if default_model is not None:
+            if not isinstance(default_model, str) or not default_model.strip():
+                raise validation_error("`default_model` deve essere una stringa non vuota o null.")
+            raw_model = default_model.strip()
+            default_model = self.redactor.redact_text(raw_model)
+            redacted_any = redacted_any or default_model != raw_model
+
+        if len(messages_data) > MAX_IMPORT_MESSAGES:
+            raise AppError(
+                "payload_too_large",
+                status=413,
+                title="Richiesta troppo grande",
+                detail=(
+                    f"Documento di import troppo grande: {len(messages_data)} messaggi "
+                    f"(max {MAX_IMPORT_MESSAGES})."
+                ),
+                action="Esporta/importa la conversazione in più parti o riduci i messaggi.",
+            )
+
+        prepared: list[dict[str, Any]] = []
+        total_chars = 0
+        normalized_active = False
+        for index, item in enumerate(messages_data):
+            if not isinstance(item, Mapping):
+                raise validation_error(f"`messages[{index}]` non valido.")
+            if item.get("conversation_id") != source_id:
+                raise validation_error(
+                    f"`messages[{index}].conversation_id` non corrisponde alla conversazione esportata."
+                )
+            role = item.get("role")
+            if role not in MESSAGE_ROLES:
+                raise validation_error(f"`messages[{index}].role` non valido.")
+            status = item.get("status")
+            if status not in MESSAGE_STATUSES:
+                raise validation_error(f"`messages[{index}].status` non valido.")
+            blocks = _content_blocks(item.get("content"))
+            if not blocks and role != "assistant":
+                raise validation_error(f"`messages[{index}].content` non può essere vuoto.")
+            size = _content_size(blocks)
+            if size > MAX_MESSAGE_CHARS:
+                raise AppError(
+                    "payload_too_large",
+                    status=413,
+                    detail=(f"Messaggio {index} troppo grande (max {MAX_MESSAGE_CHARS} caratteri)."),
+                    action="Riduci il contenuto del messaggio e riprova.",
+                )
+            total_chars += size
+            if total_chars > MAX_IMPORT_TOTAL_CHARS:
+                raise AppError(
+                    "payload_too_large",
+                    status=413,
+                    title="Richiesta troppo grande",
+                    detail=(
+                        "Documento di import troppo grande: contenuto oltre "
+                        f"{MAX_IMPORT_TOTAL_CHARS} caratteri."
+                    ),
+                    action="Esporta/importa la conversazione in più parti.",
+                )
+            created_at = _coerce_datetime(item.get("created_at"), field=f"messages[{index}].created_at")
+            completed_raw = item.get("completed_at")
+            completed_at = (
+                _coerce_datetime(completed_raw, field=f"messages[{index}].completed_at")
+                if completed_raw is not None
+                else None
+            )
+            if completed_at is not None and completed_at < created_at:
+                raise validation_error(f"`messages[{index}].completed_at` precede `created_at`.")
+            model = item.get("model")
+            if model is not None and (not isinstance(model, str) or not model.strip()):
+                raise validation_error(f"`messages[{index}].model` deve essere una stringa o null.")
+            usage = item.get("usage")
+            if usage is not None and not isinstance(usage, Mapping):
+                raise validation_error(f"`messages[{index}].usage` deve essere un oggetto o null.")
+            error = item.get("error")
+            if error is not None and not isinstance(error, Mapping):
+                raise validation_error(f"`messages[{index}].error` deve essere un oggetto o null.")
+            safe_blocks = self.redactor.redact(blocks)
+            safe_usage = self.redactor.redact(usage) if usage is not None else None
+            safe_error = self.redactor.redact(error) if error is not None else None
+            safe_model = self.redactor.redact_text(str(model).strip()) if isinstance(model, str) else None
+            redacted_any = (
+                redacted_any
+                or safe_blocks != blocks
+                or safe_usage != (dict(usage) if isinstance(usage, Mapping) else None)
+                or safe_error != (dict(error) if isinstance(error, Mapping) else None)
+                or safe_model != (str(model).strip() if isinstance(model, str) else None)
+            )
+            stored_status = "cancelled" if status in ("pending", "streaming") else status
+            normalized_active = normalized_active or stored_status != status
+            prepared.append(
+                {
+                    "role": role,
+                    "status": stored_status,
+                    "blocks": safe_blocks,
+                    "created_at": created_at,
+                    "completed_at": completed_at,
+                    "model": safe_model,
+                    "usage": safe_usage,
+                    "error": safe_error,
+                }
+            )
+
+        warnings: list[str] = []
+        if conversation_data.get("active_run_id"):
+            warnings.append("active_run_id ignorato: nessun run viene riattivato.")
+        if isinstance(conversation_data.get("project_id"), str) and (
+            conversation_data.get("project_id") != project_id
+        ):
+            warnings.append(
+                "project_id di origine ignorato: il progetto di destinazione si indica con "
+                "`project_id` nella richiesta."
+            )
+        if conversation_data.get("status") == "archived":
+            warnings.append("Stato della conversazione reimpostato a `active`.")
+        if any(isinstance(item, Mapping) and item.get("run_id") for item in messages_data):
+            warnings.append("run_id dei messaggi ignorato: nessun run viene riattivato.")
+        if any(isinstance(item, Mapping) and item.get("client_message_id") for item in messages_data):
+            warnings.append(
+                "client_message_id dei messaggi ignorato: la cronologia importata non è un retry di turni."
+            )
+        if normalized_active:
+            warnings.append(
+                "Messaggi pending/streaming importati come `cancelled`: nessun run viene riattivato."
+            )
+        if export.get("attachments"):
+            warnings.append(
+                "Metadati degli allegati ignorati: nessun file verificabile già presente e autorizzato."
+            )
+        if redacted_any:
+            warnings.append("Alcuni segreti presenti nel documento sono stati redatti.")
+
+        conversation = Conversation(
+            id=new_id("conv"),
+            workspace_id=actor.workspace_id,
+            project_id=project_id,
+            title=title,
+            default_model=default_model,
+            status="active",
+        )
+        session.add(conversation)
+        session.flush()
+        previous_created: datetime | None = None
+        last_created: datetime | None = None
+        last_text = ""
+        for seq, item in enumerate(prepared):
+            created_at = item["created_at"]
+            if previous_created is not None and created_at <= previous_created:
+                created_at = previous_created + timedelta(milliseconds=1)
+            previous_created = created_at
+            completed_at = item["completed_at"]
+            if completed_at is not None and completed_at < created_at:
+                completed_at = created_at
+            message = Message(
+                id=new_id("msg"),
+                conversation_id=conversation.id,
+                run_id=None,
+                role=item["role"],
+                content=item["blocks"],
+                status=item["status"],
+                client_message_id=None,
+                seq=seq,
+                model=item["model"],
+                usage=item["usage"],
+                error=item["error"],
+                completed_at=completed_at,
+                created_at=created_at,
+            )
+            session.add(message)
+            text = _content_text(item["blocks"])
+            if text:
+                fts_upsert(
+                    session,
+                    conversation_id=conversation.id,
+                    message_id=message.id,
+                    content=text,
+                )
+            last_created = created_at
+            last_text = text
+        conversation.last_message_at = last_created
+        conversation.last_message_preview = self.redactor.redact_text(last_text[:160]) if last_text else None
+        session.flush()
+        self._audit(
+            session,
+            actor=actor,
+            action="conversation.imported",
+            target_type="conversation",
+            target_id=conversation.id,
+            details={
+                "source_conversation_id": source_id,
+                "imported_messages": len(prepared),
+                "skipped_messages": 0,
+                "project_id": project_id,
+                "warnings": len(warnings),
+            },
+        )
+        return {
+            "conversation": self.conversation_view(session, conversation),
+            "imported_messages": len(prepared),
+            "skipped_messages": 0,
+            "warnings": warnings,
+        }
+
+    # =====================================================================
     # Usage
     # =====================================================================
     def _window(self, from_raw: str | None, to_raw: str | None) -> tuple[datetime, datetime]:
@@ -819,4 +1392,12 @@ class ConversationService:
         return workspace_id, device_id
 
 
-__all__ = ["ACTIVE_RUN_STATUSES", "CONVERSATION_STATUSES", "MAX_MESSAGE_CHARS", "ConversationService"]
+__all__ = [
+    "ACTIVE_RUN_STATUSES",
+    "CONVERSATION_STATUSES",
+    "MAX_EXPORT_MESSAGES",
+    "MAX_IMPORT_MESSAGES",
+    "MAX_IMPORT_TOTAL_CHARS",
+    "MAX_MESSAGE_CHARS",
+    "ConversationService",
+]

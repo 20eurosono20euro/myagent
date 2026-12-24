@@ -1,9 +1,19 @@
-"""Route B-07: conversazioni, messaggi, SSE `/events`, ticket e usage.
+"""Route B-07: conversazioni, messaggi, export/import, SSE `/events`, ticket e usage.
 
 - Conversazioni: `GET/POST /conversations`, `GET/PATCH/DELETE /conversations/{id}`;
 - Messaggi: `GET/POST /conversations/{id}/messages` (Idempotency-Key obbligatoria;
   il POST crea il turno e accoda un run `chat` o `agent`, risposta `202` con
   `{run_id, user_message_id, assistant_message_id}`);
+- Export: `POST /conversations/{id}/export` (`{format:"markdown"|"json",
+  include_attachments?}` → `text/markdown` oppure `ConversationExport` JSON
+  redatto; scope `read`; 404 per conversazioni inesistenti/eliminate/altrui);
+- Import: `POST /conversations/import` (Idempotency-Key opzionale; crea
+  conversazione+messaggi da `ConversationExport`, senza eseguire tool né
+  riattivare run; scope `write`; 201 + `Location`; 400/413; audit);
+- Compattazione: `POST /conversations/{id}/compact` (Idempotency-Key
+  obbligatoria; scope `write`). Il motore non esegue job di compattazione:
+  la route esiste con lo status 202 documentato ma risponde `409 invalid_state`
+  senza avviare run né produrre riepiloghi finti;
 - Eventi SSE: `GET /events` con `id: <seq>`, `event: <type>`,
   `data: <EventEnvelope>`, filtri `run_id`/`conversation_id`/`project_id`,
   `after` o `Last-Event-ID`, heartbeat e timeout; `POST /events/ticket` per
@@ -17,10 +27,12 @@ import asyncio
 import json
 import time
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Annotated, Any, Literal, NoReturn
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from myagentd.api.deps import (
@@ -43,6 +55,200 @@ from myagentd.db.models import EventRecord
 from myagentd.db.repositories import EventRepository
 
 router = APIRouter(prefix=API_PREFIX, tags=["conversations"])
+
+
+# =========================================================================
+# Modelli locali export/import (OpenAPI `ConversationExport*`)
+# =========================================================================
+# I modelli vivono qui (e non in `api/schemas.py`, di un altro owner) e sono
+# volutamente stretti: l'import valida schema, tipi ed enum; i limiti
+# dimensionali sono applicati dal servizio con 413 (non con 400 di Pydantic).
+class ConversationExportRequest(BaseModel):
+    """`ConversationExportRequest`: opzioni di esportazione."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    format: Literal["markdown", "json"]
+    include_attachments: bool = False
+
+
+class _TextContentBlock(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["text"]
+    text: str
+
+
+class _ImageContentBlock(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["image"]
+    file_id: str = Field(min_length=1, max_length=200)
+    mime: str | None = Field(default=None, max_length=200)
+    alt: str | None = Field(default=None, max_length=4000)
+
+
+class _FileContentBlock(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["file"]
+    file_id: str = Field(min_length=1, max_length=200)
+
+
+class _ToolCallContentBlock(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["tool_call"]
+    tool_call_id: str = Field(min_length=1, max_length=200)
+    tool_name: str = Field(max_length=200)
+    arguments: dict[str, Any] | None = None
+    risk_class: (
+        Literal[
+            "R0_read",
+            "R1_local_write",
+            "R2_execute",
+            "R3_network",
+            "R4_sensitive",
+            "R5_destructive",
+            "R6_system",
+        ]
+        | None
+    ) = None
+    status: Literal["pending", "running", "completed", "failed", "denied", "cancelled"] | None = None
+    result_preview: str | None = None
+    result_artifact: str | None = Field(default=None, max_length=200)
+
+
+class _ToolResultContentBlock(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["tool_result"]
+    tool_call_id: str = Field(min_length=1, max_length=200)
+    status: Literal["ok", "error", "denied", "cancelled"]
+    summary: str | None = None
+    truncated: bool | None = None
+
+
+class _ReasoningContentBlock(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["reasoning"]
+    text: str | None = None
+    opaque: bool | None = None
+
+
+class _ArtifactContentBlock(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["artifact"]
+    artifact_id: str = Field(min_length=1, max_length=200)
+    name: str | None = None
+    mime: str | None = None
+    size_bytes: int | None = Field(default=None, ge=0)
+    sha256: str | None = None
+
+
+type _ContentBlock = Annotated[
+    _TextContentBlock
+    | _ImageContentBlock
+    | _FileContentBlock
+    | _ToolCallContentBlock
+    | _ToolResultContentBlock
+    | _ReasoningContentBlock
+    | _ArtifactContentBlock,
+    Field(discriminator="type"),
+]
+
+
+class _Usage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tokens_in: int = Field(ge=0)
+    tokens_out: int = Field(ge=0)
+    tokens_cache: int = Field(ge=0)
+    cost_usd: str
+    estimated: bool
+
+
+class _RunError(BaseModel):
+    # `extra="allow"`: il runtime persiste anche `error_class` (non elencato in
+    # OpenAPI `RunError`); l'export→import non deve rifiutare i propri export.
+    model_config = ConfigDict(extra="allow")
+
+    code: str
+    message: str
+    retryable: bool
+    trace_id: str | None = None
+    cause: str | None = None
+    action: str | None = None
+    technical_detail: str | None = None
+
+
+class _ExportFileObject(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    file_id: str = Field(min_length=1, max_length=200)
+    name: str
+    mime: str
+    size: int = Field(ge=0)
+    sha256: str
+    state: Literal["quarantined", "available", "blocked"]
+    created_at: AwareDatetime
+    quarantine_expires_at: AwareDatetime | None = None
+
+
+class _ExportConversation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=200)
+    project_id: str | None = None
+    title: str
+    default_model: str | None = None
+    status: Literal["active", "archived"]
+    last_message_at: AwareDatetime | None = None
+    last_message_preview: str | None = None
+    active_run_id: str | None = None
+    message_count: int | None = Field(default=None, ge=0)
+    created_at: AwareDatetime
+    updated_at: AwareDatetime
+
+
+class _ExportMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=200)
+    conversation_id: str = Field(min_length=1, max_length=200)
+    run_id: str | None = None
+    role: Literal["user", "assistant", "system", "tool"]
+    content: str | list[_ContentBlock]
+    status: Literal["pending", "streaming", "complete", "cancelled", "failed"]
+    created_at: AwareDatetime
+    completed_at: AwareDatetime | None = None
+    model: str | None = None
+    usage: _Usage | None = None
+    error: _RunError | None = None
+    client_message_id: UUID | None = None
+
+
+class _ConversationExportDocument(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    conversation: _ExportConversation
+    messages: list[_ExportMessage]
+    exported_at: AwareDatetime
+    redactions: list[str] | None = None
+    attachments: list[_ExportFileObject] | None = None
+    truncated: bool | None = None
+
+
+class ConversationImportRequest(BaseModel):
+    """`ConversationImportRequest`: documento esportato + destinazione."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    export: _ConversationExportDocument
+    project_id: str | None = Field(default=None, max_length=80)
+    title: str | None = Field(default=None, max_length=200)
 
 
 def _json(view: dict[str, Any], *, status: int = 200, location: str | None = None) -> JSONResponse:
@@ -166,6 +372,121 @@ def create_message(
         request,
         scope="conversations.messages",
         body={"conversation_id": conversation_id, **payload},
+        action=action,
+        success_status=202,
+        idempotency="required",
+    )
+
+
+# =========================================================================
+# Export / import / compattazione
+# =========================================================================
+@router.post(
+    "/conversations/{conversation_id}/export",
+    status_code=200,
+    summary="Esporta la conversazione in Markdown o JSON",
+)
+def export_conversation(
+    request: Request,
+    conversation_id: str,
+    body: ConversationExportRequest,
+    actor: AuthContext = Depends(require_read),
+) -> Response:
+    """Esportazione sincrona, in sola lettura (scope `read`), redatta.
+
+    - `format="json"` → `200 application/json` con `ConversationExport`;
+    - `format="markdown"` → `200 text/markdown` (documento leggibile, non
+      re-importabile: l'import accetta solo `ConversationExport` JSON come da
+      OpenAPI).
+    La conversazione deve appartenere al workspace e non essere eliminata:
+    altrimenti 404. Nessun Idempotency-Key è dichiarato per questa operazione.
+    """
+
+    container = get_container(request)
+    with container.db.session() as session:
+        document = container.chats.export_conversation(
+            session,
+            actor=actor,
+            conversation_id=conversation_id,
+            include_attachments=body.include_attachments,
+        )
+    if body.format == "json":
+        return JSONResponse(status_code=200, content=document)
+    markdown = container.chats.render_conversation_markdown(document)
+    return Response(content=markdown, media_type="text/markdown")
+
+
+@router.post(
+    "/conversations/import",
+    status_code=201,
+    summary="Importa una conversazione esportata",
+)
+def import_conversation(
+    request: Request,
+    body: ConversationImportRequest,
+    actor: AuthContext = Depends(require_write),
+) -> Response:
+    """Importa `ConversationExport` creando conversazione e messaggi (no run/tool).
+
+    Idempotency-Key opzionale (come dichiarato in OpenAPI): con la stessa chiave
+    e lo stesso documento si restituisce la stessa risposta e lo stesso
+    `Location`; documento diverso → 409 `idempotency_conflict`.
+    Errori: 400 `validation_error` (schema/semantica), 413
+    `payload_too_large` (limiti di messaggi/contenuto; il body HTTP oltre
+    `max_body_bytes` è già 413 dal middleware), 403 senza scope `write`.
+    """
+
+    # `exclude_unset=True`: i blocchi importati conservano esattamente i campi
+    # presenti nel documento (niente `null` aggiunti per opzionali assenti),
+    # così il roundtrip export→import→export è fedele.
+    payload = body.model_dump(exclude_unset=True)
+    fingerprint = body.model_dump(mode="json", exclude_unset=True)
+
+    def action(session: Any) -> dict[str, Any]:
+        return get_container(request).chats.import_conversation(session, actor=actor, data=payload)
+
+    return run_action(
+        request,
+        scope="conversations.import",
+        body=fingerprint,
+        action=action,
+        success_status=201,
+        idempotency="optional",
+        respond=json_responder(
+            location=lambda view: f"{API_PREFIX}/conversations/{view['conversation']['id']}"
+        ),
+    )
+
+
+@router.post(
+    "/conversations/{conversation_id}/compact",
+    status_code=202,
+    summary="Avvia la compattazione della conversazione",
+)
+def compact_conversation(
+    request: Request,
+    conversation_id: str,
+    actor: AuthContext = Depends(require_write),
+) -> Response:
+    """Compattazione: contratto 202, ma in questa fase risponde 409 `invalid_state`.
+
+    Il motore non ha un job di compattazione e non esiste uno storage del
+    riepilogo: invece di simulare un successo si verifica Idempotency-Key
+    (obbligatoria, 400 se manca), scope `write` (403) e conversazione (404 se
+    inesistente/eliminata/altrui), poi si rifiuta con 409 `invalid_state`
+    senza avviare run né modificare messaggi. Lo status 202 resta dichiarato
+    perché OpenAPI lo documenta come risposta di successo futura.
+    """
+
+    def action(session: Any) -> NoReturn:
+        get_container(request).chats.compact_conversation(
+            session, actor=actor, conversation_id=conversation_id
+        )
+
+    return run_action(
+        request,
+        scope="conversations.compact",
+        body={"conversation_id": conversation_id},
         action=action,
         success_status=202,
         idempotency="required",
