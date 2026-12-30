@@ -72,6 +72,19 @@ Non è una 1.0: vedi "Limiti noti" qui sotto.
   delimitatori non fidati), `GET/PATCH /settings` (solo admin recente, ETag
   `"<version>"`, `If-Match` 412, merge parziale, audit redatto, persistenza in
   `app_settings[key=settings]`; i valori non sono ancora applicati al runtime).
+- **Diagnostica, log e audit**: `GET /diagnostics` (versioni, DB/migrazioni,
+  vault senza segreti, sintesi provider dallo stato `health` persistito senza
+  probe di rete, log recenti), `GET /logs` (lettura bounded e ri-redatta di
+  `myagentd.log` + rotazioni, filtri e cursore), `GET /audit/events` (filtri e
+  outcome/attore derivati conservativamente, `details` ri-redatti),
+  `GET /audit/export` (verifica dell'intera catena SHA-256, caveat espliciti per
+  export filtrato/troncato, nessun checkpoint persistito).
+- **Conversazioni — export/import/compact**: `POST /conversations/{id}/export`
+  (markdown/json redatto, allegati solo metadati), `POST /conversations/import`
+  (validazione stretta, nessun tool/run, 201+Location, idempotenza, 400/413/409),
+  `POST /conversations/{id}/compact` (rotta presente ma risponde onestamente
+  `409 invalid_state`: il motore non ha ancora il job di compattazione, niente
+  riepiloghi finti).
 - **B-14 — Ciclo di vita del daemon**: `myagentd status [--json]` (exit 0
   attivo / 4 non attivo), `start`, `stop`; lock single-writer
   `flock` su `<data_dir>/myagentd.lock` (una seconda istanza `serve` esce con
