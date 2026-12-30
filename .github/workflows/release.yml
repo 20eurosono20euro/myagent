@@ -121,8 +121,6 @@ jobs:
       PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      DIST_DIR: ${{ runner.temp }}/release-dist
-      OUT_DIR: ${{ runner.temp }}/myagent-rpm-out
     steps:
       - name: Checkout del tag ${{ needs.prepare.outputs.tag }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -167,6 +165,9 @@ jobs:
         run: pnpm verify
 
       - name: Build RPM Fedora in container (fedora:42)
+        env:
+          DIST_DIR: ${{ runner.temp }}/release-dist
+          OUT_DIR: ${{ runner.temp }}/myagent-rpm-out
         run: |
           set -euo pipefail
           mkdir -p "${DIST_DIR}"
@@ -186,6 +187,8 @@ jobs:
 
       - name: SBOM/license dal run CI del commit (best effort)
         continue-on-error: true
+        env:
+          DIST_DIR: ${{ runner.temp }}/release-dist
         run: |
           set -uo pipefail
           sha="$(git rev-parse HEAD)"
@@ -213,6 +216,8 @@ jobs:
           echo "SBOM/license allegati: ${copied} file dal run CI ${run_id}"
 
       - name: Genera SHA256SUMS
+        env:
+          DIST_DIR: ${{ runner.temp }}/release-dist
         run: |
           set -euo pipefail
           node scripts/release-checksums.mjs --dir "${DIST_DIR}" --version "${VERSION}"
@@ -292,6 +297,8 @@ jobs:
           head -20 "${notes}"
 
       - name: Crea/aggiorna la GitHub Release
+        env:
+          DIST_DIR: ${{ runner.temp }}/release-dist
         run: |
           set -euo pipefail
           notes="${RUNNER_TEMP}/release-notes.md"
