@@ -124,7 +124,7 @@ Totale 321 = somma delle righe. **Coverage non misurata**: nessun `pytest-cov`, 
 ## Aggiornamento 23/12/2026 — CI/QA e test
 
 Stato corrente (il resto del documento è la fotografia del 21/12):
-- **Backend**: 483 pytest (ruff/format/mypy puliti), inclusi gate OpenAPI
+- **Backend**: 498 pytest (ruff/format/mypy puliti), inclusi gate OpenAPI
   (`test_openapi_conformance.py`), backup (`test_backup.py` 9 +
   `test_backup_upgrade.py` 12), pre-migrazione SVC-06
   (`test_migration_backup.py` 22), sicurezza C5 (`test_security_residuals.py`

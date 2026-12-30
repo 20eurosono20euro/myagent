@@ -105,7 +105,7 @@ della porta admin.
 | `GET /api/v1/health` | no | Liveness minimale: `{status:"ok", version, api_version, uptime_s}`. Nessun dettaglio interno. |
 | `GET /api/v1/status` | sì | Stato dettagliato per il client: DB, servizio, versione, modalità demo no; provider configurati (solo nomi/stato), code, scheduler. Nessun segreto. |
 | `GET /api/v1/openapi.json` | sì | Schema OpenAPI 3.1 del contratto versionato (`docs/api/openapi.yaml`), non lo schema auto-generato dal framework. In produzione può essere disabilitato via config. |
-| `GET /api/v1/logs` | admin | Log strutturati redatti, filtrabili per livello/componente/run, con retention configurata. |
+| `GET /api/v1/logs` | admin | Log strutturati redatti letti da `<log_dir>/myagentd.log` + rotazioni (`myagentd.log.N`, max 10 file/8 MiB), dal più recente; filtri `level` (debug, info, warning, error), `component`, `run_id`, `trace_id`, `from`/`to`; paginato con cursore `after` opaco (invalido → 400); messaggio/metadati ri-redatti in uscita, nessuno stack trace. Solo listener admin (404 sull'operatore, sessione admin recente). |
 
 ## 3. Bootstrap, pairing, dispositivi, sessioni
 
@@ -282,9 +282,9 @@ stime e ledger; il catalogo prezzi è versionato internamente con fonte e data.
 | `GET/PATCH/DELETE /api/v1/conversations/{conversation_id}` | Dettaglio/modifica/eliminazione. |
 | `GET /api/v1/conversations/{conversation_id}/messages` | Messaggi paginati; includere blocchi tool/artefatti referenziati. |
 | `POST /api/v1/conversations/{conversation_id}/messages` | Crea un nuovo turno e avvia un run. Body: `{client_message_id, content, attachments:[file_id], model?, mode:"chat"|"agent", autonomy?, auto_prompt?, max_loop_rounds?, plan_review?, agent_id?, team_id?, workflow_id?, context_options?}`. `202` con `{run_id, user_message_id, assistant_message_id}`. |
-| `POST /api/v1/conversations/{conversation_id}/compact` | Avvia compaction; restituisce run/task ID. |
-| `POST /api/v1/conversations/{conversation_id}/export` | Esporta Markdown/JSON; redige segreti e limita allegati. |
-| `POST /api/v1/conversations/import` | Importa una conversazione esportata; valida schema/limiti, non esegue tool. |
+| `POST /api/v1/conversations/{conversation_id}/compact` | Contratto: avvia compaction e restituisce `{run_id, task_id?}` (`202`). Implementazione attuale: verifica `Idempotency-Key` obbligatoria (400), scope `write` (403), conversazione esistente (404) e risponde sempre `409 invalid_state` ("compattazione non ancora disponibile") senza avviare run né creare riepiloghi finti. |
+| `POST /api/v1/conversations/{conversation_id}/export` | Esportazione sincrona `markdown` o `json` (schema `ConversationExport`: `conversation`, `messages`, `exported_at`, `redactions?`, `attachments?`, `truncated?`); segreti redatti col Redactor, allegati solo metadati se `include_attachments=true`; scope `read`; 404 per conversazione inesistente/eliminata/altrui; `format` obbligatorio, extra rifiutati (400). |
+| `POST /api/v1/conversations/import` | Import di `ConversationImportRequest` (`export` con schema `ConversationExport`, `project_id?` esistente, `title?`): validazione stretta (extra rifiutati), non esegue tool né run né chiamate provider, segreti redatti/ignorati, allegati solo metadati (nessun file creato); `201` + `Location` con `{conversation, imported_messages, skipped_messages?, warnings?}`; 400 schema/progetto, 413 oltre soglia, 409 `idempotency_conflict`; `Idempotency-Key` opzionale (replay stessa risposta); scope `write`; audit. |
 | `POST /api/v1/files` | Multipart; restituisce `{file_id, name, mime, size, sha256}`. File in quarantena finché non referenziato. |
 | `GET /api/v1/files/{file_id}` | Metadati; il contenuto si scarica con endpoint dedicato autorizzato (range limitato). |
 | `DELETE /api/v1/files/{file_id}` | Elimina se non referenziato da messaggi/run attivi. |
@@ -883,7 +883,8 @@ permessi.
 | `POST /api/v1/memory/forget` | Dimentica per progetto/fonte; report di ciò che è stato rimosso. |
 | `GET /api/v1/usage/summary` | Totali per finestra (`requests` incluso), serie giornaliera UTC `series[{bucket, totals}]`, breakdown per provider/modello (con `display_name`/`provider_name`), chiave, run; `measured`/`estimated`. |
 | `GET /api/v1/usage/events` | Dettaglio paginato delle chiamate. |
-| `GET /api/v1/audit/events` | Audit paginato con filtri; export con verifica hash. |
+| `GET /api/v1/audit/events` | Audit paginato con filtri `from`/`to`/`action`/`outcome`/`run_id`/`project_id`/`device_id` + cursore; tag `Audit` (operatore+admin, scope `read`, solo workspace della sessione). `outcome` derivato conservativamente (`details.outcome` o azione), attori non interattivi `runtime`/`cli`/`local` → `system`, run/progetto da `details` o target; `details` ri-redatti in uscita. |
+| `GET /api/v1/audit/export` | Export `AuditExport` con verifica dell'intera catena SHA-256 del workspace (`verified` true solo se tutti gli hash e `prev_hash` tornano); tag `Audit` (scope `read`); nessun checkpoint persistito (head = ultimo evento); export filtrato/troncato (max 1200 eventi) dichiarato nei `caveats`; `details` ri-redatti. |
 | `GET/PATCH /api/v1/settings` | Impostazioni generali/policy/notifiche/telemetria con ETag forte `"<version>"`. Solo listener admin (404 sull'operatore), scope `admin` e sessione admin recente (403 `forbidden` se scaduta). `GET`: default deterministici in assenza di riga (versione 1, `updated_at` = creazione workspace), `additionalProperties: false`; `PATCH`: `If-Match` obbligatorio (`"<version>"`, `version`, `W/"<version>"` o `*`; mancante/errato → 412 `precondition_failed`), merge parziale per sezione/campo, sezione/campo sconosciuto o `null` esplicito o valore fuori dominio o body/sezione vuoti → 400 `validation_error`; ogni PATCH incrementa versione/ETag e produce audit `settings.updated` redatto. Storage `app_settings[key=settings]`. I valori sono persistiti ma **non ancora applicati al runtime** (env/settings del daemon restano live); telemetria opt-in false di default, notifiche desktop/push non implementate. |
 | `POST /api/v1/backup` / `GET /api/v1/backups` | Creazione/elenco backup asincroni (con passphrase write-only se `include_secrets=true`); `202` con `Backup`, `Idempotency-Key` opzionale, `Location` non previsto. Stato, `size_bytes`, `sha256`, `encrypted`, `label`, integrità; `error.code=backup_failed` se fallito. Solo listener admin. |
 | `POST /api/v1/backups/{backup_id}/restore` | Ripristino asincrono (`202` + `Location: /api/v1/restores/{id}`, `Idempotency-Key` opzionale): `confirm=true` obbligatorio, verifica integrità (`verify_integrity`), passphrase se cifrato, `target` = directory di destinazione (vuota/inesistente, fuori dallo store backup e diversa dalla directory dati attiva del daemon). Errori di validazione/integrità/passphrase/target prima dell'avvio: `409 restore_failed` (backup sconosciuto `404`); un altro restore `queued`/`running` vivo sullo stesso target → `409 restore_failed` (job stale riconciliati a `failed`); errori successivi nello stato del job. |
@@ -932,7 +933,7 @@ anche `credential_secrets`): protezione 0600; ripristino manuale con daemon
 fermo o `restore_pre_migration_backup(...)` in `db/migrate.py`. Non è elencato
 da `GET /backups` (separato dagli artefatti B-11).
 
-| `GET /api/v1/diagnostics` | Report versioni, DB, migrazioni, provider raggiungibili (senza segreti), log recenti redatti. |
+| `GET /api/v1/diagnostics` | Report diagnostico onesto: versioni (daemon/API/schema), stato DB e migrazioni pending, stato vault (senza segreti), sintesi provider dallo stato `health` persistito (**senza probe di rete**; `reachable` null se sconosciuto), ultimi log redatti. Solo listener admin (404 sull'operatore) e sessione admin recente. |
 
 Non esiste un endpoint per leggere il valore completo di una chiave provider;
 non esiste un endpoint per impostare `base_url` di un provider da un plugin.

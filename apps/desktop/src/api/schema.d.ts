@@ -578,7 +578,7 @@ export interface paths {
         put?: never;
         /**
          * Avvia la compattazione della conversazione
-         * @description Avvia la compattazione (riepilogo con decisioni, fatti, artefatti e domande aperte; l'originale resta conservato). Restituisce run/task ID; Idempotency-Key obbligatorio perche' avvia un run.
+         * @description Compattazione della conversazione (riepilogo con decisioni, fatti, artefatti e domande aperte; l'originale resta conservato). Implementazione attuale (23/12/2026): la route esiste con Idempotency-Key obbligatorio (400 se manca), scope `write` (403) e 404 per conversazioni inesistenti/ eliminate/altrui, ma il motore non ha ancora un job di compattazione e risponde sempre `409 invalid_state` con messaggio esplicito, senza avviare run ne' produrre riepiloghi finti. Lo status 202 con `CompactionAccepted` resta il contratto futuro quando il motore avra' il job.
          */
         post: operations["compactConversation"];
         delete?: never;
@@ -598,7 +598,7 @@ export interface paths {
         put?: never;
         /**
          * Esporta la conversazione in Markdown o JSON
-         * @description Esporta Markdown/JSON; il backend redige i segreti e limita gli allegati (metadati, non contenuti). Esportazione sincrona nella bozza; per conversazioni grandi puo' diventare asincrona (da confermare).
+         * @description Esportazione sincrona `markdown` o `json` (schema `ConversationExport`) dei messaggi della conversazione; i segreti sono redatti (redactor) e gli allegati sono solo metadati se `include_attachments=true` (limiti applicati). Scope `read`; 404 per conversazione inesistente/eliminata/ altrui (isolamento workspace); `format` obbligatorio, campi extra rifiutati con 400.
          */
         post: operations["exportConversation"];
         delete?: never;
@@ -618,11 +618,18 @@ export interface paths {
         put?: never;
         /**
          * Importa una conversazione esportata
-         * @description Importa una conversazione esportata (JSON, schema ConversationExport)
-         *     validando schema e limiti; non esegue tool e non riattiva run. I segreti
-         *     eventualmente presenti vengono ignorati/redatti; gli allegati sono
-         *     referenziati solo se gia' presenti e autorizzati. Da confermare: formato
-         *     del documento in ingresso, risposta e limiti di dimensione.
+         * @description Importa una conversazione esportata: body `ConversationImportRequest`
+         *     con `export` (schema `ConversationExport`), `project_id?` (deve esistere)
+         *     e `title?`. Validazione stretta di schema/tipi/
+         *     blocchi con `additionalProperties: false`; non esegue tool e non riattiva
+         *     run ne' esegue chiamate provider (nessun `run_id` sugli eventi). I
+         *     segreti eventualmente presenti sono redatti/ignorati; gli allegati
+         *     referenziati restano metadati e non vengono creati file. Risposta `201` +
+         *     `Location` con `{conversation, imported_messages, skipped_messages?,
+         *     warnings?}`. Limiti: 413 `payload_too_large` oltre soglia; 400
+         *     `validation_error` per schema non valido/progetto inesistente; 409
+         *     `idempotency_conflict`; `Idempotency-Key` opzionale (replay della stessa
+         *     risposta).
          */
         post: operations["importConversation"];
         delete?: never;
@@ -2525,7 +2532,7 @@ export interface paths {
         };
         /**
          * Eventi di audit
-         * @description Audit paginato con filtri; la catena di hash e' verificabile dall'export. Accesso soggetto ad autorizzazione.
+         * @description Audit paginato con filtri; tag `Audit` (operatore+admin, scope `read`, solo workspace della sessione). Il modello persistito non ha colonne dedicate per esito/run/progetto/attore: `outcome` e' derivato conservativamente da `details.outcome` o dall'azione, l'attore non interattivo (`runtime`/`cli`/`local`) diventa `system`, run/progetto vengono da `details` o dal target. I `details` sono ri-redatti in uscita. La catena di hash si verifica dall'export (`GET /audit/export`).
          */
         get: operations["listAuditEvents"];
         put?: never;
@@ -2545,7 +2552,7 @@ export interface paths {
         };
         /**
          * Esporta l'audit con verifica della catena di hash
-         * @description Esporta gli eventi di audit selezionati con verifica della catena di hash (integrita' e checkpoint). Da confermare: il contratto richiede l'export con verifica hash ma non ne fissa il path; questo endpoint e' proposto; per volumi grandi puo' diventare asincrono. I dettagli sensibili sono minimizzati/redatti, mai segreti.
+         * @description Esporta gli eventi di audit selezionati con verifica dell'intera catena SHA-256 del workspace (`verified` true solo se ogni evento ricalcola l'hash atteso e i `prev_hash` sono collegati); tag `Audit` (operatore+ admin, scope `read`). Non esiste ancora un checkpoint persistito: l'head e' l'ultimo evento. Export filtrato/troncato (max 1200 eventi) lo dichiara nei `caveats`; i `details` sono ri-redatti in uscita, mai segreti.
          */
         get: operations["exportAuditEvents"];
         put?: never;
@@ -2676,7 +2683,7 @@ export interface paths {
         };
         /**
          * Log strutturati redatti
-         * @description Log strutturati redatti (OBS-01) con filtri per livello, componente, run e intervallo; nessun segreto, stack trace o percorso host non necessario; retention configurata. Il listener admin non e' esposto da Tailscale Serve.
+         * @description Log strutturati redatti (OBS-01) letti da `<log_dir>/myagentd.log` e rotazioni (`myagentd.log.N`, max 10 file / 8 MiB per file), dalla riga piu' recente alla piu' vecchia; filtri per livello, componente, run, trace_id e intervallo; cursore `after` opaco (invalido -> 400); messaggio e metadati ri-redatti in uscita, nessun stack trace/percorso host non necessario. Solo listener admin (404 sull'operatore) con sessione admin recente.
          */
         get: operations["listLogs"];
         put?: never;
@@ -2696,7 +2703,7 @@ export interface paths {
         };
         /**
          * Report diagnostico
-         * @description Report di versioni, database, migrazioni, provider raggiungibili (senza segreti) e log recenti redatti. Nessun segreto, stack trace o percorso host non necessario.
+         * @description Report diagnostico onesto: versioni (daemon/API/schema), stato DB e migrazioni pending, stato vault (senza segreti), sintesi provider dallo stato `health` persistito (**senza probe di rete**; `reachable` null se sconosciuto), ultimi log redatti. Nessun segreto, stack trace o percorso host non necessario. Solo listener admin (404 sull'operatore) con sessione admin recente.
          */
         get: operations["getDiagnostics"];
         put?: never;

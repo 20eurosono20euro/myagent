@@ -99,7 +99,7 @@ Lo stato sopra è quello dell'analisi del 21/12; dopo C4 il quadro è cambiato:
   `docs/release.md` (runbook release/upgrade/rollback), `scripts/release-checksums.mjs`.
   Non eseguito realmente (nessun tag); restano tag protection, GPG/COPR,
   updater.
-- **Test**: backend **483 pytest**; UI 64 Vitest (branch UI di Muse in
+- **Test**: backend **498 pytest**; UI 64 Vitest (branch UI di Muse in
   revisione separata); Rust 26 test + 1 ignored.
 
 ## 3. Prerequisiti (prima dei pacchetti)
