@@ -129,6 +129,14 @@ Non è una 1.0: vedi "Limiti noti" qui sotto.
   `dirfd`/`O_NOFOLLOW`); F-04 (`AGENTS.md`/`CLAUDE.md` come contenuto non
   fidato delimitato). Test di regressione dedicati.
 - **Dipendenze**: `httpx` dichiarato tra le dipendenze runtime di `myagentd`.
+- **E2E desktop smoke**: `scripts/e2e-desktop.mjs` (`make`? no: `pnpm e2e:desktop`)
+  avvia un `myagentd serve` reale in directory temporanea (vault passphrase usa e
+  getta, provider fake) e il `vite preview` del `dist`; verifica health, bootstrap,
+  provider fake, conversazione/turno, run completato, messaggi, SSE con Bearer e
+  ticket, export/import, asset del preview; smoke headless con `playwright-core`
+  già presente (shell renderizzata, nessun errore di pagina, fetch cross-origin
+  verso /health del daemon). Workflow `.github/workflows/e2e-desktop.yml`
+  (PR + dispatch, permessi read, concorrenza, azioni a SHA).
 - **Igiene repository e gate locale (infrastruttura, ispirata a DeepSeek Harness e
   Hermes)**: `.gitattributes` (LF canonico, binari, generati), template issue
   YAML e PR, `CODEOWNERS` (mappa delle aree lead/Muse), `AGENTS.md` root con

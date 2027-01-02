@@ -11,6 +11,7 @@
 #   make docs-check     link Markdown, secret scan e version sync
 #   make workflows-check actionlint sui workflow e collisioni di case
 #   make check-all      gate locale completo (scripts/check-all.sh)
+#   make e2e-desktop    smoke E2E desktop: daemon reale + preview + browser
 #   make hooks          installa gli hook Git locali (.githooks/pre-commit)
 #   make clean          rimuove artefatti locali di build e cache
 #
@@ -26,7 +27,7 @@ ARGS ?=
 
 .DEFAULT_GOAL := help
 .PHONY: help install dev test build screenshot verify backend-check api-check \
-        docs-check workflows-check check-all hooks clean
+        docs-check workflows-check check-all hooks clean e2e-desktop
 
 help:
 	@echo "mYagent — target disponibili:"
@@ -110,6 +111,10 @@ workflows-check:
 ## check-all  gate locale completo; ARGS=--skip-backend salta il backend
 check-all:
 	./scripts/check-all.sh $(ARGS)
+
+## e2e-desktop smoke E2E desktop contro daemon reale (richiede dist: pnpm build)
+e2e-desktop:
+	node scripts/e2e-desktop.mjs
 
 ## hooks      installa gli hook Git locali (.githooks/pre-commit)
 hooks:
