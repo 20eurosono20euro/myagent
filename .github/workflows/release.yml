@@ -137,9 +137,12 @@ jobs:
       - name: Setup Node.js 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          # Niente cache del package manager in un workflow che pubblica
+          # artefatti: zizmor (cache-poisoning) e la prudenza consigliano di
+          # non ripristinare cache scrivibili da PR. In setup-node v7 il
+          # caching e' attivo di default: va disabilitato esplicitamente.
           node-version: '22'
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
+          package-manager-cache: false
 
       - name: Verifica VERSION == tag e manifest allineati
         run: |
