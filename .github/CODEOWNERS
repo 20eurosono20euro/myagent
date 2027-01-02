@@ -1,0 +1,43 @@
+# mYagent — proprietari delle aree del repository.
+#
+# Unico proprietario GitHub: @20eurosono20euro. Tutte le regole puntano a lui:
+# il file è la mappa leggibile delle aree (chi mantiene cosa), non un meccanismo
+# di approvazione a più persone. La review interna segue i ruoli descritti in
+# AGENT_COORDINATION.md: lead (backend, API, Tauri, packaging, CI, docs) e
+# Muse (UI desktop). Il client API generato in apps/desktop/src/api/ resta del
+# lead: si rigenera dal contratto, non si modifica a mano.
+#
+# Sintassi GitHub CODEOWNERS: vale l'ultima regola che corrisponde al percorso
+# (last match wins). I pattern senza slash iniziale corrispondono a qualsiasi
+# profondità; quelli con slash iniziale sono ancorati alla radice.
+
+# Default: qualsiasi file non elencato sotto.
+*                                   @20eurosono20euro
+
+# CI, workflow, script e configurazione del repository (lead, infra).
+/.github/                           @20eurosono20euro
+/scripts/                           @20eurosono20euro
+/Makefile                           @20eurosono20euro
+/package.json                       @20eurosono20euro
+/pnpm-lock.yaml                     @20eurosono20euro
+/pnpm-workspace.yaml                @20eurosono20euro
+
+# Backend, contratto API, guscio Tauri e documentazione (lead).
+/services/                          @20eurosono20euro
+/docs/api/                          @20eurosono20euro
+/docs/adr/                          @20eurosono20euro
+/docs/                              @20eurosono20euro
+/apps/desktop/src-tauri/            @20eurosono20euro
+/AGENTS.md                          @20eurosono20euro
+/CONTRIBUTING.md                    @20eurosono20euro
+/SECURITY.md                        @20eurosono20euro
+
+# Processo e template: le regole di collaborazione sono del lead.
+/.github/ISSUE_TEMPLATE/            @20eurosono20euro
+/.github/PULL_REQUEST_TEMPLATE.md   @20eurosono20euro
+/.github/CODEOWNERS                 @20eurosono20euro
+
+# UI desktop (React/TypeScript): area di lavoro di Muse. Va dopo /apps/desktop/src/
+# perché src/api/ è l'eccezione: client generato e wrapper del contratto (lead).
+/apps/desktop/src/                  @20eurosono20euro
+/apps/desktop/src/api/              @20eurosono20euro
