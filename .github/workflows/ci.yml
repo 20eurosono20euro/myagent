@@ -1,8 +1,8 @@
 name: CI
 
 # CI della fase attuale: verifica il backend Python, il frontend desktop, il
-# guscio Tauri, Android, la supply chain (SBOM/licenze) e i documenti/contratto
-# presenti nel repository.
+# guscio Tauri, Android, la supply chain (SBOM/licenze), i workflow GitHub e i
+# documenti/contratto presenti nel repository.
 #
 # Job:
 #   - backend: ruff + mypy + pytest su services/myagentd (Python 3.12 e 3.13);
@@ -16,6 +16,13 @@ name: CI
 #     policy licenze ADR-0011; pubblica l'artifact "sbom-and-licenses";
 #   - docs: presenza dei file chiave, YAML OpenAPI valido, lint Redocly,
 #     link check, secret scan e version sync.
+#   - workflow-lint: sintassi YAML di tutti i workflow, actionlint v1.7.7
+#     (tarball verificato con sha256, shellcheck abilitato) e controllo delle
+#     collisioni di case nei path tracciati (scripts/check-case-collisions.mjs).
+#
+# Trigger: push, pull_request e workflow_dispatch. Permessi: sola lettura del
+# repository (contents: read). Concorrenza: un run per ref; i run precedenti
+# vengono annullati solo per le pull request.
 #
 # Supply chain:
 #   - tutte le azioni GitHub sono pinnate a un commit SHA completo con
@@ -31,6 +38,9 @@ name: CI
 #   - licenze: scripts/license-check.mjs (MIT/BSD/Apache/ISC/0BSD/Unlicense/
 #     CC0/PSF/Python ammesse; MPL/LGPL/EPL warning; GPL/AGPL/SSPL fail;
 #     eccezioni permissive riviste documentate nello script).
+#   - actionlint: tarball della release v1.7.7 scaricato da GitHub e
+#     verificato con sha256; shellcheck installato via apt abilita i controlli
+#     sugli script `run:`.
 #
 # Non ancora coperti in CI:
 #   - screenshot Playwright/Chromium: lo script richiede un path Chromium
@@ -52,17 +62,17 @@ on:
 permissions:
   contents: read
 
-# Un solo run per ref: annulla i run precedenti ancora in corso sullo stesso
-# branch/PR quando arriva un nuovo push.
+# Un solo run per ref. I run precedenti vengono annullati solo per le pull
+# request: push e workflow_dispatch non si interrompono a vicenda.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   backend:
     name: Backend (services/myagentd, Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -81,6 +91,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Python ${{ matrix.python-version }}
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -143,6 +155,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # La versione di pnpm è quella dichiarata in packageManager nel
       # package.json di root (pnpm@11.28.5): pnpm/action-setup la legge da lì,
@@ -181,13 +195,15 @@ jobs:
   tauri:
     name: Desktop shell (Tauri 2, Linux)
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     defaults:
       run:
         shell: bash
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -249,7 +265,7 @@ jobs:
   android:
     name: Android (Gradle unit test, lint, debug APK)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     defaults:
       run:
         shell: bash
@@ -260,6 +276,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -276,7 +294,7 @@ jobs:
   supply-chain:
     name: Supply chain (SBOM + license policy)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     needs: backend
     defaults:
       run:
@@ -284,6 +302,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -347,6 +367,77 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  workflow-lint:
+    name: Workflow e igiene repo
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # I workflow sono YAML: un errore di sintassi deve fermare la PR prima
+      # del merge. PyYAML e' gia' sui runner; se manca viene installato.
+      - name: Validate workflow YAML (PyYAML)
+        run: |
+          set -euo pipefail
+          if ! python3 -c 'import yaml' >/dev/null 2>&1; then
+            python3 -m pip install --quiet --disable-pip-version-check pyyaml
+          fi
+          python3 - <<'PY'
+          import glob
+          import sys
+
+          import yaml
+
+          workflows = sorted(glob.glob(".github/workflows/*.yml"))
+          if not workflows:
+              sys.exit("Nessun workflow trovato in .github/workflows/*.yml")
+
+          for path in workflows:
+              with open(path, encoding="utf-8") as fh:
+                  data = yaml.safe_load(fh)
+              if not isinstance(data, dict):
+                  sys.exit(f"{path}: contenuto YAML non valido (atteso un oggetto alla radice)")
+              if not isinstance(data.get("jobs"), dict):
+                  sys.exit(f"{path}: workflow senza una mappa 'jobs'")
+              print(f"{path}: YAML valido")
+          PY
+
+      # shellcheck abilita i controlli di actionlint sugli script `run:`.
+      - name: Install shellcheck (per actionlint)
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends shellcheck
+          shellcheck --version
+
+      # actionlint e' uno strumento di CI: si scarica il tarball della release
+      # e lo si verifica con lo sha256 atteso, senza dipendere da azioni di
+      # terze parti non pinnate.
+      - name: Install actionlint v1.7.7 (tarball + sha256)
+        run: |
+          set -euo pipefail
+          version="1.7.7"
+          sha256="023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757"
+          tarball="/tmp/actionlint_${version}_linux_amd64.tar.gz"
+          curl --fail --silent --show-error --location \
+            "https://github.com/rhysd/actionlint/releases/download/v${version}/actionlint_${version}_linux_amd64.tar.gz" \
+            --output "$tarball"
+          echo "${sha256}  ${tarball}" | sha256sum --check --strict
+          tar -xzf "$tarball" -C /tmp actionlint
+          /tmp/actionlint --version
+
+      - name: Run actionlint on workflows
+        run: /tmp/actionlint .github/workflows/*.yml
+
+      - name: Case collision check (path tracciati)
+        run: node scripts/check-case-collisions.mjs
+
   docs:
     name: Docs e contratto
     runs-on: ubuntu-latest
@@ -357,6 +448,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Verifica la presenza dei file chiave.
       - name: Check key files

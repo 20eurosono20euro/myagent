@@ -24,10 +24,24 @@ MODULE_DIR = Path(__file__).resolve().parents[1]
 PASSPHRASE = "passphrase-b14-lunga-abbastanza"
 
 
+_ISSUED_PORTS: set[int] = set()
+
+
 def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
+    """Porta loopback libera e distinta da quelle gia' assegnate in questo modulo.
+
+    Il kernel puo' riassegnare subito una porta effimera appena chiusa: due
+    chiamate consecutive potevano restituire lo stesso numero e rendere
+    `operator_port == admin_port` (400/EXIT_USAGE in build_settings).
+    """
+    for _ in range(100):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = int(sock.getsockname()[1])
+        if port not in _ISSUED_PORTS:
+            _ISSUED_PORTS.add(port)
+            return port
+    raise RuntimeError("nessuna porta loopback libera e distinta disponibile")
 
 
 def _paths(tmp_path: Path, operator_port: int, admin_port: int) -> list[str]:

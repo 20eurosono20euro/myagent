@@ -1,20 +1,32 @@
 # mYagent — comandi di sviluppo (Fase 1–3)
 #
-#   make install     installa le dipendenze del workspace pnpm
-#   make dev         avvia l'anteprima Vite su http://127.0.0.1:5173
-#   make test        typecheck + test frontend
-#   make build       build di produzione dell'anteprima
-#   make screenshot  avvia la preview, cattura le schermate e la ferma
-#   make verify      test + build + screenshot
+#   make install        installa le dipendenze del workspace pnpm
+#   make dev            avvia l'anteprima Vite su http://127.0.0.1:5173
+#   make test           typecheck + test frontend
+#   make build          build di produzione dell'anteprima
+#   make screenshot     avvia la preview, cattura le schermate e la ferma
+#   make verify         test + build + screenshot
+#   make backend-check  ruff + format + mypy + pytest di services/myagentd
+#   make api-check      verifica che il client generato da OpenAPI sia allineato
+#   make docs-check     link Markdown, secret scan e version sync
+#   make workflows-check actionlint sui workflow e collisioni di case
+#   make check-all      gate locale completo (scripts/check-all.sh)
+#   make hooks          installa gli hook Git locali (.githooks/pre-commit)
+#   make clean          rimuove artefatti locali di build e cache
 #
-# Backend, desktop Tauri e Android avranno target dedicati in Fase 4+.
+# `make check-all` è il gate locale completo; `make hooks` installa il
+# pre-commit rapido. Dettagli e comandi per parte in CONTRIBUTING.md.
+# Tauri e Android avranno target dedicati in Fase 4+; il backend si verifica
+# con `make backend-check`.
 
 SHELL := /bin/bash
 CHROMIUM ?= /usr/bin/chromium-browser
 PREVIEW_URL ?= http://127.0.0.1:4173/
+ARGS ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev test build screenshot verify
+.PHONY: help install dev test build screenshot verify backend-check api-check \
+        docs-check workflows-check check-all hooks clean
 
 help:
 	@echo "mYagent — target disponibili:"
@@ -56,3 +68,56 @@ screenshot:
 
 ## verify     test, build e screenshot
 verify: test build screenshot
+
+## backend-check ruff, format, mypy e pytest di services/myagentd
+backend-check:
+	@if [ ! -x services/myagentd/.venv/bin/python ]; then \
+	  echo "backend-check: virtualenv backend mancante in services/myagentd/.venv" >&2; \
+	  echo "  crea l'ambiente: cd services/myagentd && python3 -m venv .venv" >&2; \
+	  echo "  poi: .venv/bin/python -m pip install -e '.[dev]'" >&2; \
+	  exit 1; \
+	fi
+	cd services/myagentd && ./scripts/check.sh
+
+## api-check  verifica che il client generato da OpenAPI sia allineato
+api-check:
+	pnpm api:check
+
+## docs-check link Markdown, secret scan e version sync
+docs-check:
+	node scripts/docs-link-check.mjs
+	node scripts/secret-scan.mjs
+	node scripts/version-sync.mjs
+
+## workflows-check actionlint sui workflow e collisioni di case
+workflows-check:
+	@set -eu; \
+	if command -v actionlint >/dev/null 2>&1; then ACTIONLINT=actionlint; \
+	elif [ -x /tmp/actionlint ]; then ACTIONLINT=/tmp/actionlint; \
+	else ACTIONLINT=""; fi; \
+	if [ -n "$$ACTIONLINT" ]; then \
+	  echo "workflows-check: actionlint ($$ACTIONLINT) su .github/workflows/*.yml"; \
+	  "$$ACTIONLINT" .github/workflows/*.yml; \
+	else \
+	  echo "workflows-check: actionlint non trovato (installa actionlint o mettilo in /tmp/actionlint): salto il lint dei workflow"; \
+	fi
+	@if [ -f scripts/check-case-collisions.mjs ]; then \
+	  node scripts/check-case-collisions.mjs; \
+	else \
+	  echo "workflows-check: scripts/check-case-collisions.mjs non presente: salto il controllo collisioni"; \
+	fi
+
+## check-all  gate locale completo; ARGS=--skip-backend salta il backend
+check-all:
+	./scripts/check-all.sh $(ARGS)
+
+## hooks      installa gli hook Git locali (.githooks/pre-commit)
+hooks:
+	./scripts/install-git-hooks.sh
+
+## clean      rimuove artefatti locali di build e cache
+clean:
+	rm -rf apps/desktop/dist apps/desktop/coverage node_modules/.vite
+	rm -rf services/myagentd/.pytest_cache services/myagentd/.mypy_cache services/myagentd/.ruff_cache
+	rm -rf reports
+	find services/myagentd -path services/myagentd/.venv -prune -o -type d -name __pycache__ -prune -exec rm -rf {} +
