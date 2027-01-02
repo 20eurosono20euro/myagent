@@ -1,0 +1,99 @@
+name: E2E desktop
+
+# Smoke E2E del desktop: avvia un `myagentd serve` reale (due listener
+# loopback, directory temporanea, provider `fake` deterministico) e un
+# `vite preview` della UI compilata, poi esegue il flusso API reale
+# (health, bootstrap, provider fake, conversazione, turno, run completato,
+# SSE con Bearer e con ticket, export/import) e verifica che il `dist`
+# serva index.html e gli asset.
+#
+# Se un browser Chromium/Chrome è disponibile (CHROMIUM_PATH o
+# /usr/bin/chromium-browser|chromium|google-chrome) il job esegue anche uno
+# smoke headless: la shell dell'app renderizza (titolo, `#root`, landmark di
+# navigazione, nessun errore di pagina) e una fetch cross-origin dall'origine
+# del preview verso /health del daemon reale riesce (allowlist CORS).
+# Sui runner hosted ubuntu-latest Google Chrome è preinstallato; se manca, il
+# passo browser viene saltato con un avviso e il resto del test resta valido.
+#
+# Trigger: pull_request e workflow_dispatch. Permessi: sola lettura.
+# Concorrenza: un run per ref, annullamento solo per le pull request.
+# Le azioni sono pinnate a commit SHA completo (stesse versioni di ci.yml).
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  e2e-desktop:
+    name: E2E desktop (daemon reale + preview + smoke browser)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+      # Il venv e' fuori dal package backend: lo script usa questo interprete
+      # per `python -m myagentd serve` e `bootstrap-token`.
+      E2E_DESKTOP_PYTHON: ${{ github.workspace }}/.venv-e2e/bin/python
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: services/myagentd/pyproject.toml
+
+      - name: Install backend runtime (venv + editable)
+        run: |
+          set -euo pipefail
+          python -m venv .venv-e2e
+          .venv-e2e/bin/python -m pip install --quiet --upgrade pip
+          .venv-e2e/bin/python -m pip install --quiet -e services/myagentd
+          .venv-e2e/bin/python -c 'import myagentd, fastapi, uvicorn, httpx; print("myagentd runtime ok")'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Build desktop UI (dist per il preview)
+        run: pnpm build
+
+      # Il passo browser e' opzionale: se Chrome/Chromium non c'e' lo script
+      # lo salta con un avviso. Qui si mostra solo cosa vede il runner.
+      - name: Browser availability (diagnostica)
+        run: |
+          set -euo pipefail
+          for candidate in "${CHROMIUM_PATH:-}" /usr/bin/chromium-browser /usr/bin/chromium /usr/bin/google-chrome /usr/bin/google-chrome-stable; do
+            if [ -n "$candidate" ] && [ -x "$candidate" ]; then
+              echo "browser: $candidate"
+              exit 0
+            fi
+          done
+          echo "browser: nessuno (lo smoke browser verra' saltato)"
+
+      - name: E2E desktop smoke
+        run: node scripts/e2e-desktop.mjs

@@ -39,6 +39,7 @@ Dalla root del progetto:
 | Contratto | `pnpm api:generate` | Rigenera `schema.d.ts` dal contratto (mai modificarlo a mano). |
 | Docs | `make docs-check` | link Markdown, secret scan, version sync. |
 | Workflow | `make workflows-check` | actionlint e collisioni di maiuscole nei path. |
+| E2E | `pnpm e2e:desktop` (o `node scripts/e2e-desktop.mjs`) | daemon reale + preview + smoke browser (richiede `dist` compilato: `pnpm build`). |
 | Hook | `make hooks` | Installa `.githooks/pre-commit` (`core.hooksPath`). |
 | UI | `make dev`, `make build`, `make verify` | Sviluppo, build e screenshot della UI. |
 
@@ -120,7 +121,9 @@ Regole pratiche:
 
 - `.github/workflows/ci.yml`: backend (Python 3.12/3.13), frontend, Tauri,
   Android, supply chain (SBOM/licenze/`pip-audit`), docs, `workflow-lint`
-  (YAML, actionlint, collisioni di case).
+  (YAML, actionlint, zizmor, collisioni di case).
+- `.github/workflows/e2e-desktop.yml`: smoke E2E (daemon reale + `vite preview`
+  + smoke browser headless) su PR e dispatch.
 - Tutte le azioni GitHub sono pinnate a commit SHA; Dependabot aggiorna SHA e
   commento.
 - Il rilascio si fa con un tag `v*` e il workflow `release.yml`: processo e
