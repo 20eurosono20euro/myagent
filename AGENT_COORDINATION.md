@@ -1,6 +1,6 @@
 # AGENT_COORDINATION — mYagent (lead ↔ Muse)
 
-> Ultimo aggiornamento: **2026-12-24 11:05 Europe/San_Marino** (lead, branch `infra/backend-mvp`)
+> Ultimo aggiornamento: **2027-01-02 14:45 Europe/San_Marino** (lead, branch `infra/backend-mvp`)
 >
 > Repository GitHub: **https://github.com/20eurosono20euro/myagent**
 > Branch principale verificato: **`main`**
@@ -350,8 +350,50 @@ dal lead**:
   richiedono nuovi campi/endpoint (prima contratto OpenAPI, poi codice).
 
 
+## Aggiornamento lead — 2027-01-02 (batch infrastrutturale 4: igiene repo, CI hardening, gate locale)
+
+Ispirato a **DeepSeek Harness** e **Hermes** (note e fonti in
+`docs/research/harness-infrastructure-notes.md`), tutto su `infra/backend-mvp`
+(in PR/merge verso `main`), **nessun file UI toccato dal lead**:
+
+- **Igiene repository**: `.gitattributes` (LF canonico, binari, generati),
+  `.github/ISSUE_TEMPLATE/{bug_report,feature_request,config}.yml` (form
+  italiani, issue vuote disabilitate, link a installazione/SECURITY/docs),
+  `.github/PULL_REQUEST_TEMPLATE.md` (checklist completa), `.github/CODEOWNERS`
+  (unico owner @20eurosono20euro con mappa aree lead/UI), `AGENTS.md` root
+  (mappa repo, comandi per parte, contract-first, `VERSION` unica, confini
+  lead/Muse, segreti, ADR, CI/release).
+- **CI hardening** (`ci.yml`): `workflow_dispatch`; `permissions: contents:
+  read`; `concurrency` per ref con annullamento solo su PR; `timeout-minutes`
+  su ogni job; nuovo job **`Workflow e igiene repo`** (YAML parse con PyYAML,
+  **actionlint v1.7.7** da tarball verificato sha256 + shellcheck,
+  `scripts/check-case-collisions.mjs`). Tutte le azioni restano pinnate a SHA.
+- **Gate locale**: `Makefile` con `backend-check`, `api-check`, `docs-check`,
+  `workflows-check`, `check-all`, `hooks`, `clean` (gli esistenti invariati);
+  `scripts/check-all.sh` (gate completo etichettato con riepilogo,
+  `--skip-backend`); `.githooks/pre-commit` veloce (whitespace, secret scan,
+  ruff sui `.py` in stage, version sync) + `scripts/install-git-hooks.sh`;
+  `scripts/check-case-collisions.mjs`.
+- **Fix flake**: `_free_port` in `tests/test_cli_lifecycle.py` non riassegna più
+  una porta già emessa (collisione `operator_port == admin_port` vista sul job
+  PR #6 Python 3.12).
+- **Impostazioni repo GitHub** (via API, non nel codice):
+  `delete_branch_on_merge=true`, `allow_auto_merge=true`, `has_wiki=false`,
+  vulnerability alerts e Dependabot security updates abilitati.
+- **Verifiche**: backend 498 pytest + ruff/mypy puliti; `pnpm verify`;
+  `api:check`; Redocly; link-check (496 link, 86 file); secret-scan;
+  version-sync; actionlint pulito; **CI verde 8/8 job** su `df2ecd6` (incluso
+  il nuovo `Workflow e igiene repo`).
+- **Per Muse**: niente da fare lato UI; se mergi `main` ricevi anche
+  `AGENTS.md`, template PR e gate locale (`make check-all`, `make hooks`).
+
+
 ## Ultime modifiche a questo file
 
+- 2027-01-02 14:45 — batch infra 4 completato: igiene repo (AGENTS.md, template
+  issue/PR, CODEOWNERS, .gitattributes), CI hardening + job workflow-lint
+  (actionlint), gate locale (Makefile, check-all.sh, pre-commit), fix flake
+  `_free_port`; CI verde 8/8 su `df2ecd6`; settings repo aggiornati via API.
 - 2026-12-24 11:05 — batch infra 3 completato (GET /diagnostics, /logs,
   /audit/events, /audit/export; POST conversation export/import/compact con
   compact onesto 409; OpenAPI/contract/schema aggiornati); backend 498 pytest,

@@ -48,6 +48,9 @@ ancora collegate al backend, ma la UI è onesta: default vuoto e `Non collegato`
 fixture solo dietro «Mostra esempi» con un marker unico. Restano da fare il
 collegamento live della UI (B2/B3/C1/C2 lato UI/Muse), la firma dell'RPM/COPR,
 screenshot/visual CI, il blocco su schema DB più nuovo e la release 0.1.
+Il repository ha inoltre un gate locale unico (`make check-all`, hook
+`.githooks/pre-commit` con `make hooks`), template issue/PR, `CODEOWNERS`,
+`AGENTS.md` e CI con job `workflow-lint` (actionlint, YAML, collisioni di case).
 Installazione su Fedora: [`docs/user/fedora-install.md`](docs/user/fedora-install.md);
 processo di release: [`docs/release.md`](docs/release.md).
 Home, Conversazioni, Provider e chiavi e Impostazioni > Utilizzo sono
@@ -228,7 +231,7 @@ repository; l'analisi e le raccomandazioni di riuso sono in
 | App Android | Onboarding Kotlin/Compose + layer Ktor per health/pairing (`client_nonce`, `Idempotency-Key`, `pending_confirmation`), 84 test JVM, APK debug, permesso INTERNET; **flusso testato solo con mock/fake**, niente backend vivo né dispositivo |
 | Tauri, packaging, release installabile | **Guscio Tauri 2 reale + RPM Fedora** (`apps/desktop/src-tauri`, tray/notifiche/autostart/keyring/comandi nativi, ADR-0024; build con `packaging/build-rpm.sh` in container `fedora:42`, venv per-utente per il daemon, unità `systemd --user`; firma RPM e repo non ancora; linking UI ai comandi nativi in B2/F-02) |
 | Backup e ripristino (B-11) + SVC-06 | **Implementati**: API admin `/backup`, `/backups`, `/backups/{id}/restore`, `/restores/{id}`, CLI `myagentd backup/restore`, artefatto con checksum, segreti solo in backup cifrato (Argon2id + AES-256-GCM); restore atomico e upgrade/rollback testati (9 + 12 test); backup automatico SQLite pre-migrazione (manifest/sha256, ultimi 5, fail-safe, 22 test) |
-| CI/CD multi-piattaforma, firme, SBOM | CI con job backend (3.12/3.13), frontend (incluso `api:check`), **Tauri Linux**, **Android** (Gradle unit/lint/APK debug), docs (OpenAPI, link-check, secret scan, versione) e **supply-chain** (pip-audit, SBOM CycloneDX, license policy ADR-0011); azioni a SHA, Dependabot, workflow di release (`release.yml`); firme RPM/COPR, screenshot/visual CI da completare |
+| CI/CD multi-piattaforma, firme, SBOM | CI con job backend (3.12/3.13), frontend (incluso `api:check`), **Tauri Linux**, **Android** (Gradle unit/lint/APK debug), docs (OpenAPI, link-check, secret scan, versione), **supply-chain** (pip-audit, SBOM CycloneDX, license policy ADR-0011) e **workflow-lint** (actionlint, YAML, collisioni di case); azioni a SHA, Dependabot, workflow di release (`release.yml`); gate locale `make check-all`, hook, template issue/PR, CODEOWNERS, `AGENTS.md`; firme RPM/COPR, screenshot/visual CI da completare |
 | Collegamento UI ↔ backend reale | **Parziale**: client TS generato + ApiClient/auth/stato connessione (B1, 38 test con fetch mock) e API server pronte (`/commands`, `/workspace`, `/instructions`, `/settings`, `/conversations*`, `/runs*`); le schermate non chiamano ancora il backend/daemon (B2/B3/C1/C2 lato UI/Muse) |
 
 ## Licenza
