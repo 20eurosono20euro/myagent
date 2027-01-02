@@ -1,0 +1,123 @@
+name: "Bug"
+description: Segnala un malfunzionamento riproducibile di mYagent.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Grazie per la segnalazione. Prima di inviare:
+
+        - cerca tra le [issue esistenti](https://github.com/20eurosono20euro/myagent/issues) per evitare duplicati;
+        - verifica che il problema esista ancora sull'ultima versione (`main` o ultima release) e riporta la versione esatta;
+        - **non incollare segreti**: API key, token di sessione, password, contenuto di `.env` o `apikeys.txt`, export del keyring o screenshot non redatti. Le issue sono pubbliche.
+
+        Per una **vulnerabilità** non aprire una issue: segui [SECURITY.md](https://github.com/20eurosono20euro/myagent/blob/main/SECURITY.md), che usa il canale privato GitHub Security Advisory di questo repository.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Descrizione del problema
+      description: Cosa non funziona? Includi il messaggio di errore e il `trace_id` se disponibili.
+      placeholder: |
+        Cosa stavi facendo? Cosa è successo? Cosa ti aspettavi?
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Passi per riprodurre
+      description: Passi minimi e deterministici per riprodurre il problema.
+      placeholder: |
+        1. Installa l'RPM / avvia `myagentd serve`
+        2. Apri ...
+        3. Esegui ...
+        4. Si verifica ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Comportamento atteso
+      description: Cosa dovrebbe succedere invece?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Comportamento osservato
+      description: Cosa succede davvero? Incolla l'output completo (redatto), se disponibile.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Componente
+      description: Quale parte di mYagent è coinvolta? Puoi sceglierne più di una.
+      multiple: true
+      options:
+        - Daemon/backend (`services/myagentd`: API, vault, provider, runtime)
+        - Desktop UI (`apps/desktop/src`, React/TypeScript)
+        - Guscio Tauri (`apps/desktop/src-tauri`: tray, comandi nativi, finestra)
+        - Android (`apps/android`, Kotlin/Compose)
+        - Docs e contratto API (`docs/`, OpenAPI)
+        - Packaging e release (RPM Fedora, workflow)
+        - Altro
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Versione di mYagent
+      description: Contenuto di `VERSION`, versione del pacchetto o nome del tag/commit se lavori da sorgente.
+      placeholder: "0.1.0-preview"
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Sistema e ambiente
+      description: Distribuzione e versione, sessione desktop (X11/Wayland), e gli strumenti rilevanti per il componente.
+      placeholder: "Fedora 42, GNOME 48, Wayland; Python 3.12.10; Node 22; Rust 1.85; JDK 17"
+    validations:
+      required: true
+
+  - type: textarea
+    id: status
+    attributes:
+      label: Stato del daemon (se pertinente)
+      description: |
+        Incolla l'output di `myagentd status` oppure `myagentd status --json`.
+        L'output non dovrebbe contenere segreti, ma controllalo comunque prima di incollarlo.
+      render: shell
+      placeholder: |
+        $ myagentd status --json
+        {...}
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log (se pertinenti)
+      description: |
+        I log del daemon sono in `~/.local/state/myagentd/logs/` (es. `daemon.log`);
+        con systemd puoi usare `journalctl --user -u myagentd`. Incolla solo le righe utili e
+        **redigi** token, chiavi API e dati personali.
+      render: shell
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Prima di inviare
+      options:
+        - label: Ho cercato tra le issue esistenti e non ho trovato lo stesso problema.
+          required: true
+        - label: Ho rimosso segreti e dati personali da log, screenshot e output incollati.
+          required: true
+        - label: Se si tratta di una vulnerabilità, non la segnalo qui ma seguo SECURITY.md.
+          required: true

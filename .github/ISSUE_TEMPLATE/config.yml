@@ -1,0 +1,16 @@
+# Configurazione del selettore di issue di GitHub.
+# Issue vuote disabilitate: ogni segnalazione passa da un modulo strutturato.
+blank_issues_enabled: false
+contact_links:
+  - name: Segnalare una vulnerabilità (canale privato)
+    url: https://github.com/20eurosono20euro/myagent/security/advisories/new
+    about: "Non aprire issue pubbliche per vulnerabilità o segreti esposti. Scope, versioni e tempi in SECURITY.md; il canale e-mail sarà annunciato prima della release."
+  - name: Guida all'installazione su Fedora
+    url: https://github.com/20eurosono20euro/myagent/blob/main/docs/user/fedora-install.md
+    about: Installazione dell'RPM, avvio del daemon come servizio utente e primo avvio. Controlla qui prima di segnalare un problema di installazione.
+  - name: Documentazione e contratto API
+    url: https://github.com/20eurosono20euro/myagent/blob/main/docs/README.md
+    about: "Architettura, sicurezza, roadmap, ADR, contratto API e ricerca: indice in docs/README.md."
+  - name: Come contribuire
+    url: https://github.com/20eurosono20euro/myagent/blob/main/CONTRIBUTING.md
+    about: Issue, pull request, DCO, stile, segreti e aggiornamento di documentazione e ADR.

@@ -47,10 +47,14 @@ La struttura attuale e quella pianificata sono:
 | Percorso | Contenuto | Stato |
 |---|---|---|
 | `apps/desktop/` | Anteprima UI: React 19, TypeScript, Vite | Presente |
-| `docs/` | Requisiti, architettura, sicurezza, design, roadmap, ADR, contratto API, ricerca | Presente |
+| `apps/android/` | Client Android: Kotlin, Jetpack Compose (ADR-0004) | Presente, scheletro |
+| `services/myagentd/` | Backend `myagentd`: Python 3.12+, FastAPI, Pydantic 2, SQLAlchemy 2, Alembic (ADR-0002) | Presente |
+| `docs/` | Requisiti, architettura, sicurezza, design, roadmap, ADR, contratto API, ricerca e planning | Presente |
+| `Makefile`, `scripts/` | Target di sviluppo (`make help`) e script di verifica: link, segreti, versioni, gate locale | Presente |
+| `.githooks/` | Hook Git locali, installati con `make hooks` (`core.hooksPath = .githooks`) | Presente |
+| `.github/workflows/` | CI (backend, frontend, Tauri, Android, supply chain, docs) e release | Presente |
+| `AGENTS.md` | Regole operative per chi contribuisce con agenti di coding in un worktree condiviso | Presente |
 | `apicluster/` | Repository locale separato con licenza MIT, usato solo come riferimento | Presente; **non modificare** |
-| `services/myagentd/` | Backend `myagentd`: Python 3.12+, FastAPI, Pydantic 2, SQLAlchemy 2, Alembic (ADR-0002) | Previsto, non ancora presente |
-| `apps/android/` | Client Android: Kotlin, Jetpack Compose (ADR-0004) | Previsto, non ancora presente |
 | `packages/` | Pacchetti condivisi del workspace pnpm | Previsto, non ancora presente |
 
 `apicluster/` è un progetto separato, con il proprio storico Git e la propria
@@ -61,7 +65,10 @@ dedicata e in [NOTICE](NOTICE).
 
 La struttura bersaglio completa è in
 [docs/02-architecture.md](docs/02-architecture.md); il backlog che la introduce
-è in [docs/06-initial-tasks.md](docs/06-initial-tasks.md).
+è in [docs/06-initial-tasks.md](docs/06-initial-tasks.md). Il gate locale
+(`make check-all`) e gli hook sono descritti in «Pull request e verifica
+locale»; il razionale e le fonti del gate sono in
+[docs/research/harness-infrastructure-notes.md](docs/research/harness-infrastructure-notes.md).
 
 ## Proporre una issue
 
@@ -90,26 +97,90 @@ Non aprire issue pubbliche per vulnerabilità o segreti esposti: segui
   cambiamento logico; evita riformattazioni di file non toccati.
 - Spiega nella descrizione cosa cambia e perché, collega la issue con
   `Closes #...` se esiste e dichiara i test eseguiti.
-- Esegui dalla root del progetto i comandi frontend disponibili:
+- Prima di aprire la pull request esegui il **gate locale completo** dalla root:
 
   ```
-  pnpm install    # installa le dipendenze del workspace
-  pnpm typecheck  # verifica TypeScript di apps/desktop
-  pnpm test       # esegue i test Vitest di apps/desktop
-  pnpm build      # typecheck + build Vite di apps/desktop
-  pnpm dev        # avvia l'anteprima UI in sviluppo su 127.0.0.1
+  make check-all                        # oppure: ./scripts/check-all.sh
+  make check-all ARGS=--skip-backend    # salta solo il backend (es. venv non pronto)
   ```
+
+  `scripts/check-all.sh` esegue, con etichette e riepilogo finale, backend
+  (`services/myagentd/scripts/check.sh`), frontend (`pnpm verify`), contratto
+  API (`pnpm api:check`), documentazione (`docs-link-check`, `secret-scan`,
+  `version-sync`), `git diff --check`, `actionlint` se presente e
+  `scripts/check-case-collisions.mjs` se presente. Esce con codice diverso da
+  zero se almeno un passo fallisce; `--skip-backend` salta solo il backend.
+  Il gate completo è la verifica da dichiarare nella pull request; il razionale
+  e le fonti (DeepSeek Harness, Hermes) sono in
+  [docs/research/harness-infrastructure-notes.md](docs/research/harness-infrastructure-notes.md).
+
+- Comandi per parte, dalla root del progetto:
+
+  | Ambito | Comando | Cosa fa |
+  |---|---|---|
+  | Frontend | `pnpm install` | installa le dipendenze del workspace |
+  | Frontend | `pnpm verify` | typecheck + test + `audit:css` + build |
+  | Frontend | `make test` | `pnpm typecheck` + `pnpm test` |
+  | Frontend | `pnpm test` | test Vitest di `apps/desktop` |
+  | Frontend | `make build` / `pnpm build` | build di produzione |
+  | Frontend | `make verify` | test, build e screenshot della UI |
+  | Frontend | `pnpm dev` | avvia l'anteprima UI in sviluppo su 127.0.0.1 |
+  | Backend | `make backend-check` | ruff, format, mypy e pytest di `services/myagentd` |
+  | Backend | `services/myagentd/scripts/check.sh` | lo stesso controllo, eseguito dal backend |
+  | API | `make api-check` | `pnpm api:check`: drift del client generato da OpenAPI |
+  | Docs | `make docs-check` | link Markdown, secret scan e version sync |
+  | Workflow | `make workflows-check` | actionlint e collisioni di case |
 
   Il progetto usa pnpm (il campo `packageManager` in `package.json` indica la
   versione richiesta). `pnpm dev` serve solo per lo sviluppo locale.
-- Il backend è in `services/myagentd/`: `./scripts/check.sh` esegue ruff,
-  format, mypy e pytest (321 test attesi). Il tooling e i comandi sono descritti
-  in [services/myagentd/README.md](services/myagentd/README.md); non documentare
-  comandi non ancora disponibili.
-- La CI (`.github/workflows/ci.yml`) esegue backend (Python 3.12/3.13),
-  frontend (typecheck, test, `audit:css`, build) e controlli docs/OpenAPI.
-  Android, Tauri, screenshot, secret scan e SBOM non sono ancora in CI. Un
-  fallimento va risolto prima del merge.
+  Il backend richiede un virtualenv in `services/myagentd/.venv`; se manca,
+  crealo come descritto in
+  [services/myagentd/README.md](services/myagentd/README.md)
+  (`python3 -m venv .venv`, poi `.venv/bin/python -m pip install -e ".[dev]"`).
+  `make backend-check` e `scripts/check-all.sh` segnalano il venv mancante con
+  un messaggio esplicito.
+- **Hook pre-commit.** `make hooks` (oppure `./scripts/install-git-hooks.sh`)
+  imposta `core.hooksPath = .githooks` in modo idempotente, solo per il clone
+  locale. Il pre-commit è veloce e controlla: `git diff --cached --check`,
+  secret scan, `ruff check` sui soli file Python in stage sotto
+  `services/myagentd` (se `services/myagentd/.venv/bin/ruff` esiste) e version
+  sync. Se uno strumento manca stampa un avviso e non blocca; gli hook leggono
+  i file dal working tree, quindi tieni indice e working tree allineati. Un
+  hook saltato con `git commit --no-verify` non esonera dal gate completo né
+  dalla CI: il pre-commit non sostituisce `make check-all`.
+- **Contratto API (contract-first).** `docs/api/openapi.yaml` è la fonte di
+  verità: aggiorna prima lo spec e [docs/api/contract.md](docs/api/contract.md),
+  poi rigenera il client con `pnpm api:generate` (scrive
+  `apps/desktop/src/api/schema.d.ts`, da non modificare a mano) e verifica con
+  `pnpm api:check` / `make api-check` che non ci sia drift. Il gate di
+  conformità è `services/myagentd/tests/test_openapi_conformance.py` (incluso
+  in `check.sh`): controlla staticamente route, listener e status contro lo
+  spec ed esegue un campione di operazioni con `TestClient` e provider fake
+  validando risposte e schema JSON. Se il contratto cambia, aggiorna spec,
+  client, implementazione e test nella stessa pull request.
+- **Workflow GitHub e collisioni di case.** `make workflows-check` esegue
+  `actionlint` (dal `PATH` oppure `/tmp/actionlint`, se presente) sui file in
+  `.github/workflows/` e `node scripts/check-case-collisions.mjs` se esiste; in
+  CI gli stessi controlli sono eseguiti nel job `workflow-lint`. Non introdurre
+  percorsi che differiscono solo per maiuscole/minuscole (rompono macOS e
+  Windows). Se uno strumento non è disponibile localmente, il comando stampa
+  un avviso e salta quel controllo.
+- **Confini di proprietà e worktree condivisi.** Lo sviluppo può avvenire in un
+  worktree condiviso tra più contributori e agenti: lead = infrastruttura e
+  backend (`Makefile`, `scripts/`, `.githooks/`, `services/myagentd/`, CI,
+  contratto API e documentazione operativa); Muse = UI
+  (`apps/desktop/src/**`, `apps/desktop/scripts/screenshot.mjs`,
+  `apps/desktop/README.md`, `docs/04-design-system.md`,
+  `docs/screenshots/**`). Non usare `git add -A` né `git add .`: aggiungi solo
+  i percorsi che hai modificato (`git add <percorso>...`), controlla
+  `git status` prima di ogni commit e non toccare file di altri né
+  `apicluster/`. Non eseguire reset, checkout o rebase distruttivi sul worktree
+  condiviso. Le regole operative per gli agenti sono in [AGENTS.md](AGENTS.md).
+- La **CI** (`.github/workflows/ci.yml`) esegue backend (Python 3.12/3.13),
+  frontend (drift API, typecheck, test, `audit:css`, build), Tauri, Android,
+  supply chain (SBOM/licenze) e controlli docs/OpenAPI (file chiave, YAML e
+  Redocly, link, secret scan, version sync). Un fallimento va risolto prima del
+  merge.
 - Se la modifica cambia interfacce o comportamento, aggiorna test,
   documentazione e contratto API nella stessa pull request. Per la UI, aggiorna
   lo screenshot di riferimento in `docs/screenshots/` quando il cambiamento è
@@ -120,6 +191,21 @@ Non aprire issue pubbliche per vulnerabilità o segreti esposti: segui
 
 ## Stile e qualità
 
+- **Commit e Conventional Commits:** i messaggi seguono
+  [Conventional Commits](https://www.conventionalcommits.org/it/v1.0.0/):
+  `<tipo>[(scope)][!]: <descrizione>`, con tipo tra `feat`, `fix`, `docs`,
+  `test`, `refactor`, `perf`, `chore`, `ci`, `build` e descrizione concisa
+  all'imperativo; `!` o un footer `BREAKING CHANGE:` per i cambi incompatibili.
+  Esempi dallo storico: `feat(api): ...`, `fix(release): ...`,
+  `docs(changelog): ...`. Un commit = un cambiamento logico; firma sempre con
+  `git commit -s` (DCO, vedi sopra). Il pre-commit veloce non sostituisce il
+  gate locale `make check-all`, da eseguire prima della pull request.
+- **Contratto API e workflow:** ogni modifica a `docs/api/openapi.yaml` o al
+  comportamento delle route va accompagnata da `pnpm api:generate`, test di
+  conformità (`services/myagentd/tests/test_openapi_conformance.py`) e
+  contratto aggiornato; i file in `.github/workflows/` devono passare
+  `make workflows-check` (actionlint e collisioni di case). Dettagli sopra, in
+  «Pull request e verifica locale».
 - **TypeScript/UI:** rispetta le opzioni già attive in
   `apps/desktop/tsconfig.json` (`strict`, `noUnusedLocals`,
   `noUnusedParameters`, `noUncheckedIndexedAccess`). Usa componenti React
@@ -129,7 +215,9 @@ Non aprire issue pubbliche per vulnerabilità o segreti esposti: segui
   hardcoded e niente contenuto non fidato renderizzato come HTML attivo.
 - **Python:** Python 3.12+, FastAPI, Pydantic 2, SQLAlchemy 2 e Alembic
   (ADR-0002), type hint, validazione ai confini, test con fake deterministici;
-  ruff, format, mypy e pytest via `services/myagentd/scripts/check.sh`.
+  ruff, format, mypy e pytest via `make backend-check` o
+  `services/myagentd/scripts/check.sh` (virtualenv in
+  `services/myagentd/.venv`).
 - **Android:** Kotlin + Jetpack Compose (ADR-0004) in `apps/android/`;
   onboarding e layer Ktor per health/pairing con test JVM; Keystore, chat,
   SSE, approvazioni e notifiche non ancora implementati. HTTPS obbligatorio

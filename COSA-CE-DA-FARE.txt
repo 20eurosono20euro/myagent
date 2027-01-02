@@ -23,6 +23,9 @@ docs/release.md. Backend 498 pytest.
 FATTO (24/12/2026): GET /diagnostics, GET /logs, GET /audit/events, GET /audit/export;
 POST conversation export/import/compact (compact onesto 409); 15 test nuovi
 (backend 498). OpenAPI/contract/schema aggiornati.
+FATTO (02/01/2027): batch infra 4 — igiene repo (AGENTS.md, template issue/PR,
+CODEOWNERS, .gitattributes), CI hardening + workflow-lint (actionlint),
+gate locale (make check-all, hooks pre-commit), fix flake test, settings GitHub.
 MUSE: branch ui/muse-revisione (PR #1) con revisione + redesign (violet, Frutiger
 Aero/Liquid Glass) e dritte backend 1-66 in AGENT_COORDINATION.md; il lead le
 integra in batch, prioritizzando API già in OpenAPI.

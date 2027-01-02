@@ -129,6 +129,20 @@ Non è una 1.0: vedi "Limiti noti" qui sotto.
   `dirfd`/`O_NOFOLLOW`); F-04 (`AGENTS.md`/`CLAUDE.md` come contenuto non
   fidato delimitato). Test di regressione dedicati.
 - **Dipendenze**: `httpx` dichiarato tra le dipendenze runtime di `myagentd`.
+- **Igiene repository e gate locale (infrastruttura, ispirata a DeepSeek Harness e
+  Hermes)**: `.gitattributes` (LF canonico, binari, generati), template issue
+  YAML e PR, `CODEOWNERS` (mappa delle aree lead/Muse), `AGENTS.md` root con
+  mappa del repo, comandi, contract-first, versione unica e confini di
+  ownership; `Makefile` con `backend-check`, `api-check`, `docs-check`,
+  `workflows-check`, `check-all`, `hooks`, `clean`; `scripts/check-all.sh`
+  (gate locale completo con riepilogo); `.githooks/pre-commit` +
+  `scripts/install-git-hooks.sh`; `scripts/check-case-collisions.mjs`; CI con
+  `workflow_dispatch`, `permissions: contents: read`, `concurrency` (annulla
+  solo PR), `timeout-minutes` per job e nuovo job `workflow-lint` (YAML,
+  actionlint v1.7.7 verificato con sha256, shellcheck, collisioni di case);
+  `CONTRIBUTING.md` aggiornato; nota in
+  [docs/research/harness-infrastructure-notes.md](docs/research/harness-infrastructure-notes.md).
+  Fix del test flaky `_free_port` in `test_cli_lifecycle.py`.
 - **Hardening backup/ripristino**: restore atomico su target nuovo/vuoto
   (rename della staging), `--force` = swap della directory con hardlink dei
   file extra (niente symlink seguiti, sidecar SQLite stale rimossi), restore

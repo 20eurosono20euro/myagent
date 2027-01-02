@@ -34,6 +34,7 @@ analisi legale vincolante è stata prodotta.
 | [`ui-round2-critique.md`](ui-round2-critique.md) | Critica indipendente round 2: perché la UI leggeva come AI-generated, limiti della direzione chat-first, wireframe e raccomandazioni. | 108 |
 | [`ui-round2-ux.md`](ui-round2-ux.md) | Review UX round 2: primo avvio, onestà degli esempi, flussi, copy, test dei 5 secondi, priorità. | 96 |
 | [`ui-round2-final.md`](ui-round2-final.md) | Verifica indipendente finale round 2: misure, flussi Playwright, residui di onestà/copy, confronto con le critiche. | 81 |
+| [`harness-infrastructure-notes.md`](harness-infrastructure-notes.md) | Pattern di infrastruttura da DeepSeek Harness e Hermes (gitattributes, template, CI, gate locale, actionlint): cosa adotta mYagent (batch 4) e cosa scarta. | 110 |
 
 ## 1. Sintesi per decisioni
 

@@ -61,6 +61,15 @@ GET /audit/export (catena SHA-256 verificata, caveats filtro/troncamento),
 POST /conversations/{id}/export, POST /conversations/import, POST
 /conversations/{id}/compact (409 invalid_state onesto, niente riepiloghi finti);
 OpenAPI/contract/schema aggiornati; 15 test nuovi (backend 498).
+FATTO (batch infra 4, 02/01/2027, ispirato a DeepSeek Harness e Hermes): igiene
+repo (.gitattributes, issue/PR template, CODEOWNERS, AGENTS.md root, nota in
+docs/research/harness-infrastructure-notes.md); CI hardening (workflow_dispatch,
+permissions read, concurrency solo PR, timeout per job, job workflow-lint con
+actionlint 1.7.7 + shellcheck + check-case-collisions); gate locale (Makefile
+backend-check/api-check/docs-check/workflows-check/check-all/hooks/clean,
+scripts/check-all.sh, .githooks/pre-commit + install-git-hooks.sh); fix flake
+_free_port in test_cli_lifecycle; settings repo (auto-merge, delete branch on
+merge, wiki off, vulnerability alerts + Dependabot security updates); CI verde 8/8.
 PROSSIMI: (lead) CI screenshot/visual, firma RPM/COPR, runbook tag/ambiente,
 pinning DNS/TLS provider, blocco schema DB più nuovo, `usage_summary` in SQL,
 test con systemd --user vivo, integration di altre dritte backend di Muse

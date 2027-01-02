@@ -1,0 +1,85 @@
+name: "Proposta funzionale"
+description: Proponi una nuova funzionalità o un miglioramento.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Grazie per la proposta. Prima di inviare:
+
+        - cerca tra le [issue esistenti](https://github.com/20eurosono20euro/myagent/issues) e leggi [CONTRIBUTING.md](https://github.com/20eurosono20euro/myagent/blob/main/CONTRIBUTING.md);
+        - per cambiamenti grandi o che toccano architettura, sicurezza, licenze o policy dipendenze può servire prima una issue di discussione e, se la decisione è durevole, una ADR (`docs/adr/`);
+        - **non incollare segreti**: API key, token, contenuto di `.env` o `apikeys.txt`, export del keyring.
+
+        Per una **vulnerabilità** segui [SECURITY.md](https://github.com/20eurosono20euro/myagent/blob/main/SECURITY.md), non una issue pubblica.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema o caso d'uso
+      description: Quale problema risolve questa proposta? Cosa non riesci a fare oggi?
+      placeholder: |
+        Vorrei usare mYagent per ... ma oggi non è possibile perché ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Soluzione proposta
+      description: Come dovrebbe funzionare? Sii concreto su comportamento, UI, API o configurazione.
+      placeholder: |
+        Aggiungere ... ; comportamento atteso ... ; impatto su docs/api/openapi.yaml ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternative considerate
+      description: Quali altre soluzioni hai valutato e perché la proposta è migliore?
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Quale parte di mYagent riguarda la proposta? Puoi sceglierne più di una.
+      multiple: true
+      options:
+        - Daemon/backend (`services/myagentd`)
+        - Desktop UI (`apps/desktop/src`)
+        - Guscio Tauri (`apps/desktop/src-tauri`)
+        - Android (`apps/android`)
+        - Docs e contratto API (`docs/`, OpenAPI)
+        - Packaging e release (RPM Fedora, workflow)
+        - Altro
+    validations:
+      required: true
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Ampiezza stimata
+      description: Quanto è grande il cambiamento?
+      options:
+        - Piccola (pochi file, modifica localizzata)
+        - Media (più componenti o una nuova integrazione)
+        - Grande (nuovo modulo, ADR o cambi al modello di sicurezza)
+    validations:
+      required: true
+
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impatto su documentazione, API e sicurezza
+      description: |
+        Va aggiornato il contratto API (`docs/api/`), una ADR, `docs/03-security.md` o la documentazione utente?
+        Se la proposta tocca il modello di sicurezza, i permessi o il trattamento dei segreti, spiegalo qui.
+
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Contributo
+      options:
+        - label: Posso implementare questa proposta e aprire una pull request.

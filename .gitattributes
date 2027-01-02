@@ -1,0 +1,21 @@
+# Forma canonica dei file testuali: LF nel repository e nel working tree, su
+# ogni piattaforma. Evita i diff fantasma da CRLF e mantiene coerenti i gate
+# byte-level (link check, secret scan, `git diff --check`).
+* text=auto eol=lf
+
+# Binari: nessuna normalizzazione di fine riga, nessun merge testuale.
+*.png binary
+*.woff2 binary
+*.rpm binary
+*.ico binary
+*.icns binary
+*.myagentbackup binary
+*.sqlite3 binary
+
+# Generati/derivati: fuori dalle statistiche linguist. Il lockfile pnpm non si
+# legge nelle review né si risolve a mano: niente diff.
+apps/desktop/src/api/schema.d.ts linguist-generated=true
+pnpm-lock.yaml linguist-generated=true -diff
+
+# Le patch unificate richiedono lo spazio iniziale nelle righe di contesto vuote.
+*.patch whitespace=-blank-at-eol

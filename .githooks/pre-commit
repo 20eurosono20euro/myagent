@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Hook pre-commit locale di mYagent (installazione: `make hooks`).
+#
+# Controlli rapidi pensati per restare sotto i 10 secondi:
+#   1. spazi bianchi e marker di conflitto: git diff --cached --check;
+#   2. secret scan: node scripts/secret-scan.mjs (se node è disponibile);
+#   3. ruff check sui file Python in stage sotto services/myagentd
+#      (se services/myagentd/.venv/bin/ruff è disponibile);
+#   4. version sync: node scripts/version-sync.mjs (se node è disponibile).
+#
+# Uno strumento mancante produce un avviso, non un errore: il gate completo
+# resta `make check-all` e la CI. Per saltare una volta: git commit --no-verify
+set -uo pipefail
+
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
+  echo "pre-commit: non sono in un repository Git" >&2
+  exit 1
+}
+cd "$ROOT" || exit 1
+
+failures=0
+
+echo "pre-commit: spazi bianchi e marker di conflitto (git diff --cached --check)"
+if ! git diff --cached --check; then
+  echo "pre-commit: correggi gli errori di spazi bianchi/conflitto indicati sopra" >&2
+  failures=$((failures + 1))
+fi
+
+# Secret scan: lo stesso script della CI; se node manca si avvisa soltanto.
+if command -v node >/dev/null 2>&1; then
+  if [ -f scripts/secret-scan.mjs ]; then
+    echo "pre-commit: secret scan (node scripts/secret-scan.mjs)"
+    if ! node scripts/secret-scan.mjs; then
+      echo "pre-commit: secret scan fallito: rimuovi i segreti dal commit" >&2
+      failures=$((failures + 1))
+    fi
+  else
+    echo "pre-commit: avviso: scripts/secret-scan.mjs non trovato, salto il secret scan"
+  fi
+else
+  echo "pre-commit: avviso: node non trovato nel PATH, salto secret scan e version sync"
+fi
+
+# ruff check sui soli file Python in stage del backend.
+mapfile -t staged_py < <(git diff --cached --name-only --diff-filter=ACMR -- services/myagentd | grep -E '\.py$' || true)
+if [ "${#staged_py[@]}" -gt 0 ]; then
+  if [ -x services/myagentd/.venv/bin/ruff ]; then
+    echo "pre-commit: ruff check su ${#staged_py[@]} file Python del backend in stage"
+    if ! (cd services/myagentd && .venv/bin/ruff check "${staged_py[@]#services/myagentd/}"); then
+      echo "pre-commit: ruff check fallito: correggi i rilievi (ruff check / ruff format)" >&2
+      failures=$((failures + 1))
+    fi
+  else
+    echo "pre-commit: avviso: services/myagentd/.venv/bin/ruff non trovato, salto ruff"
+  fi
+fi
+
+# Version sync: VERSION e i manifest devono restare allineati.
+if command -v node >/dev/null 2>&1; then
+  if [ -f scripts/version-sync.mjs ]; then
+    echo "pre-commit: version sync (node scripts/version-sync.mjs)"
+    if ! node scripts/version-sync.mjs; then
+      echo "pre-commit: version sync fallito: allinea i manifest a VERSION con node scripts/version-sync.mjs --write" >&2
+      failures=$((failures + 1))
+    fi
+  else
+    echo "pre-commit: avviso: scripts/version-sync.mjs non trovato, salto il version sync"
+  fi
+fi
+
+if [ "$failures" -gt 0 ]; then
+  echo "pre-commit: $failures controllo/i fallito/i, commit bloccato." >&2
+  echo "pre-commit: per saltare gli hook una volta: git commit --no-verify" >&2
+  exit 1
+fi
+
+echo "pre-commit: controlli rapidi superati (gate completo: make check-all)."
+echo "pre-commit: per saltare gli hook: git commit --no-verify"
